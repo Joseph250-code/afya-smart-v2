@@ -4,227 +4,147 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useMemo,
   useState
 } from "react";
 
-import { authService } from "../services/authService.js";
+import {
+  authApi,
+  clearToken,
+  getToken,
+  saveToken
+} from "../services/api";
 
 const AuthContext = createContext(null);
 
-function extractUser(response) {
-  if (!response) {
-    return null;
-  }
-
-  return response.user || response.profile || response;
-}
-
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [authError, setAuthError] = useState(null);
+  const [membership, setMembership] = useState(null);
+  const [loading, setLoading] = useState(true);
 
-  const updateAuthenticatedUser = useCallback((userData) => {
-    if (!userData || typeof userData !== "object") {
-      setUser(null);
-      setIsAuthenticated(false);
-      return null;
+  const applyUser = useCallback((userData) => {
+    setUser(userData || null);
+
+    const activeMembership =
+      userData?.current_membership ||
+      userData?.membership ||
+      userData?.currentMembership ||
+      null;
+
+    setMembership(activeMembership);
+  }, []);
+
+  const login = async (credentials) => {
+    const result = await authApi.login(credentials);
+
+    const token =
+      result.access_token ||
+      result.access ||
+      result.token;
+
+    if (!token) {
+      throw new Error("The server did not return an access token.");
     }
 
-    setUser(userData);
-    setIsAuthenticated(true);
+    saveToken(token);
+
+    let userData =
+      result.user ||
+      result.profile ||
+      null;
+
+    if (!userData) {
+      const profile = await authApi.me();
+      userData = profile.user || profile.profile || profile;
+    }
+
+    applyUser(userData);
 
     return userData;
-  }, []);
+  };
 
-  const clearAuthentication = useCallback(() => {
-    authService.logout();
-    setUser(null);
-    setIsAuthenticated(false);
-    setAuthError(null);
-  }, []);
+  const register = async (details) => {
+    return authApi.register(details);
+  };
 
-  const refreshUser = useCallback(async () => {
-    const response = await authService.getCurrentUser();
-    const authenticatedUser = extractUser(response);
-
-    if (!authenticatedUser || !authenticatedUser.id) {
-      throw new Error("Your account information could not be verified.");
+  const logout = async () => {
+    try {
+      await authApi.logout();
+    } catch {
     }
 
-    updateAuthenticatedUser(authenticatedUser);
+    clearToken();
+    setUser(null);
+    setMembership(null);
+  };
 
-    return authenticatedUser;
-  }, [updateAuthenticatedUser]);
-
-  const restoreSession = useCallback(async () => {
-    setIsLoading(true);
-    setAuthError(null);
-
-    if (!authService.getAccessToken()) {
-      clearAuthentication();
-      setIsLoading(false);
+  const refreshUser = useCallback(async () => {
+    if (!getToken()) {
+      setUser(null);
+      setMembership(null);
       return null;
     }
 
-    try {
-      return await refreshUser();
-    } catch {
-      try {
-        await authService.refreshSession();
-        return await refreshUser();
-      } catch {
-        clearAuthentication();
-        return null;
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }, [clearAuthentication, refreshUser]);
+    const result = await authApi.me();
+    const userData = result.user || result.profile || result;
+
+    applyUser(userData);
+
+    return userData;
+  }, [applyUser]);
 
   useEffect(() => {
-    restoreSession();
-  }, [restoreSession]);
+    let active = true;
 
-  const login = useCallback(async (credentials) => {
-    setIsLoading(true);
-    setAuthError(null);
-
-    try {
-      const response = await authService.login(credentials);
-
-      let authenticatedUser = extractUser(response);
-
-      if (!authenticatedUser || !authenticatedUser.id) {
-        authenticatedUser = await refreshUser();
-      } else {
-        updateAuthenticatedUser(authenticatedUser);
+    const initialize = async () => {
+      if (!getToken()) {
+        if (active) setLoading(false);
+        return;
       }
 
-      return {
-        success: true,
-        user: authenticatedUser,
-        response
-      };
-    } catch (error) {
-      clearAuthentication();
-      setAuthError(error.message || "Login failed. Please try again.");
-      throw error;
-    } finally {
-      setIsLoading(false);
-    }
-  }, [clearAuthentication, refreshUser, updateAuthenticatedUser]);
+      try {
+        const result = await authApi.me();
 
-  const registerPatient = useCallback(async (patientData) => {
-    setAuthError(null);
+        if (active) {
+          applyUser(result.user || result.profile || result);
+        }
+      } catch {
+        clearToken();
 
-    try {
-      return await authService.registerPatient(patientData);
-    } catch (error) {
-      setAuthError(error.message || "Patient registration failed.");
-      throw error;
-    }
-  }, []);
+        if (active) {
+          setUser(null);
+          setMembership(null);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
 
-  const registerStaff = useCallback(async (staffData) => {
-    setAuthError(null);
+    initialize();
 
-    try {
-      return await authService.registerStaff(staffData);
-    } catch (error) {
-      setAuthError(error.message || "Staff registration failed.");
-      throw error;
-    }
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [applyUser]);
 
-  const recoverPassword = useCallback(async (email) => {
-    setAuthError(null);
+  const role = (
+    membership?.role?.code ||
+    membership?.role_code ||
+    user?.role?.code ||
+    user?.role_code ||
+    ""
+  ).toLowerCase();
 
-    try {
-      return await authService.recoverPassword(email);
-    } catch (error) {
-      setAuthError(error.message || "Password recovery could not be completed.");
-      throw error;
-    }
-  }, []);
-
-  const resetPassword = useCallback(async (data) => {
-    setAuthError(null);
-
-    try {
-      return await authService.resetPassword(data);
-    } catch (error) {
-      setAuthError(error.message || "Password reset failed.");
-      throw error;
-    }
-  }, []);
-
-  const logout = useCallback(async () => {
-    clearAuthentication();
-  }, [clearAuthentication]);
-
-  const hasRole = useCallback((allowedRoles) => {
-    if (!user) {
-      return false;
-    }
-
-    const roles = Array.isArray(user.roles)
-      ? user.roles
-      : user.role
-        ? [user.role]
-        : [];
-
-    const allowed = Array.isArray(allowedRoles)
-      ? allowedRoles
-      : [allowedRoles];
-
-    return roles.some(role => allowed.includes(role));
-  }, [user]);
-
-  const hasPermission = useCallback((permission) => {
-    if (!user || !Array.isArray(user.permissions)) {
-      return false;
-    }
-
-    return user.permissions.includes(permission);
-  }, [user]);
-
-  const value = useMemo(() => ({
+  const value = {
     user,
-    token: authService.getAccessToken(),
-    isLoading,
-    isAuthenticated,
-    authError,
+    membership,
+    role,
+    loading,
+    isAuthenticated: Boolean(user),
     login,
+    register,
     logout,
-    registerPatient,
-    registerStaff,
-    recoverPassword,
-    resetPassword,
-    refreshUser,
-    restoreSession,
-    hasRole,
-    hasPermission,
-    clearAuthentication
-  }), [
-    user,
-    isLoading,
-    isAuthenticated,
-    authError,
-    login,
-    logout,
-    registerPatient,
-    registerStaff,
-    recoverPassword,
-    resetPassword,
-    refreshUser,
-    restoreSession,
-    hasRole,
-    hasPermission,
-    clearAuthentication
-  ]);
+    refreshUser
+  };
 
   return (
     <AuthContext.Provider value={value}>
@@ -237,7 +157,7 @@ export function useAuth() {
   const context = useContext(AuthContext);
 
   if (!context) {
-    throw new Error("useAuth must be used inside an AuthProvider.");
+    throw new Error("useAuth must be used inside AuthProvider");
   }
 
   return context;
