@@ -1,6 +1,8 @@
 
 INSERT INTO public.role_permissions (role_id, permission_id)
-SELECT r.id, p.id
+SELECT
+    r.id,
+    p.id
 FROM (
     VALUES
         ('platform_admin', 'platform.manage'),
@@ -32,11 +34,14 @@ FROM (
         ('hospital_admin', 'prescriptions.view'),
         ('hospital_admin', 'prescriptions.dispense'),
         ('hospital_admin', 'pharmacy.manage'),
+        ('hospital_admin', 'pharmacy.stock.manage'),
+        ('hospital_admin', 'pharmacy.view'),
         ('hospital_admin', 'laboratory.manage'),
         ('hospital_admin', 'payments.manage'),
         ('hospital_admin', 'payments.view'),
         ('hospital_admin', 'reports.view'),
         ('hospital_admin', 'audit_logs.view'),
+        ('hospital_admin', 'profiles.view'),
 
         ('doctor', 'patients.view'),
         ('doctor', 'appointments.view'),
@@ -63,11 +68,14 @@ FROM (
         ('receptionist', 'payments.view'),
         ('receptionist', 'profiles.view'),
         ('receptionist', 'staff.view'),
+        ('receptionist', 'memberships.view'),
 
         ('pharmacist', 'patients.view'),
         ('pharmacist', 'prescriptions.view'),
         ('pharmacist', 'prescriptions.dispense'),
         ('pharmacist', 'pharmacy.manage'),
+        ('pharmacist', 'pharmacy.stock.manage'),
+        ('pharmacist', 'pharmacy.view'),
         ('pharmacist', 'payments.view'),
 
         ('lab_technician', 'patients.view'),
@@ -77,7 +85,6 @@ FROM (
         ('lab_technician', 'reports.view'),
 
         ('patient', 'appointments.view'),
-        ('patient', 'patients.view'),
         ('patient', 'medical_records.view'),
         ('patient', 'prescriptions.view'),
         ('patient', 'payments.view'),
