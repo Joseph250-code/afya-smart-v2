@@ -1,6 +1,6 @@
-
 from supabase import create_client
-from config import Config
+
+from ..config import Config
 
 
 class AuthService:
@@ -13,7 +13,12 @@ class AuthService:
         )
 
     @staticmethod
-    def register_patient(email, password, full_name, phone=None):
+    def register_patient(
+        email,
+        password,
+        full_name,
+        phone=None
+    ):
         client = AuthService.get_client()
 
         return client.auth.sign_up({
@@ -29,7 +34,12 @@ class AuthService:
         })
 
     @staticmethod
-    def register_staff(email, password, full_name, phone=None):
+    def register_staff(
+        email,
+        password,
+        full_name,
+        phone=None
+    ):
         client = AuthService.get_client()
 
         return client.auth.sign_up({
@@ -61,7 +71,9 @@ class AuthService:
 
     @staticmethod
     def logout(access_token):
+        if not access_token:
+            raise ValueError("Access token is required")
+
         client = AuthService.get_client()
 
         return client.auth.admin.sign_out(access_token)
-
