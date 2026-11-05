@@ -1,11 +1,15 @@
+from flask import Blueprint, request, jsonify, g, current_app
 
-from flask import Blueprint, request, jsonify, g
-from services.auth_service import AuthService
-from services.membership_service import MembershipService
-from middleware.authentication import authentication_required
+from ..services.auth_service import AuthService
+from ..services.membership_service import MembershipService
+from ..middleware.authentication import authentication_required
 
 
-auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
+auth_bp = Blueprint(
+    "auth",
+    __name__,
+    url_prefix="/api/auth"
+)
 
 
 @auth_bp.post("/register/patient")
@@ -35,13 +39,20 @@ def register_patient():
             phone
         )
 
+        user = getattr(result, "user", None)
+        session = getattr(result, "session", None)
+
         return jsonify({
             "message": "Patient registration submitted",
-            "user_id": result.user.id if result.user else None,
-            "email_confirmation_required": result.session is None
+            "user_id": user.id if user else None,
+            "email_confirmation_required": session is None
         }), 201
 
     except Exception:
+        current_app.logger.exception(
+            "Patient registration failed"
+        )
+
         return jsonify({
             "error": "Patient registration failed"
         }), 400
@@ -54,6 +65,7 @@ def register_staff():
     email = data.get("email", "").strip().lower()
     password = data.get("password", "")
     full_name = data.get("full_name", "").strip()
+    phone = data.get("phone")
 
     if not email or not password or not full_name:
         return jsonify({
@@ -70,16 +82,26 @@ def register_staff():
             email,
             password,
             full_name,
-            data.get("phone")
+            phone
         )
 
+        user = getattr(result, "user", None)
+        session = getattr(result, "session", None)
+
         return jsonify({
-            "message": "Account created. Hospital application must be submitted and approved before staff access is granted.",
-            "user_id": result.user.id if result.user else None,
-            "email_confirmation_required": result.session is None
+            "message": (
+                "Account created. A hospital application "
+                "and approval are required before staff access."
+            ),
+            "user_id": user.id if user else None,
+            "email_confirmation_required": session is None
         }), 201
 
     except Exception:
+        current_app.logger.exception(
+            "Staff registration failed"
+        )
+
         return jsonify({
             "error": "Staff registration failed"
         }), 400
@@ -98,7 +120,10 @@ def login():
         }), 400
 
     try:
-        result = AuthService.login(email, password)
+        result = AuthService.login(
+            email,
+            password
+        )
 
         if not result.session:
             return jsonify({
@@ -121,6 +146,10 @@ def login():
         }), 200
 
     except Exception:
+        current_app.logger.exception(
+            "Login failed"
+        )
+
         return jsonify({
             "error": "Invalid email or password"
         }), 401
@@ -140,6 +169,7 @@ def current_user():
 @auth_bp.post("/forgot-password")
 def forgot_password():
     data = request.get_json(silent=True) or {}
+
     email = data.get("email", "").strip().lower()
 
     if not email:
@@ -151,11 +181,17 @@ def forgot_password():
         AuthService.recover_password(email)
 
         return jsonify({
-            "message": "If the account exists, password recovery instructions will be sent."
+            "message": (
+                "If the account exists, password recovery "
+                "instructions will be sent."
+            )
         }), 200
 
     except Exception:
+        current_app.logger.exception(
+            "Password recovery request failed"
+        )
+
         return jsonify({
             "error": "Unable to process password recovery"
         }), 400
-
