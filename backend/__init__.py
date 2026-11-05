@@ -1,4 +1,3 @@
-
 from .routes import (
     auth_bp,
     patient_bp,
