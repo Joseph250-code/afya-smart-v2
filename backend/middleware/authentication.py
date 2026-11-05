@@ -1,48 +1,42 @@
+
 from functools import wraps
 
 from flask import request, jsonify, g, current_app
-from supabase import create_client
 
-from ..config import Config
+from ..extensions import get_supabase_public
 
 
 def authentication_required(function):
     @wraps(function)
     def decorated(*args, **kwargs):
-        authorization = request.headers.get(
-            "Authorization",
-            ""
-        )
+        authorization = request.headers.get("Authorization", "")
 
         if not authorization.startswith("Bearer "):
             return jsonify({
+                "success": False,
                 "error": "Authentication token is required"
             }), 401
 
-        token = authorization.split(
-            " ",
-            1
-        )[1].strip()
+        token = authorization.split(" ", 1)[1].strip()
 
         if not token:
             return jsonify({
+                "success": False,
                 "error": "Invalid authentication token"
             }), 401
 
         try:
-            client = create_client(
-                Config.SUPABASE_URL,
-                Config.SUPABASE_ANON_KEY
-            )
-
+            client = get_supabase_public()
             response = client.auth.get_user(token)
 
             if not response or not response.user:
                 return jsonify({
+                    "success": False,
                     "error": "Invalid or expired authentication token"
                 }), 401
 
             g.current_user = response.user
+            g.current_user_id = response.user.id
             g.access_token = token
 
         except Exception:
@@ -51,6 +45,7 @@ def authentication_required(function):
             )
 
             return jsonify({
+                "success": False,
                 "error": "Authentication failed"
             }), 401
 
