@@ -2,21 +2,22 @@ from functools import wraps
 
 from flask import request, jsonify, g, current_app
 
-from .. import extensions
+from ..extensions import get_supabase_admin
 
 
 def hospital_access_required(function):
     @wraps(function)
     def decorated(*args, **kwargs):
-        user = getattr(
+        user_id = getattr(
             g,
-            "current_user",
+            "current_user_id",
             None
         )
 
-        if not user:
+        if not user_id:
             return jsonify({
-                "error": "Authentication required"
+                "success": False,
+                "message": "Authentication required"
             }), 401
 
         view_args = request.view_args or {}
@@ -28,17 +29,21 @@ def hospital_access_required(function):
 
         if not hospital_id:
             return jsonify({
-                "error": "Hospital ID is required"
+                "success": False,
+                "message": "Hospital ID is required"
             }), 400
 
         try:
-            client = extensions.get_supabase_admin()
+            client = get_supabase_admin()
 
             response = (
                 client
                 .table("hospital_memberships")
-                .select("*")
-                .eq("user_id", user.id)
+                .select(
+                    "id, hospital_id, user_id, role_id, "
+                    "membership_status, is_primary"
+                )
+                .eq("user_id", user_id)
                 .eq("hospital_id", hospital_id)
                 .eq("membership_status", "active")
                 .execute()
@@ -48,7 +53,8 @@ def hospital_access_required(function):
 
             if not memberships:
                 return jsonify({
-                    "error": (
+                    "success": False,
+                    "message": (
                         "You do not have active access "
                         "to this hospital"
                     )
@@ -64,7 +70,8 @@ def hospital_access_required(function):
             )
 
             return jsonify({
-                "error": "Unable to verify hospital access"
+                "success": False,
+                "message": "Unable to verify hospital access"
             }), 500
 
         return function(*args, **kwargs)
