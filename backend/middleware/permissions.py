@@ -1,10 +1,12 @@
 
 from functools import wraps
+
 from flask import jsonify, g, current_app
+
 from ..extensions import get_supabase_admin
 
 
-def permission_required(permission_name):
+def permission_required(permission_code):
     def decorator(function):
         @wraps(function)
         def decorated(*args, **kwargs):
@@ -15,7 +17,11 @@ def permission_required(permission_name):
                     "error": "Authentication required"
                 }), 401
 
-            hospital_id = getattr(g, "current_hospital_id", None)
+            hospital_id = getattr(
+                g,
+                "current_hospital_id",
+                None
+            )
 
             if not hospital_id:
                 return jsonify({
@@ -25,7 +31,7 @@ def permission_required(permission_name):
             try:
                 supabase_admin = get_supabase_admin()
 
-                memberships = (
+                memberships_response = (
                     supabase_admin
                     .table("hospital_memberships")
                     .select("id, role_id")
@@ -35,27 +41,38 @@ def permission_required(permission_name):
                     .execute()
                 )
 
-                if not memberships.data:
+                memberships = memberships_response.data or []
+
+                if not memberships:
                     return jsonify({
                         "error": "No active hospital membership"
                     }), 403
 
                 role_ids = list({
                     membership["role_id"]
-                    for membership in memberships.data
+                    for membership in memberships
+                    if membership.get("role_id")
                 })
 
-                assignments = (
+                if not role_ids:
+                    return jsonify({
+                        "error": "No assigned hospital role"
+                    }), 403
+
+                assignments_response = (
                     supabase_admin
                     .table("role_permissions")
-                    .select("role_id, permission_id")
+                    .select("permission_id")
                     .in_("role_id", role_ids)
                     .execute()
                 )
 
+                assignments = assignments_response.data or []
+
                 permission_ids = list({
-                    item["permission_id"]
-                    for item in (assignments.data or [])
+                    assignment["permission_id"]
+                    for assignment in assignments
+                    if assignment.get("permission_id")
                 })
 
                 if not permission_ids:
@@ -63,26 +80,35 @@ def permission_required(permission_name):
                         "error": "You do not have permission to perform this action"
                     }), 403
 
-                permissions = (
+                permissions_response = (
                     supabase_admin
                     .table("permissions")
-                    .select("name")
+                    .select("code")
                     .in_("id", permission_ids)
                     .execute()
                 )
 
-                available = [
-                    item["name"]
-                    for item in (permissions.data or [])
-                ]
+                available_permissions = {
+                    permission["code"]
+                    for permission in (
+                        permissions_response.data or []
+                    )
+                    if permission.get("code")
+                }
 
-                if permission_name not in available:
+                if permission_code not in available_permissions:
                     return jsonify({
                         "error": "You do not have permission to perform this action"
                     }), 403
 
+                g.current_memberships = memberships
+                g.current_membership = memberships[0]
+
             except Exception:
-                current_app.logger.exception("Permission verification failed")
+                current_app.logger.exception(
+                    "Permission verification failed"
+                )
+
                 return jsonify({
                     "error": "Unable to verify permissions"
                 }), 500
@@ -90,4 +116,5 @@ def permission_required(permission_name):
             return function(*args, **kwargs)
 
         return decorated
+
     return decorator
