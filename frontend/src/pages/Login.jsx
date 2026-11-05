@@ -1,11 +1,15 @@
 
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, LockKeyhole } from "lucide-react";
+import { useAuth } from "../context/AuthContext.jsx";
 import AuthLayout from "../components/AuthLayout";
 import FormField from "../components/FormField";
 
-export default function Login({ onSubmit, loading = false, error = "" }) {
+export default function Login() {
+  const navigate = useNavigate();
+  const { login, isLoading } = useAuth();
+
   const [form, setForm] = useState({
     identifier: "",
     password: ""
@@ -13,28 +17,53 @@ export default function Login({ onSubmit, loading = false, error = "" }) {
 
   const [showPassword, setShowPassword] = useState(false);
   const [validationError, setValidationError] = useState("");
+  const [requestError, setRequestError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   function updateField(event) {
     setForm((current) => ({
       ...current,
       [event.target.name]: event.target.value
     }));
+
+    setValidationError("");
+    setRequestError("");
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
-    setValidationError("");
 
-    if (!form.identifier.trim() || !form.password) {
-      setValidationError("Enter your email or phone number and password.");
+    setValidationError("");
+    setRequestError("");
+
+    const identifier = form.identifier.trim();
+
+    if (!identifier || !form.password) {
+      setValidationError(
+        "Enter your email or phone number and password."
+      );
       return;
     }
 
-    onSubmit?.({
-      identifier: form.identifier.trim(),
-      password: form.password
-    });
+    try {
+      setSubmitting(true);
+
+      await login({
+        identifier,
+        password: form.password
+      });
+
+      navigate("/", { replace: true });
+    } catch (error) {
+      setRequestError(
+        error.message || "Unable to sign in. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
+
+  const isFormLoading = submitting || isLoading;
 
   return (
     <AuthLayout
@@ -80,18 +109,18 @@ export default function Login({ onSubmit, loading = false, error = "" }) {
           <Link to="/forgot-password">Forgot password?</Link>
         </div>
 
-        {(validationError || error) && (
+        {(validationError || requestError) && (
           <p className="auth-error" role="alert">
-            {validationError || error}
+            {validationError || requestError}
           </p>
         )}
 
         <button
           type="submit"
           className="button button-primary auth-submit"
-          disabled={loading}
+          disabled={isFormLoading}
         >
-          {loading ? "Signing in..." : "Sign in"}
+          {isFormLoading ? "Signing in..." : "Sign in"}
           <LockKeyhole size={17} />
         </button>
 
@@ -104,7 +133,9 @@ export default function Login({ onSubmit, loading = false, error = "" }) {
         </div>
 
         <div className="auth-secondary-links">
-          <Link to="/register/staff">Healthcare professional registration</Link>
+          <Link to="/register/staff">
+            Healthcare professional registration
+          </Link>
         </div>
       </form>
     </AuthLayout>
