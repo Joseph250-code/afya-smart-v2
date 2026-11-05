@@ -1,89 +1,82 @@
 
 const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:5000"
-).replace(/\/+$/, "");
+  import.meta.env.VITE_API_BASE_URL ||
+  "https://afya-smart-v2.onrender.com"
+).replace(/\/$/, "");
 
-export async function apiRequest(endpoint, options = {}) {
-  const {
-    method = "GET",
-    body,
-    token,
-    headers = {},
-    responseType = "json",
-    ...requestOptions
-  } = options;
+const TOKEN_KEY = "afya_access_token";
 
-  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
-  const isBlob = typeof Blob !== "undefined" && body instanceof Blob;
-  const isSearchParams = body instanceof URLSearchParams;
+export const getToken = () => sessionStorage.getItem(TOKEN_KEY);
 
-  const requestHeaders = {
-    Accept: responseType === "blob" ? "application/pdf, application/octet-stream, */*" : "application/json",
-    ...headers
+export const saveToken = (token) => {
+  if (token) {
+    sessionStorage.setItem(TOKEN_KEY, token);
+  }
+};
+
+export const clearToken = () => {
+  sessionStorage.removeItem(TOKEN_KEY);
+};
+
+export async function apiRequest(path, options = {}) {
+  const token = getToken();
+
+  const headers = {
+    ...(options.body ? { "Content-Type": "application/json" } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...options.headers
   };
 
-  if (body !== undefined && !isFormData && !isBlob && !isSearchParams) {
-    requestHeaders["Content-Type"] = "application/json";
-  }
-
-  if (token) {
-    requestHeaders.Authorization = `Bearer ${token}`;
-  }
-
-  const requestBody = body === undefined
-    ? undefined
-    : isFormData || isBlob || isSearchParams
-      ? body
-      : JSON.stringify(body);
-
-  let response;
-
-  try {
-    response = await fetch(`${API_BASE_URL}${endpoint}`, {
-      ...requestOptions,
-      method,
-      headers: requestHeaders,
-      body: requestBody
-    });
-  } catch {
-    throw new Error(
-      "Unable to connect to Afya Smart. Check your internet connection or try again later."
-    );
-  }
-
-  if (response.status === 204) {
-    return null;
-  }
-
-  if (responseType === "blob" && response.ok) {
-    return response.blob();
-  }
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...options,
+    headers
+  });
 
   const contentType = response.headers.get("content-type") || "";
 
-  let data;
-
-  try {
-    if (contentType.includes("application/json")) {
-      data = await response.json();
-    } else {
-      data = await response.text();
-    }
-  } catch {
-    throw new Error("The server returned an unreadable response.");
-  }
+  const data = contentType.includes("application/json")
+    ? await response.json()
+    : await response.text();
 
   if (!response.ok) {
-    const message = typeof data === "object" && data !== null
-      ? data.message || data.error || data.detail || "The request could not be completed."
-      : data || "The request could not be completed.";
+    const message =
+      typeof data === "object"
+        ? data.error || data.message || "Request failed"
+        : data || "Request failed";
 
-    throw new Error(
-      typeof message === "string"
-        ? message
-        : "The request could not be completed."
-    );
+    throw new Error(message);
   }
 
   return data;
 }
+
+export const authApi = {
+  login: (credentials) =>
+    apiRequest("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify(credentials)
+    }),
+
+  register: (details) =>
+    apiRequest("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify(details)
+    }),
+
+  me: () =>
+    apiRequest("/api/auth/me"),
+
+  logout: () =>
+    apiRequest("/api/auth/logout", {
+      method: "POST"
+    })
+};
+
+export const healthcareApi = {
+  appointments: () => apiRequest("/api/appointments"),
+  patients: () => apiRequest("/api/patients"),
+  medicalRecords: () => apiRequest("/api/medical-records"),
+  prescriptions: () => apiRequest("/api/prescriptions"),
+  pharmacyMedicines: () => apiRequest("/api/pharmacy/medicines"),
+  invoices: () => apiRequest("/api/billing/invoices")
+};
