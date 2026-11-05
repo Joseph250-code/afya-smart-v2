@@ -1,5 +1,10 @@
-
-from flask import Blueprint, jsonify, request, g
+from flask import (
+    Blueprint,
+    jsonify,
+    request,
+    g,
+    current_app
+)
 
 from ..services.pharmacy_service import PharmacyService
 from ..middleware.authentication import authentication_required
@@ -14,7 +19,11 @@ pharmacy_bp = Blueprint(
 )
 
 
-def success(data, message="Request completed successfully", status=200):
+def success(
+    data,
+    message="Request completed successfully",
+    status=200
+):
     return jsonify({
         "success": True,
         "message": message,
@@ -22,10 +31,10 @@ def success(data, message="Request completed successfully", status=200):
     }), status
 
 
-def failure(error, status=400):
+def failure(message, status=400):
     return jsonify({
         "success": False,
-        "message": str(error)
+        "message": str(message)
     }), status
 
 
@@ -47,12 +56,21 @@ def list_medicines():
             current_hospital(),
             search=request.args.get("search"),
             active_only=request.args.get(
-                "active_only", "true"
+                "active_only",
+                "true"
             ).lower() == "true"
         )
+
         return success(medicines)
+
     except Exception:
-        return failure("Unable to retrieve medicines", 500)
+        current_app.logger.exception(
+            "Unable to retrieve pharmacy medicines"
+        )
+        return failure(
+            "Unable to retrieve medicines",
+            500
+        )
 
 
 @pharmacy_bp.post("/medicines")
@@ -66,11 +84,24 @@ def create_medicine():
             current_user(),
             request.get_json(silent=True) or {}
         )
-        return success(medicine, "Medicine created", 201)
+
+        return success(
+            medicine,
+            "Medicine created",
+            201
+        )
+
     except ValueError as error:
         return failure(error)
+
     except Exception:
-        return failure("Unable to create medicine", 500)
+        current_app.logger.exception(
+            "Unable to create pharmacy medicine"
+        )
+        return failure(
+            "Unable to create medicine",
+            500
+        )
 
 
 @pharmacy_bp.get("/medicines/<medicine_id>")
@@ -83,11 +114,20 @@ def get_medicine(medicine_id):
             current_hospital(),
             medicine_id
         )
+
         return success(medicine)
+
     except ValueError as error:
         return failure(error, 404)
+
     except Exception:
-        return failure("Unable to retrieve medicine", 500)
+        current_app.logger.exception(
+            "Unable to retrieve pharmacy medicine"
+        )
+        return failure(
+            "Unable to retrieve medicine",
+            500
+        )
 
 
 @pharmacy_bp.patch("/medicines/<medicine_id>")
@@ -101,11 +141,23 @@ def update_medicine(medicine_id):
             medicine_id,
             request.get_json(silent=True) or {}
         )
-        return success(medicine, "Medicine updated")
+
+        return success(
+            medicine,
+            "Medicine updated"
+        )
+
     except ValueError as error:
         return failure(error)
+
     except Exception:
-        return failure("Unable to update medicine", 500)
+        current_app.logger.exception(
+            "Unable to update pharmacy medicine"
+        )
+        return failure(
+            "Unable to update medicine",
+            500
+        )
 
 
 @pharmacy_bp.get("/suppliers")
@@ -117,12 +169,21 @@ def list_suppliers():
         suppliers = PharmacyService.list_suppliers(
             current_hospital(),
             active_only=request.args.get(
-                "active_only", "true"
+                "active_only",
+                "true"
             ).lower() == "true"
         )
+
         return success(suppliers)
+
     except Exception:
-        return failure("Unable to retrieve suppliers", 500)
+        current_app.logger.exception(
+            "Unable to retrieve pharmacy suppliers"
+        )
+        return failure(
+            "Unable to retrieve suppliers",
+            500
+        )
 
 
 @pharmacy_bp.post("/suppliers")
@@ -135,11 +196,24 @@ def create_supplier():
             current_hospital(),
             request.get_json(silent=True) or {}
         )
-        return success(supplier, "Supplier created", 201)
+
+        return success(
+            supplier,
+            "Supplier created",
+            201
+        )
+
     except ValueError as error:
         return failure(error)
+
     except Exception:
-        return failure("Unable to create supplier", 500)
+        current_app.logger.exception(
+            "Unable to create pharmacy supplier"
+        )
+        return failure(
+            "Unable to create supplier",
+            500
+        )
 
 
 @pharmacy_bp.patch("/suppliers/<supplier_id>")
@@ -153,11 +227,23 @@ def update_supplier(supplier_id):
             supplier_id,
             request.get_json(silent=True) or {}
         )
-        return success(supplier, "Supplier updated")
+
+        return success(
+            supplier,
+            "Supplier updated"
+        )
+
     except ValueError as error:
         return failure(error)
+
     except Exception:
-        return failure("Unable to update supplier", 500)
+        current_app.logger.exception(
+            "Unable to update pharmacy supplier"
+        )
+        return failure(
+            "Unable to update supplier",
+            500
+        )
 
 
 @pharmacy_bp.post("/stock/receive")
@@ -171,11 +257,24 @@ def receive_stock():
             current_user(),
             request.get_json(silent=True) or {}
         )
-        return success(result, "Stock received", 201)
+
+        return success(
+            result,
+            "Stock received",
+            201
+        )
+
     except ValueError as error:
         return failure(error)
+
     except Exception:
-        return failure("Unable to receive stock", 500)
+        current_app.logger.exception(
+            "Unable to receive pharmacy stock"
+        )
+        return failure(
+            "Unable to receive stock",
+            500
+        )
 
 
 @pharmacy_bp.post("/stock/adjust")
@@ -189,11 +288,23 @@ def adjust_stock():
             current_user(),
             request.get_json(silent=True) or {}
         )
-        return success(result, "Stock adjusted")
+
+        return success(
+            result,
+            "Stock adjusted"
+        )
+
     except ValueError as error:
         return failure(error)
+
     except Exception:
-        return failure("Unable to adjust stock", 500)
+        current_app.logger.exception(
+            "Unable to adjust pharmacy stock"
+        )
+        return failure(
+            "Unable to adjust stock",
+            500
+        )
 
 
 @pharmacy_bp.get("/stock")
@@ -205,12 +316,21 @@ def stock_levels():
         rows = PharmacyService.get_stock_levels(
             current_hospital(),
             low_stock_only=request.args.get(
-                "low_stock", "false"
+                "low_stock",
+                "false"
             ).lower() == "true"
         )
+
         return success(rows)
+
     except Exception:
-        return failure("Unable to retrieve stock levels", 500)
+        current_app.logger.exception(
+            "Unable to retrieve pharmacy stock levels"
+        )
+        return failure(
+            "Unable to retrieve stock levels",
+            500
+        )
 
 
 @pharmacy_bp.get("/stock/batches")
@@ -223,12 +343,21 @@ def stock_batches():
             current_hospital(),
             medicine_id=request.args.get("medicine_id"),
             include_expired=request.args.get(
-                "include_expired", "false"
+                "include_expired",
+                "false"
             ).lower() == "true"
         )
+
         return success(rows)
+
     except Exception:
-        return failure("Unable to retrieve stock batches", 500)
+        current_app.logger.exception(
+            "Unable to retrieve pharmacy stock batches"
+        )
+        return failure(
+            "Unable to retrieve stock batches",
+            500
+        )
 
 
 @pharmacy_bp.get("/stock/movements")
@@ -242,11 +371,22 @@ def stock_movements():
             medicine_id=request.args.get("medicine_id"),
             limit=request.args.get("limit", 100)
         )
+
         return success(rows)
+
     except (ValueError, TypeError):
-        return failure("Invalid movement limit")
+        return failure(
+            "Invalid movement limit"
+        )
+
     except Exception:
-        return failure("Unable to retrieve stock movements", 500)
+        current_app.logger.exception(
+            "Unable to retrieve pharmacy stock movements"
+        )
+        return failure(
+            "Unable to retrieve stock movements",
+            500
+        )
 
 
 @pharmacy_bp.get("/alerts/low-stock")
@@ -258,9 +398,17 @@ def low_stock_alerts():
         rows = PharmacyService.get_low_stock_alerts(
             current_hospital()
         )
+
         return success(rows)
+
     except Exception:
-        return failure("Unable to retrieve low-stock alerts", 500)
+        current_app.logger.exception(
+            "Unable to retrieve low-stock alerts"
+        )
+        return failure(
+            "Unable to retrieve low-stock alerts",
+            500
+        )
 
 
 @pharmacy_bp.get("/alerts/expiring")
@@ -273,11 +421,22 @@ def expiry_alerts():
             current_hospital(),
             days=request.args.get("days", 30)
         )
+
         return success(rows)
+
     except (ValueError, TypeError):
-        return failure("Invalid expiry alert period")
+        return failure(
+            "Invalid expiry alert period"
+        )
+
     except Exception:
-        return failure("Unable to retrieve expiry alerts", 500)
+        current_app.logger.exception(
+            "Unable to retrieve pharmacy expiry alerts"
+        )
+        return failure(
+            "Unable to retrieve expiry alerts",
+            500
+        )
 
 
 @pharmacy_bp.get("/alerts/expired")
@@ -289,9 +448,17 @@ def expired_stock():
         rows = PharmacyService.get_expired_stock(
             current_hospital()
         )
+
         return success(rows)
+
     except Exception:
-        return failure("Unable to retrieve expired stock", 500)
+        current_app.logger.exception(
+            "Unable to retrieve expired pharmacy stock"
+        )
+        return failure(
+            "Unable to retrieve expired stock",
+            500
+        )
 
 
 @pharmacy_bp.post("/prescriptions/dispense")
@@ -305,11 +472,23 @@ def dispense_prescription():
             current_user(),
             request.get_json(silent=True) or {}
         )
-        return success(result, "Prescription item dispensed")
+
+        return success(
+            result,
+            "Prescription item dispensed"
+        )
+
     except ValueError as error:
         return failure(error)
+
     except Exception:
-        return failure("Unable to dispense prescription", 500)
+        current_app.logger.exception(
+            "Unable to dispense prescription"
+        )
+        return failure(
+            "Unable to dispense prescription",
+            500
+        )
 
 
 @pharmacy_bp.patch(
@@ -332,7 +511,15 @@ def link_prescription_medicine(prescription_item_id):
             result,
             "Medicine linked to prescription item"
         )
+
     except ValueError as error:
         return failure(error)
+
     except Exception:
-        return failure("Unable to link prescription medicine", 500)
+        current_app.logger.exception(
+            "Unable to link prescription medicine"
+        )
+        return failure(
+            "Unable to link prescription medicine",
+            500
+        )
