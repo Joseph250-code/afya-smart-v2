@@ -1,4 +1,5 @@
 
+import requests
 from supabase import create_client
 
 from ..config import Config
@@ -75,16 +76,18 @@ class AuthService:
         if not access_token:
             raise ValueError("Access token is required")
 
-        client = AuthService.get_client()
-
-        user_response = client.auth.get_user(access_token)
-
-        if not user_response or not user_response.user:
-            raise ValueError("Invalid authentication token")
-
-        client.auth.set_session(
-            access_token,
-            ""
+        response = requests.post(
+            f"{Config.SUPABASE_URL.rstrip('/')}/auth/v1/logout",
+            params={
+                "scope": "local"
+            },
+            headers={
+                "apikey": Config.SUPABASE_ANON_KEY,
+                "Authorization": f"Bearer {access_token}"
+            },
+            timeout=15
         )
 
-        return client.auth.sign_out()
+        response.raise_for_status()
+
+        return True
