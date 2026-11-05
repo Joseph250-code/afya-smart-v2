@@ -1,12 +1,10 @@
 
-
 import { useEffect, useState } from "react";
 import {
   Activity,
   ArrowRight,
   ArrowUpRight,
   CalendarDays,
-  Check,
   ChevronRight,
   Globe2,
   HeartPulse,
@@ -17,6 +15,17 @@ import {
   Users,
   X
 } from "lucide-react";
+import {
+  BrowserRouter,
+  Link,
+  Route,
+  Routes,
+  useLocation
+} from "react-router-dom";
+import Login from "./pages/Login";
+import PatientRegistration from "./pages/PatientRegistration";
+import StaffRegistration from "./pages/StaffRegistration";
+import PasswordRecovery from "./pages/PasswordRecovery";
 
 const content = {
   en: {
@@ -65,13 +74,11 @@ const content = {
     closingButton: "Get started",
     footer: "Connected healthcare. Better organised.",
     language: "Language",
-    appearance: "Appearance",
     light: "Light mode",
     dark: "Dark mode",
     mobileMenu: "Open navigation",
     brandDescription: "A connected healthcare platform."
   },
-
   sw: {
     navigation: ["Nyumbani", "Huduma", "Kuhusu", "Mawasiliano"],
     signIn: "Ingia",
@@ -118,7 +125,6 @@ const content = {
     closingButton: "Anza sasa",
     footer: "Huduma za afya zilizounganishwa.",
     language: "Lugha",
-    appearance: "Muonekano",
     light: "Muonekano wa mwanga",
     dark: "Muonekano wa giza",
     mobileMenu: "Fungua menyu",
@@ -152,42 +158,18 @@ function getInitialLanguage() {
 
 function Brand() {
   return (
-    <a className="brand" href="#home" aria-label="Afya Smart home">
+    <Link className="brand" to="/" aria-label="Afya Smart home">
       <span className="brand-symbol">
         <Activity size={23} strokeWidth={2.3} />
       </span>
       <span>Afya Smart</span>
-    </a>
+    </Link>
   );
 }
 
-function App() {
-  const [theme, setTheme] = useState(getInitialTheme);
-  const [language, setLanguage] = useState(getInitialLanguage);
+function HomePage({ theme, language, toggleTheme, toggleLanguage }) {
   const [menuOpen, setMenuOpen] = useState(false);
-
   const t = content[language];
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.style.colorScheme = theme;
-
-    try {
-      localStorage.setItem("afya-theme", theme);
-    } catch {
-      // The application still works if browser storage is unavailable.
-    }
-  }, [theme]);
-
-  useEffect(() => {
-    document.documentElement.lang = language;
-
-    try {
-      localStorage.setItem("afya-language", language);
-    } catch {
-      // Language remains available for the current session.
-    }
-  }, [language]);
 
   useEffect(() => {
     const closeMenu = (event) => {
@@ -201,36 +183,25 @@ function App() {
     return () => window.removeEventListener("keydown", closeMenu);
   }, []);
 
-  const toggleTheme = () => {
-    setTheme((current) => current === "light" ? "dark" : "light");
-  };
-
-  const toggleLanguage = () => {
-    setLanguage((current) => current === "en" ? "sw" : "en");
-  };
-
   const closeMenu = () => setMenuOpen(false);
+
+  const sectionLinks = ["#home", "#services", "#about", "#contact"];
 
   return (
     <div className="app-shell">
       <header className="site-header">
         <div className="container navigation">
-
           <Brand />
 
           <nav className="desktop-navigation" aria-label="Main navigation">
             {t.navigation.map((item, index) => (
-              <a
-                key={item}
-                href={["#home", "#services", "#about", "#contact"][index]}
-              >
+              <a key={item} href={sectionLinks[index]}>
                 {item}
               </a>
             ))}
           </nav>
 
           <div className="header-actions">
-
             <button
               className="utility-button language-button"
               onClick={toggleLanguage}
@@ -250,10 +221,10 @@ function App() {
               {theme === "light" ? <Moon size={19} /> : <Sun size={19} />}
             </button>
 
-            <a href="/login" className="button button-primary header-signin">
+            <Link to="/login" className="button button-primary header-signin">
               {t.signIn}
               <ArrowUpRight size={16} />
-            </a>
+            </Link>
 
             <button
               className="utility-button mobile-menu-button"
@@ -263,9 +234,7 @@ function App() {
             >
               {menuOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
-
           </div>
-
         </div>
 
         {menuOpen && (
@@ -273,7 +242,7 @@ function App() {
             {t.navigation.map((item, index) => (
               <a
                 key={item}
-                href={["#home", "#services", "#about", "#contact"][index]}
+                href={sectionLinks[index]}
                 onClick={closeMenu}
               >
                 {item}
@@ -281,25 +250,21 @@ function App() {
               </a>
             ))}
 
-            <a href="/login" onClick={closeMenu}>
+            <Link to="/login" onClick={closeMenu}>
               {t.signIn}
               <ArrowUpRight size={16} />
-            </a>
+            </Link>
           </nav>
         )}
-
       </header>
 
       <main>
-
         <section className="hero-section" id="home">
           <div className="hero-decoration hero-decoration-one" />
           <div className="hero-decoration hero-decoration-two" />
 
           <div className="container hero-grid">
-
             <div className="hero-copy">
-
               <div className="eyebrow">
                 <span className="eyebrow-indicator" />
                 {t.eyebrow}
@@ -307,9 +272,7 @@ function App() {
 
               <h1>{t.heading}</h1>
 
-              <p className="hero-description">
-                {t.description}
-              </p>
+              <p className="hero-description">{t.description}</p>
 
               <div className="hero-buttons">
                 <a href="#services" className="button button-primary">
@@ -327,16 +290,13 @@ function App() {
                 <ShieldCheck size={18} />
                 <span>{t.trust}</span>
               </div>
-
             </div>
 
             <div className="hero-artwork">
-
               <div className="artwork-orbit artwork-orbit-one" />
               <div className="artwork-orbit artwork-orbit-two" />
 
               <div className="health-card">
-
                 <div className="health-card-top">
                   <span className="health-card-label">AFYA SMART</span>
                   <Activity size={19} />
@@ -350,8 +310,7 @@ function App() {
                   <span>
                     {language === "en"
                       ? "Healthcare, connected."
-                      : "Huduma za afya zilizounganishwa."
-                    }
+                      : "Huduma za afya zilizounganishwa."}
                   </span>
 
                   <p>{t.brandDescription}</p>
@@ -361,10 +320,8 @@ function App() {
                   <span className="status-dot" />
                   {language === "en"
                     ? "Designed around people"
-                    : "Imeundwa kwa kuzingatia watu"
-                  }
+                    : "Imeundwa kwa kuzingatia watu"}
                 </div>
-
               </div>
 
               <div className="floating-detail">
@@ -373,9 +330,7 @@ function App() {
                   {language === "en" ? "Care and trust" : "Huduma na uaminifu"}
                 </span>
               </div>
-
             </div>
-
           </div>
 
           <div className="container hero-bottom">
@@ -383,14 +338,11 @@ function App() {
             <span>{t.trust}</span>
             <span>AFYA SMART V2</span>
           </div>
-
         </section>
 
         <section className="services-section" id="services">
           <div className="container">
-
             <div className="section-intro">
-
               <div>
                 <div className="eyebrow">
                   <span className="eyebrow-indicator" />
@@ -401,17 +353,14 @@ function App() {
               </div>
 
               <p>{t.sectionDescription}</p>
-
             </div>
 
             <div className="service-grid">
-
               {t.services.map((service, index) => {
                 const Icon = service.icon;
 
                 return (
                   <article className="service-card" key={service.title}>
-
                     <div className="service-card-top">
                       <span className="service-number">
                         0{index + 1}
@@ -430,23 +379,17 @@ function App() {
                       <span>AFYA SMART</span>
                       <ArrowUpRight size={17} />
                     </div>
-
                   </article>
                 );
               })}
-
             </div>
-
           </div>
         </section>
 
         <section className="trust-section" id="about">
           <div className="container">
-
             <div className="trust-panel">
-
               <div className="trust-copy">
-
                 <div className="eyebrow">
                   <span className="eyebrow-indicator" />
                   {t.privacyLabel}
@@ -456,45 +399,38 @@ function App() {
 
                 <p>{t.privacyDescription}</p>
 
-                <a href="/privacy-policy" className="text-link">
+                <Link to="/privacy-policy" className="text-link">
                   {t.privacyLink}
                   <ArrowRight size={17} />
-                </a>
-
+                </Link>
               </div>
 
               <div className="trust-symbol">
                 <ShieldCheck size={54} strokeWidth={1.4} />
                 <span>PRIVACY FIRST</span>
               </div>
-
             </div>
-
           </div>
         </section>
 
         <section className="closing-section">
           <div className="container closing-content">
-
             <div>
               <span className="closing-label">AFYA SMART</span>
               <h2>{t.closingTitle}</h2>
               <p>{t.closingDescription}</p>
             </div>
 
-            <a href="/register" className="button button-light">
+            <Link to="/register" className="button button-light">
               {t.closingButton}
               <ArrowRight size={17} />
-            </a>
-
+            </Link>
           </div>
         </section>
-
       </main>
 
       <footer className="site-footer" id="contact">
         <div className="container footer-content">
-
           <div className="footer-brand">
             <Brand />
             <p>{t.footer}</p>
@@ -504,11 +440,94 @@ function App() {
             <span>© {new Date().getFullYear()} Afya Smart</span>
             <span>Kenya</span>
           </div>
-
         </div>
       </footer>
-
     </div>
+  );
+}
+
+function NotFound() {
+  return (
+    <main className="not-found-page">
+      <div className="not-found-content">
+        <span className="eyebrow">404 ERROR</span>
+        <h1>Page not found</h1>
+        <p>The page you are looking for does not exist or may have moved.</p>
+        <Link to="/" className="btn btn-primary">
+          Return home
+          <ArrowRight size={17} />
+        </Link>
+      </div>
+    </main>
+  );
+}
+
+function AppContent() {
+  const [theme, setTheme] = useState(getInitialTheme);
+  const [language, setLanguage] = useState(getInitialLanguage);
+  const location = useLocation();
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+
+    try {
+      localStorage.setItem("afya-theme", theme);
+    } catch {
+      return;
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+
+    try {
+      localStorage.setItem("afya-language", language);
+    } catch {
+      return;
+    }
+  }, [language]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [location.pathname]);
+
+  const toggleTheme = () => {
+    setTheme((current) => current === "light" ? "dark" : "light");
+  };
+
+  const toggleLanguage = () => {
+    setLanguage((current) => current === "en" ? "sw" : "en");
+  };
+
+  return (
+    <Routes>
+      <Route
+        path="/"
+        element={
+          <HomePage
+            theme={theme}
+            language={language}
+            toggleTheme={toggleTheme}
+            toggleLanguage={toggleLanguage}
+          />
+        }
+      />
+
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<PatientRegistration />} />
+      <Route path="/register/staff" element={<StaffRegistration />} />
+      <Route path="/forgot-password" element={<PasswordRecovery />} />
+      <Route path="*" element={<NotFound />} />
+    </Routes>
+  );
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <AppContent />
+    </BrowserRouter>
   );
 }
 
