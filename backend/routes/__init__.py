@@ -1,2 +1,1 @@
-from .auth_service import AuthService
-from .membership_service import MembershipService
+from .auth_routes import auth_bp
