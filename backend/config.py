@@ -1,3 +1,4 @@
+
 import os
 from datetime import timedelta
 
@@ -30,16 +31,16 @@ class Config:
     MPESA_SHORTCODE = os.getenv("MPESA_SHORTCODE")
     MPESA_PASSKEY = os.getenv("MPESA_PASSKEY")
     MPESA_CALLBACK_URL = os.getenv("MPESA_CALLBACK_URL")
+
     MPESA_TRANSACTION_TYPE = os.getenv(
         "MPESA_TRANSACTION_TYPE",
         "CustomerPayBillOnline"
     )
 
-    MPESA_BASE_URL = (
-        "https://sandbox.safaricom.co.ke"
-        if MPESA_ENVIRONMENT == "sandbox"
-        else "https://api.safaricom.co.ke"
-    )
+    MPESA_BASE_URL = {
+        "sandbox": "https://sandbox.safaricom.co.ke",
+        "production": "https://api.safaricom.co.ke"
+    }.get(MPESA_ENVIRONMENT)
 
     JSON_SORT_KEYS = False
     MAX_CONTENT_LENGTH = 16 * 1024 * 1024
