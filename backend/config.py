@@ -1,4 +1,3 @@
-
 import os
 from datetime import timedelta
 
@@ -31,6 +30,7 @@ class Config:
     MPESA_SHORTCODE = os.getenv("MPESA_SHORTCODE")
     MPESA_PASSKEY = os.getenv("MPESA_PASSKEY")
     MPESA_CALLBACK_URL = os.getenv("MPESA_CALLBACK_URL")
+    MPESA_CALLBACK_TOKEN = os.getenv("MPESA_CALLBACK_TOKEN")
 
     MPESA_TRANSACTION_TYPE = os.getenv(
         "MPESA_TRANSACTION_TYPE",
@@ -76,3 +76,25 @@ class Config:
             raise RuntimeError(
                 "MPESA_ENVIRONMENT must be sandbox or production"
             )
+
+        if Config.MPESA_ENVIRONMENT == "production":
+            mpesa_required = {
+                "MPESA_CONSUMER_KEY": Config.MPESA_CONSUMER_KEY,
+                "MPESA_CONSUMER_SECRET": Config.MPESA_CONSUMER_SECRET,
+                "MPESA_SHORTCODE": Config.MPESA_SHORTCODE,
+                "MPESA_PASSKEY": Config.MPESA_PASSKEY,
+                "MPESA_CALLBACK_URL": Config.MPESA_CALLBACK_URL,
+                "MPESA_CALLBACK_TOKEN": Config.MPESA_CALLBACK_TOKEN
+            }
+
+            missing_mpesa = [
+                name
+                for name, value in mpesa_required.items()
+                if not value
+            ]
+
+            if missing_mpesa:
+                raise RuntimeError(
+                    "Missing production M-Pesa variables: "
+                    + ", ".join(missing_mpesa)
+                )
