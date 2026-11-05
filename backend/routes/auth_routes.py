@@ -1,3 +1,4 @@
+
 from flask import Blueprint, request, jsonify, g, current_app
 
 from ..services.auth_service import AuthService
@@ -12,16 +13,35 @@ auth_bp = Blueprint(
 )
 
 
+def get_string(data, field):
+    value = data.get(field)
+
+    if not isinstance(value, str):
+        return ""
+
+    return value.strip()
+
+
+def get_bearer_token():
+    authorization = request.headers.get("Authorization", "")
+    parts = authorization.split()
+
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return None
+
+    return parts[1]
+
+
 @auth_bp.post("/register/patient")
 def register_patient():
     data = request.get_json(silent=True) or {}
 
-    email = data.get("email", "").strip().lower()
-    password = data.get("password", "")
-    full_name = data.get("full_name", "").strip()
-    phone = data.get("phone")
+    email = get_string(data, "email").lower()
+    password = data.get("password")
+    full_name = get_string(data, "full_name")
+    phone = get_string(data, "phone") or None
 
-    if not email or not password or not full_name:
+    if not email or not isinstance(password, str) or not full_name:
         return jsonify({
             "error": "Email, password and full name are required"
         }), 400
@@ -42,9 +62,14 @@ def register_patient():
         user = getattr(result, "user", None)
         session = getattr(result, "session", None)
 
+        if not user:
+            return jsonify({
+                "error": "Unable to create patient account"
+            }), 400
+
         return jsonify({
-            "message": "Patient registration submitted",
-            "user_id": user.id if user else None,
+            "message": "Patient registration successful",
+            "user_id": user.id,
             "email_confirmation_required": session is None
         }), 201
 
@@ -62,12 +87,12 @@ def register_patient():
 def register_staff():
     data = request.get_json(silent=True) or {}
 
-    email = data.get("email", "").strip().lower()
-    password = data.get("password", "")
-    full_name = data.get("full_name", "").strip()
-    phone = data.get("phone")
+    email = get_string(data, "email").lower()
+    password = data.get("password")
+    full_name = get_string(data, "full_name")
+    phone = get_string(data, "phone") or None
 
-    if not email or not password or not full_name:
+    if not email or not isinstance(password, str) or not full_name:
         return jsonify({
             "error": "Email, password and full name are required"
         }), 400
@@ -88,12 +113,18 @@ def register_staff():
         user = getattr(result, "user", None)
         session = getattr(result, "session", None)
 
+        if not user:
+            return jsonify({
+                "error": "Unable to create staff account"
+            }), 400
+
         return jsonify({
             "message": (
-                "Account created. A hospital application "
-                "and approval are required before staff access."
+                "Staff account created. Hospital application "
+                "and administrator approval are required "
+                "before staff access is granted."
             ),
-            "user_id": user.id if user else None,
+            "user_id": user.id,
             "email_confirmation_required": session is None
         }), 201
 
@@ -111,10 +142,10 @@ def register_staff():
 def login():
     data = request.get_json(silent=True) or {}
 
-    email = data.get("email", "").strip().lower()
-    password = data.get("password", "")
+    email = get_string(data, "email").lower()
+    password = data.get("password")
 
-    if not email or not password:
+    if not email or not isinstance(password, str) or not password:
         return jsonify({
             "error": "Email and password are required"
         }), 400
@@ -125,9 +156,9 @@ def login():
             password
         )
 
-        if not result.session:
+        if not result.user or not result.session:
             return jsonify({
-                "message": "Email confirmation may be required"
+                "error": "Email confirmation may be required"
             }), 403
 
         memberships = MembershipService.get_user_memberships(
@@ -138,6 +169,7 @@ def login():
             "message": "Login successful",
             "access_token": result.session.access_token,
             "refresh_token": result.session.refresh_token,
+            "token_type": "Bearer",
             "user": {
                 "id": result.user.id,
                 "email": result.user.email
@@ -155,22 +187,85 @@ def login():
         }), 401
 
 
+@auth_bp.post("/logout")
+def logout():
+    access_token = get_bearer_token()
+
+    if not access_token:
+        return jsonify({
+            "error": "Authentication token is required"
+        }), 401
+
+    try:
+        AuthService.logout(access_token)
+
+        return jsonify({
+            "message": "Logout successful"
+        }), 200
+
+    except Exception:
+        current_app.logger.exception(
+            "Logout failed"
+        )
+
+        return jsonify({
+            "error": "Unable to complete logout"
+        }), 401
+
+
 @auth_bp.get("/me")
 @authentication_required
 def current_user():
-    return jsonify({
-        "user": {
-            "id": g.current_user.id,
-            "email": g.current_user.email
-        }
-    }), 200
+    try:
+        memberships = MembershipService.get_user_memberships(
+            g.current_user.id
+        )
+
+        return jsonify({
+            "user": {
+                "id": g.current_user.id,
+                "email": g.current_user.email
+            },
+            "memberships": memberships
+        }), 200
+
+    except Exception:
+        current_app.logger.exception(
+            "Current user retrieval failed"
+        )
+
+        return jsonify({
+            "error": "Unable to retrieve account details"
+        }), 500
+
+
+@auth_bp.get("/memberships")
+@authentication_required
+def get_memberships():
+    try:
+        memberships = MembershipService.get_user_memberships(
+            g.current_user.id
+        )
+
+        return jsonify({
+            "memberships": memberships
+        }), 200
+
+    except Exception:
+        current_app.logger.exception(
+            "Membership retrieval failed"
+        )
+
+        return jsonify({
+            "error": "Unable to retrieve hospital memberships"
+        }), 500
 
 
 @auth_bp.post("/forgot-password")
 def forgot_password():
     data = request.get_json(silent=True) or {}
 
-    email = data.get("email", "").strip().lower()
+    email = get_string(data, "email").lower()
 
     if not email:
         return jsonify({
