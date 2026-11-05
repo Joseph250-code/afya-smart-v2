@@ -1,3 +1,4 @@
+
 from supabase import create_client
 
 from ..config import Config
@@ -76,4 +77,14 @@ class AuthService:
 
         client = AuthService.get_client()
 
-        return client.auth.admin.sign_out(access_token)
+        user_response = client.auth.get_user(access_token)
+
+        if not user_response or not user_response.user:
+            raise ValueError("Invalid authentication token")
+
+        client.auth.set_session(
+            access_token,
+            ""
+        )
+
+        return client.auth.sign_out()
