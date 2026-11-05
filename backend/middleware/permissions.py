@@ -1,4 +1,3 @@
-
 from functools import wraps
 
 from flask import jsonify, g, current_app
@@ -10,11 +9,16 @@ def permission_required(permission_code):
     def decorator(function):
         @wraps(function)
         def decorated(*args, **kwargs):
-            user = getattr(g, "current_user", None)
+            user_id = getattr(
+                g,
+                "current_user_id",
+                None
+            )
 
-            if not user:
+            if not user_id:
                 return jsonify({
-                    "error": "Authentication required"
+                    "success": False,
+                    "message": "Authentication required"
                 }), 401
 
             hospital_id = getattr(
@@ -25,29 +29,23 @@ def permission_required(permission_code):
 
             if not hospital_id:
                 return jsonify({
-                    "error": "Hospital context is required"
+                    "success": False,
+                    "message": "Hospital context is required"
                 }), 400
 
+            memberships = getattr(
+                g,
+                "current_memberships",
+                []
+            )
+
+            if not memberships:
+                return jsonify({
+                    "success": False,
+                    "message": "No active hospital membership"
+                }), 403
+
             try:
-                supabase_admin = get_supabase_admin()
-
-                memberships_response = (
-                    supabase_admin
-                    .table("hospital_memberships")
-                    .select("id, role_id")
-                    .eq("user_id", user.id)
-                    .eq("hospital_id", hospital_id)
-                    .eq("membership_status", "active")
-                    .execute()
-                )
-
-                memberships = memberships_response.data or []
-
-                if not memberships:
-                    return jsonify({
-                        "error": "No active hospital membership"
-                    }), 403
-
                 role_ids = list({
                     membership["role_id"]
                     for membership in memberships
@@ -56,8 +54,11 @@ def permission_required(permission_code):
 
                 if not role_ids:
                     return jsonify({
-                        "error": "No assigned hospital role"
+                        "success": False,
+                        "message": "No assigned hospital role"
                     }), 403
+
+                supabase_admin = get_supabase_admin()
 
                 assignments_response = (
                     supabase_admin
@@ -67,7 +68,9 @@ def permission_required(permission_code):
                     .execute()
                 )
 
-                assignments = assignments_response.data or []
+                assignments = (
+                    assignments_response.data or []
+                )
 
                 permission_ids = list({
                     assignment["permission_id"]
@@ -77,7 +80,11 @@ def permission_required(permission_code):
 
                 if not permission_ids:
                     return jsonify({
-                        "error": "You do not have permission to perform this action"
+                        "success": False,
+                        "message": (
+                            "You do not have permission "
+                            "to perform this action"
+                        )
                     }), 403
 
                 permissions_response = (
@@ -98,11 +105,14 @@ def permission_required(permission_code):
 
                 if permission_code not in available_permissions:
                     return jsonify({
-                        "error": "You do not have permission to perform this action"
+                        "success": False,
+                        "message": (
+                            "You do not have permission "
+                            "to perform this action"
+                        )
                     }), 403
 
-                g.current_memberships = memberships
-                g.current_membership = memberships[0]
+                g.current_role_ids = role_ids
 
             except Exception:
                 current_app.logger.exception(
@@ -110,7 +120,8 @@ def permission_required(permission_code):
                 )
 
                 return jsonify({
-                    "error": "Unable to verify permissions"
+                    "success": False,
+                    "message": "Unable to verify permissions"
                 }), 500
 
             return function(*args, **kwargs)
