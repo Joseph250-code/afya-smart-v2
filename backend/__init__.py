@@ -3,10 +3,12 @@ from .routes import (
     auth_bp,
     patient_bp,
     appointment_bp,
-    medical_record_bp
+    medical_record_bp,
+    prescription_bp
 )
 
 app.register_blueprint(auth_bp)
 app.register_blueprint(patient_bp)
 app.register_blueprint(appointment_bp)
 app.register_blueprint(medical_record_bp)
+app.register_blueprint(prescription_bp)
