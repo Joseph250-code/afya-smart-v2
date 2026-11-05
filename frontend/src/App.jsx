@@ -28,6 +28,9 @@ import PatientRegistration from "./pages/PatientRegistration.jsx";
 import StaffRegistration from "./pages/StaffRegistration.jsx";
 import ForgotPassword from "./pages/ForgotPassword.jsx";
 import ResetPassword from "./pages/ResetPassword.jsx";
+import DashboardRedirect from "./dashboards/DashboardRedirect.jsx";
+import RoleDashboard from "./dashboards/RoleDashboard.jsx";
+import RoleRoute from "./components/RoleRoute.jsx";
 
 const content = {
   en: {
@@ -547,6 +550,18 @@ function AppContent() {
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+
+      <Route path="/dashboard" element={<DashboardRedirect />} />
+
+      <Route
+        path="/dashboard/:role"
+        element={
+          <RoleRoute>
+            <RoleDashboard />
+          </RoleRoute>
+        }
+      />
+
       <Route path="*" element={<NotFound />} />
     </Routes>
   );
