@@ -1,52 +1,34 @@
 
-import { Navigate, useLocation } from "react-router-dom";
-import { useAuth } from "../context/AuthContext.jsx";
-import {
-  getPrimaryRole,
-  getStaffAccessState,
-  isAccountBlocked,
-  isStaffRole
-} from "../utils/authAccess.js";
-import AccessPending from "./AccessPending";
+import { Navigate, Outlet } from "react-router-dom";
+import { useAuth } from "../contexts/AuthContext";
 
-export default function ProtectedRoute({ children }) {
-  const { user, isLoading, isAuthenticated } = useAuth();
-  const location = useLocation();
+export default function ProtectedRoute({ allowedRoles }) {
+  const { isAuthenticated, loading, role, membership } = useAuth();
 
-  if (isLoading) {
+  if (loading) {
     return (
-      <main className="access-page">
-        <div className="access-loading">
-          <div className="access-spinner" />
-          <p>Restoring your secure session...</p>
-        </div>
-      </main>
+      <div className="loading-screen">
+        <div className="loading-spinner" />
+        <p>Preparing your Afya Smart workspace...</p>
+      </div>
     );
   }
 
-  if (!isAuthenticated || !user) {
-    return (
-      <Navigate
-        to="/login"
-        replace
-        state={{ from: location.pathname }}
-      />
-    );
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
   }
 
-  if (isAccountBlocked(user)) {
-    return <AccessPending status="blocked" />;
+  if (
+    membership &&
+    membership.membership_status &&
+    membership.membership_status !== "active"
+  ) {
+    return <Navigate to="/pending-approval" replace />;
   }
 
-  const role = getPrimaryRole(user);
-
-  if (isStaffRole(role)) {
-    const accessState = getStaffAccessState(user);
-
-    if (accessState !== "approved") {
-      return <AccessPending status={accessState} />;
-    }
+  if (allowedRoles && !allowedRoles.includes(role)) {
+    return <Navigate to="/unauthorized" replace />;
   }
 
-  return children;
+  return <Outlet />;
 }
