@@ -1,21 +1,28 @@
-
 from functools import wraps
-from flask import request, jsonify, g
+
+from flask import request, jsonify, g, current_app
 from supabase import create_client
-from config import Config
+
+from ..config import Config
 
 
 def authentication_required(function):
     @wraps(function)
     def decorated(*args, **kwargs):
-        authorization = request.headers.get("Authorization", "")
+        authorization = request.headers.get(
+            "Authorization",
+            ""
+        )
 
         if not authorization.startswith("Bearer "):
             return jsonify({
                 "error": "Authentication token is required"
             }), 401
 
-        token = authorization.split(" ", 1)[1].strip()
+        token = authorization.split(
+            " ",
+            1
+        )[1].strip()
 
         if not token:
             return jsonify({
@@ -39,6 +46,10 @@ def authentication_required(function):
             g.access_token = token
 
         except Exception:
+            current_app.logger.exception(
+                "Authentication verification failed"
+            )
+
             return jsonify({
                 "error": "Authentication failed"
             }), 401
@@ -46,4 +57,3 @@ def authentication_required(function):
         return function(*args, **kwargs)
 
     return decorated
-
