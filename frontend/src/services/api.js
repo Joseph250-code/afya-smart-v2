@@ -1,4 +1,7 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:5000").replace(/\/+$/, "");
+
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || "http://localhost:5000"
+).replace(/\/+$/, "");
 
 export async function apiRequest(endpoint, options = {}) {
   const {
@@ -6,21 +9,32 @@ export async function apiRequest(endpoint, options = {}) {
     body,
     token,
     headers = {},
+    responseType = "json",
     ...requestOptions
   } = options;
 
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+  const isBlob = typeof Blob !== "undefined" && body instanceof Blob;
+  const isSearchParams = body instanceof URLSearchParams;
+
   const requestHeaders = {
-    Accept: "application/json",
+    Accept: responseType === "blob" ? "application/pdf, application/octet-stream, */*" : "application/json",
     ...headers
   };
 
-  if (body !== undefined) {
+  if (body !== undefined && !isFormData && !isBlob && !isSearchParams) {
     requestHeaders["Content-Type"] = "application/json";
   }
 
   if (token) {
     requestHeaders.Authorization = `Bearer ${token}`;
   }
+
+  const requestBody = body === undefined
+    ? undefined
+    : isFormData || isBlob || isSearchParams
+      ? body
+      : JSON.stringify(body);
 
   let response;
 
@@ -29,24 +43,46 @@ export async function apiRequest(endpoint, options = {}) {
       ...requestOptions,
       method,
       headers: requestHeaders,
-      body: body !== undefined ? JSON.stringify(body) : undefined
+      body: requestBody
     });
   } catch {
-    throw new Error("Unable to connect to Afya Smart. Check your internet connection or try again later.");
+    throw new Error(
+      "Unable to connect to Afya Smart. Check your internet connection or try again later."
+    );
+  }
+
+  if (response.status === 204) {
+    return null;
+  }
+
+  if (responseType === "blob" && response.ok) {
+    return response.blob();
   }
 
   const contentType = response.headers.get("content-type") || "";
 
-  const data = contentType.includes("application/json")
-    ? await response.json()
-    : await response.text();
+  let data;
+
+  try {
+    if (contentType.includes("application/json")) {
+      data = await response.json();
+    } else {
+      data = await response.text();
+    }
+  } catch {
+    throw new Error("The server returned an unreadable response.");
+  }
 
   if (!response.ok) {
     const message = typeof data === "object" && data !== null
-      ? data.message || data.error || "The request could not be completed."
+      ? data.message || data.error || data.detail || "The request could not be completed."
       : data || "The request could not be completed.";
 
-    throw new Error(message);
+    throw new Error(
+      typeof message === "string"
+        ? message
+        : "The request could not be completed."
+    );
   }
 
   return data;
