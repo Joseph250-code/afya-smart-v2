@@ -25,18 +25,47 @@ CREATE TABLE IF NOT EXISTS public.appointments (
         CHECK (end_time > start_time),
 
     CONSTRAINT appointments_status_check
-        CHECK (status IN ('pending', 'confirmed', 'completed', 'cancelled', 'no_show')),
+        CHECK (
+            status IN (
+                'pending',
+                'confirmed',
+                'completed',
+                'cancelled',
+                'no_show'
+            )
+        ),
 
     CONSTRAINT appointments_payment_status_check
-        CHECK (payment_status IN ('pending', 'paid', 'failed', 'refunded', 'waived')),
+        CHECK (
+            payment_status IN (
+                'pending',
+                'paid',
+                'failed',
+                'refunded',
+                'waived'
+            )
+        ),
 
     CONSTRAINT appointments_type_check
-        CHECK (appointment_type IN ('consultation', 'follow_up', 'emergency', 'telemedicine')),
+        CHECK (
+            appointment_type IN (
+                'consultation',
+                'follow_up',
+                'emergency',
+                'telemedicine'
+            )
+        ),
 
     CONSTRAINT appointments_payment_method_check
         CHECK (
             payment_method IS NULL
-            OR payment_method IN ('mpesa', 'cash', 'card', 'bank', 'insurance')
+            OR payment_method IN (
+                'mpesa',
+                'cash',
+                'card',
+                'bank',
+                'insurance'
+            )
         ),
 
     CONSTRAINT appointments_hospital_number_unique
@@ -58,17 +87,32 @@ CREATE INDEX IF NOT EXISTS idx_appointments_status
 CREATE INDEX IF NOT EXISTS idx_appointments_payment_status
     ON public.appointments(payment_status);
 
-ALTER TABLE public.appointments
-    ADD CONSTRAINT appointments_doctor_no_overlap
-    EXCLUDE USING gist (
-        doctor_membership_id WITH =,
-        appointment_date WITH =,
-        tsrange(
-            appointment_date + start_time,
-            appointment_date + end_time,
-            '[)'
-        ) WITH &&
-    )
-    WHERE (status IN ('pending', 'confirmed'));
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'appointments_doctor_no_overlap'
+          AND conrelid = 'public.appointments'::regclass
+    ) THEN
+        ALTER TABLE public.appointments
+            ADD CONSTRAINT appointments_doctor_no_overlap
+            EXCLUDE USING gist (
+                doctor_membership_id WITH =,
+                appointment_date WITH =,
+                (
+                    tsrange(
+                        appointment_date + start_time,
+                        appointment_date + end_time,
+                        '[)'
+                    )
+                ) WITH &&
+            )
+            WHERE (
+                status IN ('pending', 'confirmed')
+            );
+    END IF;
+END
+$$;
 
 ALTER TABLE public.appointments ENABLE ROW LEVEL SECURITY;
