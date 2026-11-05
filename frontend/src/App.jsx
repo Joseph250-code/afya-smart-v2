@@ -22,6 +22,7 @@ import {
   Routes,
   useLocation
 } from "react-router-dom";
+import { AuthProvider } from "./context/AuthContext.jsx";
 import Login from "./pages/Login";
 import PatientRegistration from "./pages/PatientRegistration";
 import StaffRegistration from "./pages/StaffRegistration";
@@ -413,7 +414,7 @@ function HomePage({ theme, language, toggleTheme, toggleLanguage }) {
           </div>
         </section>
 
-        <section className="closing-section">
+        <section className="closing-section" id="contact">
           <div className="container closing-content">
             <div>
               <span className="closing-label">AFYA SMART</span>
@@ -429,7 +430,7 @@ function HomePage({ theme, language, toggleTheme, toggleLanguage }) {
         </section>
       </main>
 
-      <footer className="site-footer" id="contact">
+      <footer className="site-footer">
         <div className="container footer-content">
           <div className="footer-brand">
             <Brand />
@@ -446,6 +447,31 @@ function HomePage({ theme, language, toggleTheme, toggleLanguage }) {
   );
 }
 
+function PrivacyPolicy() {
+  return (
+    <main className="not-found-page">
+      <div className="not-found-content">
+        <span className="eyebrow">AFYA SMART</span>
+        <h1>Privacy and data protection</h1>
+        <p>
+          Afya Smart is being developed with a focus on protecting personal
+          health information, controlling access to medical records and
+          maintaining accountability for healthcare data.
+        </p>
+        <p>
+          Detailed privacy policies, data retention rules and consent
+          procedures will be published before the platform handles real
+          patient information.
+        </p>
+        <Link to="/" className="button button-primary">
+          Return home
+          <ArrowRight size={17} />
+        </Link>
+      </div>
+    </main>
+  );
+}
+
 function NotFound() {
   return (
     <main className="not-found-page">
@@ -453,7 +479,7 @@ function NotFound() {
         <span className="eyebrow">404 ERROR</span>
         <h1>Page not found</h1>
         <p>The page you are looking for does not exist or may have moved.</p>
-        <Link to="/" className="btn btn-primary">
+        <Link to="/" className="button button-primary">
           Return home
           <ArrowRight size={17} />
         </Link>
@@ -489,7 +515,7 @@ function AppContent() {
   }, [language]);
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "instant" });
+    window.scrollTo({ top: 0, behavior: "auto" });
   }, [location.pathname]);
 
   const toggleTheme = () => {
@@ -518,6 +544,7 @@ function AppContent() {
       <Route path="/register" element={<PatientRegistration />} />
       <Route path="/register/staff" element={<StaffRegistration />} />
       <Route path="/forgot-password" element={<PasswordRecovery />} />
+      <Route path="/privacy-policy" element={<PrivacyPolicy />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );
@@ -525,9 +552,11 @@ function AppContent() {
 
 function App() {
   return (
-    <BrowserRouter>
-      <AppContent />
-    </BrowserRouter>
+    <AuthProvider>
+      <BrowserRouter>
+        <AppContent />
+      </BrowserRouter>
+    </AuthProvider>
   );
 }
 
