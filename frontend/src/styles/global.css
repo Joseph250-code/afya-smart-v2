@@ -1,10 +1,9 @@
 
 @import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap");
 
-/* =========================================
-   AFYA SMART V2
-   GLOBAL DESIGN SYSTEM
-========================================= */
+/* =====================================================
+   01. AFYA SMART V2 - GLOBAL DESIGN SYSTEM
+===================================================== */
 
 :root {
   font-family: "DM Sans", sans-serif;
@@ -25,11 +24,14 @@
   --radius-extra-large: 32px;
 
   --transition: 220ms ease;
+
+  --base-font-size: 16px;
+  --heading-scale: 1;
 }
 
-/* =========================================
-   LIGHT THEME
-========================================= */
+/* =====================================================
+   02. LIGHT THEME
+===================================================== */
 
 :root,
 :root[data-theme="light"] {
@@ -52,7 +54,7 @@
   --border: #DFE7E4;
   --border-strong: #C7D5D0;
 
-  --header-background: rgba(245, 247, 246, 0.91);
+  --header-background: rgba(245, 247, 246, 0.93);
 
   --shadow-small: 0 4px 15px rgba(24, 52, 71, 0.04);
   --shadow-medium: 0 15px 45px rgba(24, 52, 71, 0.08);
@@ -65,9 +67,9 @@
     );
 }
 
-/* =========================================
-   DARK THEME
-========================================= */
+/* =====================================================
+   03. DARK THEME
+===================================================== */
 
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -89,7 +91,7 @@
   --border: #2C414B;
   --border-strong: #3C5961;
 
-  --header-background: rgba(16, 27, 38, 0.93);
+  --header-background: rgba(16, 27, 38, 0.94);
 
   --shadow-small: 0 4px 15px rgba(0, 0, 0, 0.12);
   --shadow-medium: 0 15px 45px rgba(0, 0, 0, 0.20);
@@ -102,9 +104,32 @@
     );
 }
 
-/* =========================================
-   RESET AND BASE ELEMENTS
-========================================= */
+/* =====================================================
+   04. ACCESSIBILITY TEXT SIZE SETTINGS
+
+   normal      = 16px
+   large       = 18px
+   extra-large = 20px
+===================================================== */
+
+:root[data-text-size="normal"] {
+  --base-font-size: 16px;
+  --heading-scale: 1;
+}
+
+:root[data-text-size="large"] {
+  --base-font-size: 18px;
+  --heading-scale: 1.06;
+}
+
+:root[data-text-size="extra-large"] {
+  --base-font-size: 20px;
+  --heading-scale: 1.12;
+}
+
+/* =====================================================
+   05. RESET AND BASE ELEMENTS
+===================================================== */
 
 * {
   box-sizing: border-box;
@@ -113,6 +138,7 @@
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 100px;
+  font-size: var(--base-font-size);
 }
 
 body {
@@ -124,7 +150,7 @@ body {
   color: var(--text-primary);
 
   font-family: var(--font-body);
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 1.6;
 
   transition:
@@ -155,20 +181,6 @@ a {
   color: inherit;
 }
 
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 4px;
-}
-
-img,
-svg {
-  display: block;
-}
-
 h1,
 h2,
 h3,
@@ -179,14 +191,15 @@ h6 {
   color: var(--text-primary);
 }
 
+img,
+svg {
+  display: block;
+}
+
 ::selection {
   color: var(--accent-text);
   background: var(--accent);
 }
-
-/* =========================================
-   APP SHELL
-========================================= */
 
 #root {
   min-height: 100vh;
@@ -195,6 +208,7 @@ h6 {
 .app-shell {
   min-height: 100vh;
   overflow: hidden;
+
   background: var(--background);
   color: var(--text-primary);
 
@@ -212,9 +226,22 @@ h6 {
   margin-inline: auto;
 }
 
-/* =========================================
-   HEADER AND NAVIGATION
-========================================= */
+/* =====================================================
+   06. ACCESSIBLE FOCUS INDICATORS
+===================================================== */
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+}
+
+/* =====================================================
+   07. HEADER AND NAVIGATION
+===================================================== */
 
 .site-header {
   position: sticky;
@@ -222,6 +249,7 @@ h6 {
   z-index: 100;
 
   background: var(--header-background);
+
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
 
@@ -260,7 +288,7 @@ h6 {
   place-items: center;
 
   color: #FFFFFF;
-  background: var(--accent);
+  background: #176D69;
 
   border-radius: 13px;
 }
@@ -329,9 +357,9 @@ h6 {
   display: none;
 }
 
-/* =========================================
-   BUTTONS
-========================================= */
+/* =====================================================
+   08. BUTTON SYSTEM
+===================================================== */
 
 .button {
   min-height: 48px;
@@ -347,6 +375,7 @@ h6 {
   border-radius: 11px;
 
   text-decoration: none;
+
   font-size: 14px;
   font-weight: 700;
 
@@ -372,6 +401,7 @@ h6 {
   color: #FFFFFF;
   background: #115954;
   border-color: #115954;
+
   box-shadow: 0 8px 22px rgba(23, 109, 105, 0.18);
 }
 
@@ -409,9 +439,9 @@ h6 {
   border-color: #E8F3F0;
 }
 
-/* =========================================
-   HERO SECTION
-========================================= */
+/* =====================================================
+   09. HERO SECTION
+===================================================== */
 
 .hero-section {
   position: relative;
@@ -467,7 +497,7 @@ h6 {
 
   margin: 0;
 
-  font-size: clamp(43px, 5.3vw, 70px);
+  font-size: calc(clamp(43px, 5.3vw, 70px) * var(--heading-scale));
   font-weight: 700;
   line-height: 1.09;
   letter-spacing: -3px;
@@ -480,7 +510,7 @@ h6 {
 
   color: var(--text-secondary);
 
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 1.9;
 }
 
@@ -499,16 +529,16 @@ h6 {
   margin-top: 31px;
 
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 0.82rem;
 }
 
 .hero-assurance svg {
   color: var(--accent);
 }
 
-/* =========================================
-   HERO ARTWORK
-========================================= */
+/* =====================================================
+   10. HERO ARTWORK
+===================================================== */
 
 .hero-artwork {
   position: relative;
@@ -534,6 +564,7 @@ h6 {
 .artwork-orbit-two {
   width: 285px;
   height: 285px;
+
   border-style: dashed;
   opacity: 0.65;
 }
@@ -577,6 +608,7 @@ h6 {
 
   color: var(--accent);
   background: var(--accent-soft);
+
   border-radius: 16px;
 }
 
@@ -651,6 +683,7 @@ h6 {
 .hero-decoration {
   position: absolute;
   pointer-events: none;
+
   border-radius: 50%;
   filter: blur(1px);
 }
@@ -658,8 +691,10 @@ h6 {
 .hero-decoration-one {
   width: 250px;
   height: 250px;
+
   top: -120px;
   left: -100px;
+
   background: var(--accent-soft);
   opacity: 0.28;
 }
@@ -667,8 +702,10 @@ h6 {
 .hero-decoration-two {
   width: 180px;
   height: 180px;
+
   bottom: 10px;
   right: -90px;
+
   background: var(--accent-soft);
   opacity: 0.2;
 }
@@ -693,9 +730,9 @@ h6 {
   letter-spacing: 1px;
 }
 
-/* =========================================
-   SERVICES
-========================================= */
+/* =====================================================
+   11. SERVICES SECTION
+===================================================== */
 
 .services-section {
   padding: 105px 0;
@@ -717,7 +754,7 @@ h6 {
 
   margin: 0;
 
-  font-size: clamp(34px, 4vw, 49px);
+  font-size: calc(clamp(34px, 4vw, 49px) * var(--heading-scale));
   line-height: 1.15;
   letter-spacing: -2px;
 }
@@ -824,9 +861,9 @@ h6 {
   letter-spacing: 1px;
 }
 
-/* =========================================
-   PRIVACY AND TRUST
-========================================= */
+/* =====================================================
+   12. PRIVACY AND TRUST
+===================================================== */
 
 .trust-section {
   padding: 25px 0 105px;
@@ -854,7 +891,7 @@ h6 {
 
   margin: 0 0 15px;
 
-  font-size: clamp(29px, 3.5vw, 39px);
+  font-size: calc(clamp(29px, 3.5vw, 39px) * var(--heading-scale));
   line-height: 1.2;
   letter-spacing: -1.5px;
 }
@@ -901,6 +938,7 @@ h6 {
 
   color: var(--accent);
   background: var(--accent-soft);
+
   border-radius: 25px;
 }
 
@@ -910,9 +948,9 @@ h6 {
   letter-spacing: 1px;
 }
 
-/* =========================================
-   CLOSING SECTION
-========================================= */
+/* =====================================================
+   13. CLOSING SECTION
+===================================================== */
 
 .closing-section {
   padding: 72px 0;
@@ -943,7 +981,7 @@ h6 {
 
   color: #FFFFFF;
 
-  font-size: clamp(30px, 4vw, 43px);
+  font-size: calc(clamp(30px, 4vw, 43px) * var(--heading-scale));
   line-height: 1.15;
   letter-spacing: -1.7px;
 }
@@ -955,9 +993,9 @@ h6 {
   font-size: 14px;
 }
 
-/* =========================================
-   FOOTER
-========================================= */
+/* =====================================================
+   14. FOOTER
+===================================================== */
 
 .site-footer {
   padding: 34px 0;
@@ -989,9 +1027,242 @@ h6 {
   font-size: 12px;
 }
 
-/* =========================================
-   RESPONSIVE: TABLETS
-========================================= */
+/* =====================================================
+   15. ACCESSIBILITY CONTROLS
+===================================================== */
+
+.accessibility-panel {
+  padding: 22px;
+
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-medium);
+}
+
+.accessibility-heading {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+
+  margin-bottom: 20px;
+}
+
+.accessibility-heading-icon {
+  width: 42px;
+  height: 42px;
+
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+
+  color: var(--accent);
+  background: var(--accent-soft);
+
+  border-radius: 12px;
+}
+
+.accessibility-heading h2 {
+  margin: 0;
+
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.accessibility-heading p {
+  margin: 4px 0 0;
+
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.accessibility-recommendation {
+  margin: 0 0 15px;
+  padding: 11px 13px;
+
+  color: var(--accent);
+  background: var(--accent-soft);
+
+  border-radius: 9px;
+
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.accessibility-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.accessibility-size-option {
+  min-height: 76px;
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+
+  padding: 10px 5px;
+
+  color: var(--text-secondary);
+  background: var(--background);
+
+  border: 1px solid var(--border);
+  border-radius: 11px;
+
+  font-size: 12px;
+  font-weight: 600;
+
+  transition:
+    border-color var(--transition),
+    background var(--transition);
+}
+
+.accessibility-size-option:hover {
+  border-color: var(--accent);
+}
+
+.accessibility-size-option.is-selected {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.accessibility-size-sample {
+  font-family: var(--font-heading);
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.accessibility-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+
+  margin-top: 16px;
+
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.accessibility-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  padding: 5px;
+
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* =====================================================
+   16. REUSABLE FORM FIELDS
+===================================================== */
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  min-width: 0;
+}
+
+.form-label {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.form-required {
+  color: #C14D4D;
+}
+
+.form-control {
+  width: 100%;
+  min-height: 49px;
+
+  padding: 12px 14px;
+
+  color: var(--text-primary);
+  background: var(--surface);
+
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+
+  outline: none;
+
+  font-size: 14px;
+  line-height: 1.5;
+
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
+}
+
+.form-control::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.form-control:hover {
+  border-color: var(--accent);
+}
+
+.form-control:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: none;
+}
+
+.form-control:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+  background: var(--surface-secondary);
+}
+
+.form-control.has-error {
+  border-color: #C14D4D;
+}
+
+.form-control.has-error:focus {
+  box-shadow: 0 0 0 3px rgba(193, 77, 77, 0.13);
+}
+
+textarea.form-control {
+  min-height: 110px;
+  resize: vertical;
+}
+
+select.form-control {
+  cursor: pointer;
+}
+
+.form-hint,
+.form-error {
+  margin: 0;
+
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.form-hint {
+  color: var(--text-muted);
+}
+
+.form-error {
+  color: #C14D4D;
+}
+
+/* =====================================================
+   17. RESPONSIVE - TABLETS
+===================================================== */
 
 @media (max-width: 1000px) {
   .desktop-navigation {
@@ -1016,9 +1287,9 @@ h6 {
   }
 }
 
-/* =========================================
-   RESPONSIVE: MOBILE
-========================================= */
+/* =====================================================
+   18. RESPONSIVE - MOBILE
+===================================================== */
 
 @media (max-width: 700px) {
   :root {
@@ -1178,6 +1449,7 @@ h6 {
   .trust-panel {
     flex-direction: column;
     align-items: flex-start;
+
     padding: 27px;
     gap: 25px;
   }
@@ -1215,9 +1487,27 @@ h6 {
   }
 }
 
-/* =========================================
-   ACCESSIBILITY
-========================================= */
+/* =====================================================
+   19. SMALL SCREEN ACCESSIBILITY
+===================================================== */
+
+@media (max-width: 480px) {
+  .accessibility-panel {
+    padding: 17px;
+  }
+
+  .accessibility-options {
+    gap: 7px;
+  }
+
+  .accessibility-size-option {
+    font-size: 11px;
+  }
+}
+
+/* =====================================================
+   20. REDUCED MOTION PREFERENCE
+===================================================== */
 
 @media (prefers-reduced-motion: reduce) {
   *,
