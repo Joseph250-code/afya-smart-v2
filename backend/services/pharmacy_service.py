@@ -1,6 +1,5 @@
 
-
-from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
 
 from ..extensions import get_supabase_admin
 
@@ -8,137 +7,218 @@ from ..extensions import get_supabase_admin
 class PharmacyService:
 
     @staticmethod
+    def _client():
+        return get_supabase_admin()
+
+    @staticmethod
+    def _number(value, field_name, allow_zero=True):
+        try:
+            number = Decimal(str(value))
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValueError(f"{field_name} must be a valid number")
+
+        if not number.is_finite():
+            raise ValueError(f"{field_name} must be a finite number")
+
+        if number < 0 or (not allow_zero and number == 0):
+            raise ValueError(f"{field_name} has an invalid value")
+
+        return float(number)
+
+    @staticmethod
+    def _required(data, field):
+        value = data.get(field)
+
+        if value is None or str(value).strip() == "":
+            raise ValueError(f"{field} is required")
+
+        return value
+
+    @staticmethod
+    def _single(response):
+        if not response.data:
+            return None
+        return response.data[0] if isinstance(response.data, list) else response.data
+
+    @staticmethod
+    def _validate_medicine(hospital_id, medicine_id):
+        response = (
+            PharmacyService._client()
+            .table("pharmacy_medicines")
+            .select("id, hospital_id, is_active")
+            .eq("id", medicine_id)
+            .eq("hospital_id", hospital_id)
+            .limit(1)
+            .execute()
+        )
+
+        medicine = PharmacyService._single(response)
+
+        if not medicine:
+            raise ValueError("Medicine was not found in this hospital")
+
+        if not medicine.get("is_active"):
+            raise ValueError("This medicine is inactive")
+
+        return medicine
+
+    @staticmethod
+    def create_medicine(hospital_id, user_id, data):
+        medicine_code = str(
+            PharmacyService._required(data, "medicine_code")
+        ).strip()
+
+        medicine_name = str(
+            PharmacyService._required(data, "medicine_name")
+        ).strip()
+
+        reorder_level = PharmacyService._number(
+            data.get("reorder_level", 0),
+            "reorder_level"
+        )
+
+        payload = {
+            "hospital_id": hospital_id,
+            "medicine_code": medicine_code,
+            "medicine_name": medicine_name,
+            "generic_name": data.get("generic_name"),
+            "brand_name": data.get("brand_name"),
+            "strength": data.get("strength"),
+            "dosage_form": data.get("dosage_form"),
+            "route": data.get("route", "oral"),
+            "unit_of_measure": data.get("unit_of_measure", "unit"),
+            "reorder_level": reorder_level,
+            "description": data.get("description"),
+            "is_active": True,
+            "created_by": user_id
+        }
+
+        response = (
+            PharmacyService._client()
+            .table("pharmacy_medicines")
+            .insert(payload)
+            .execute()
+        )
+
+        return PharmacyService._single(response)
+
+    @staticmethod
+    def get_medicine(hospital_id, medicine_id):
+        response = (
+            PharmacyService._client()
+            .table("pharmacy_medicines")
+            .select("*")
+            .eq("id", medicine_id)
+            .eq("hospital_id", hospital_id)
+            .limit(1)
+            .execute()
+        )
+
+        medicine = PharmacyService._single(response)
+
+        if not medicine:
+            raise ValueError("Medicine not found")
+
+        return medicine
+
+    @staticmethod
     def list_medicines(hospital_id, search=None, active_only=True):
         query = (
-            get_supabase_admin()
+            PharmacyService._client()
             .table("pharmacy_medicines")
             .select("*")
             .eq("hospital_id", hospital_id)
-            .order("generic_name")
+            .order("medicine_name")
         )
 
         if active_only:
             query = query.eq("is_active", True)
 
         if search:
-            query = query.ilike("generic_name", f"%{search}%")
+            search_value = str(search).strip().replace("%", "")
+            query = query.ilike("medicine_name", f"%{search_value}%")
 
-        response = query.execute()
-
-        return response.data or []
-
-    @staticmethod
-    def create_medicine(
-        hospital_id,
-        medicine_code,
-        generic_name,
-        dosage_form,
-        created_by,
-        brand_name=None,
-        strength=None,
-        unit_of_measure="unit",
-        reorder_level=10,
-        description=None
-    ):
-        required = {
-            "medicine_code": medicine_code,
-            "generic_name": generic_name,
-            "dosage_form": dosage_form
-        }
-
-        if any(
-            not isinstance(value, str) or not value.strip()
-            for value in required.values()
-        ):
-            raise ValueError(
-                "Medicine code, generic name and dosage form are required"
-            )
-
-        try:
-            reorder_level = float(reorder_level)
-        except (TypeError, ValueError):
-            raise ValueError("Reorder level must be numeric")
-
-        if reorder_level < 0:
-            raise ValueError("Reorder level cannot be negative")
-
-        if not unit_of_measure or not str(unit_of_measure).strip():
-            raise ValueError("Unit of measure is required")
-
-        response = (
-            get_supabase_admin()
-            .table("pharmacy_medicines")
-            .insert({
-                "hospital_id": hospital_id,
-                "medicine_code": medicine_code.strip(),
-                "generic_name": generic_name.strip(),
-                "brand_name": brand_name,
-                "strength": strength,
-                "dosage_form": dosage_form.strip(),
-                "unit_of_measure": str(unit_of_measure).strip(),
-                "reorder_level": reorder_level,
-                "description": description,
-                "created_by": created_by
-            })
-            .execute()
-        )
-
-        return response.data[0] if response.data else None
+        return query.execute().data or []
 
     @staticmethod
-    def update_medicine(medicine_id, hospital_id, updates):
+    def update_medicine(hospital_id, medicine_id, data):
         allowed_fields = {
+            "medicine_code",
+            "medicine_name",
             "generic_name",
             "brand_name",
             "strength",
             "dosage_form",
+            "route",
             "unit_of_measure",
             "reorder_level",
             "description",
             "is_active"
         }
 
-        if not updates:
-            raise ValueError("No medicine changes were provided")
+        payload = {
+            key: value
+            for key, value in data.items()
+            if key in allowed_fields
+        }
 
-        invalid_fields = set(updates) - allowed_fields
-
-        if invalid_fields:
-            raise ValueError(
-                "Unsupported medicine fields: "
-                + ", ".join(sorted(invalid_fields))
+        if "reorder_level" in payload:
+            payload["reorder_level"] = PharmacyService._number(
+                payload["reorder_level"],
+                "reorder_level"
             )
 
-        if "reorder_level" in updates:
-            try:
-                updates["reorder_level"] = float(
-                    updates["reorder_level"]
-                )
-            except (TypeError, ValueError):
-                raise ValueError("Reorder level must be numeric")
-
-            if updates["reorder_level"] < 0:
-                raise ValueError("Reorder level cannot be negative")
-
-        updates["updated_at"] = datetime.now(
-            timezone.utc
-        ).isoformat()
+        if not payload:
+            raise ValueError("No valid medicine fields were supplied")
 
         response = (
-            get_supabase_admin()
+            PharmacyService._client()
             .table("pharmacy_medicines")
-            .update(updates)
+            .update(payload)
             .eq("id", medicine_id)
             .eq("hospital_id", hospital_id)
             .execute()
         )
 
-        return response.data[0] if response.data else None
+        medicine = PharmacyService._single(response)
+
+        if not medicine:
+            raise ValueError("Medicine not found")
+
+        return medicine
+
+    @staticmethod
+    def create_supplier(hospital_id, data):
+        supplier_name = str(
+            PharmacyService._required(data, "supplier_name")
+        ).strip()
+
+        payload = {
+            "hospital_id": hospital_id,
+            "supplier_name": supplier_name,
+            "contact_person": data.get("contact_person"),
+            "phone": data.get("phone"),
+            "email": data.get("email"),
+            "address": data.get("address"),
+            "tax_registration_number": data.get(
+                "tax_registration_number"
+            ),
+            "is_active": True
+        }
+
+        response = (
+            PharmacyService._client()
+            .table("pharmacy_suppliers")
+            .insert(payload)
+            .execute()
+        )
+
+        return PharmacyService._single(response)
 
     @staticmethod
     def list_suppliers(hospital_id, active_only=True):
         query = (
-            get_supabase_admin()
+            PharmacyService._client()
             .table("pharmacy_suppliers")
             .select("*")
             .eq("hospital_id", hospital_id)
@@ -148,42 +228,10 @@ class PharmacyService:
         if active_only:
             query = query.eq("is_active", True)
 
-        response = query.execute()
-
-        return response.data or []
+        return query.execute().data or []
 
     @staticmethod
-    def create_supplier(
-        hospital_id,
-        supplier_name,
-        contact_person=None,
-        phone=None,
-        email=None,
-        address=None,
-        tax_registration_number=None
-    ):
-        if not supplier_name or not supplier_name.strip():
-            raise ValueError("Supplier name is required")
-
-        response = (
-            get_supabase_admin()
-            .table("pharmacy_suppliers")
-            .insert({
-                "hospital_id": hospital_id,
-                "supplier_name": supplier_name.strip(),
-                "contact_person": contact_person,
-                "phone": phone,
-                "email": email,
-                "address": address,
-                "tax_registration_number": tax_registration_number
-            })
-            .execute()
-        )
-
-        return response.data[0] if response.data else None
-
-    @staticmethod
-    def update_supplier(supplier_id, hospital_id, updates):
+    def update_supplier(hospital_id, supplier_id, data):
         allowed_fields = {
             "supplier_name",
             "contact_person",
@@ -194,99 +242,199 @@ class PharmacyService:
             "is_active"
         }
 
-        if not updates:
-            raise ValueError("No supplier changes were provided")
+        payload = {
+            key: value
+            for key, value in data.items()
+            if key in allowed_fields
+        }
 
-        invalid_fields = set(updates) - allowed_fields
-
-        if invalid_fields:
-            raise ValueError(
-                "Unsupported supplier fields: "
-                + ", ".join(sorted(invalid_fields))
-            )
-
-        if "supplier_name" in updates:
-            if not updates["supplier_name"] or not updates["supplier_name"].strip():
-                raise ValueError("Supplier name cannot be empty")
-
-        updates["updated_at"] = datetime.now(
-            timezone.utc
-        ).isoformat()
+        if not payload:
+            raise ValueError("No valid supplier fields were supplied")
 
         response = (
-            get_supabase_admin()
+            PharmacyService._client()
             .table("pharmacy_suppliers")
-            .update(updates)
+            .update(payload)
             .eq("id", supplier_id)
             .eq("hospital_id", hospital_id)
             .execute()
         )
 
-        return response.data[0] if response.data else None
+        supplier = PharmacyService._single(response)
+
+        if not supplier:
+            raise ValueError("Supplier not found")
+
+        return supplier
 
     @staticmethod
     def receive_stock(
         hospital_id,
-        medicine_id,
-        supplier_id,
-        batch_number,
-        quantity,
-        unit_cost,
-        expiry_date,
-        received_by
+        user_id,
+        data
     ):
-        if not batch_number or not str(batch_number).strip():
-            raise ValueError("Batch number is required")
+        medicine_id = PharmacyService._required(
+            data,
+            "medicine_id"
+        )
 
-        try:
-            quantity = float(quantity)
-            unit_cost = float(unit_cost)
-        except (TypeError, ValueError):
-            raise ValueError("Quantity and unit cost must be numeric")
+        PharmacyService._validate_medicine(
+            hospital_id,
+            medicine_id
+        )
 
-        if quantity <= 0:
-            raise ValueError("Quantity must be greater than zero")
+        quantity = PharmacyService._number(
+            data.get("quantity"),
+            "quantity",
+            allow_zero=False
+        )
 
-        if unit_cost < 0:
-            raise ValueError("Unit cost cannot be negative")
+        unit_cost = PharmacyService._number(
+            data.get("unit_cost"),
+            "unit_cost"
+        )
 
-        if expiry_date:
-            try:
-                expiry_date = date.fromisoformat(
-                    str(expiry_date)
-                ).isoformat()
-            except ValueError:
-                raise ValueError("Expiry date must use YYYY-MM-DD")
+        selling_price = PharmacyService._number(
+            data.get("selling_price"),
+            "selling_price"
+        )
 
-            if date.fromisoformat(expiry_date) < date.today():
-                raise ValueError("Cannot receive an expired batch")
+        supplier_id = data.get("supplier_id")
 
-        response = get_supabase_admin().rpc(
+        if supplier_id:
+            response = (
+                PharmacyService._client()
+                .table("pharmacy_suppliers")
+                .select("id")
+                .eq("id", supplier_id)
+                .eq("hospital_id", hospital_id)
+                .eq("is_active", True)
+                .limit(1)
+                .execute()
+            )
+
+            if not PharmacyService._single(response):
+                raise ValueError(
+                    "Supplier not found or inactive in this hospital"
+                )
+
+        result = PharmacyService._client().rpc(
             "receive_pharmacy_stock",
             {
                 "p_hospital_id": hospital_id,
                 "p_medicine_id": medicine_id,
                 "p_supplier_id": supplier_id,
-                "p_batch_number": batch_number.strip(),
+                "p_batch_number": PharmacyService._required(
+                    data,
+                    "batch_number"
+                ),
                 "p_quantity": quantity,
                 "p_unit_cost": unit_cost,
-                "p_expiry_date": expiry_date,
-                "p_received_by": received_by
+                "p_selling_price": selling_price,
+                "p_expiry_date": data.get("expiry_date"),
+                "p_received_by": user_id,
+                "p_notes": data.get("notes")
             }
         ).execute()
 
-        return response.data
+        return result.data
 
     @staticmethod
-    def list_batches(
+    def adjust_stock(hospital_id, user_id, data):
+        quantity = PharmacyService._number(
+            data.get("quantity"),
+            "quantity",
+            allow_zero=False
+        )
+
+        direction = data.get("direction")
+
+        if direction not in {"in", "out"}:
+            raise ValueError("Direction must be in or out")
+
+        result = PharmacyService._client().rpc(
+            "adjust_pharmacy_stock",
+            {
+                "p_hospital_id": hospital_id,
+                "p_batch_id": PharmacyService._required(
+                    data,
+                    "batch_id"
+                ),
+                "p_quantity": quantity,
+                "p_direction": direction,
+                "p_reason": PharmacyService._required(
+                    data,
+                    "reason"
+                ),
+                "p_performed_by": user_id
+            }
+        ).execute()
+
+        return result.data
+
+    @staticmethod
+    def dispense(hospital_id, user_id, data):
+        quantity = PharmacyService._number(
+            data.get("quantity"),
+            "quantity",
+            allow_zero=False
+        )
+
+        result = PharmacyService._client().rpc(
+            "dispense_pharmacy_stock",
+            {
+                "p_hospital_id": hospital_id,
+                "p_batch_id": PharmacyService._required(
+                    data,
+                    "batch_id"
+                ),
+                "p_prescription_item_id": PharmacyService._required(
+                    data,
+                    "prescription_item_id"
+                ),
+                "p_quantity": quantity,
+                "p_performed_by": user_id,
+                "p_notes": data.get("notes")
+            }
+        ).execute()
+
+        return result.data
+
+    @staticmethod
+    def get_stock_levels(hospital_id, low_stock_only=False):
+        response = (
+            PharmacyService._client()
+            .table("pharmacy_medicine_stock")
+            .select("*")
+            .eq("hospital_id", hospital_id)
+            .eq("is_active", True)
+            .order("medicine_name")
+            .execute()
+        )
+
+        rows = response.data or []
+
+        if low_stock_only:
+            rows = [
+                row for row in rows
+                if float(row.get("available_stock") or 0)
+                <= float(row.get("reorder_level") or 0)
+            ]
+
+        return rows
+
+    @staticmethod
+    def get_stock_batches(
         hospital_id,
         medicine_id=None,
-        include_empty=False
+        include_expired=False
     ):
         query = (
-            get_supabase_admin()
+            PharmacyService._client()
             .table("pharmacy_stock_batches")
-            .select("*")
+            .select(
+                "*, pharmacy_medicines(medicine_name, medicine_code, strength)"
+            )
             .eq("hospital_id", hospital_id)
             .order("expiry_date")
         )
@@ -294,174 +442,134 @@ class PharmacyService:
         if medicine_id:
             query = query.eq("medicine_id", medicine_id)
 
-        if not include_empty:
-            query = query.gt("quantity_available", 0)
-
         response = query.execute()
+        batches = response.data or []
 
-        return response.data or []
+        if not include_expired:
+            from datetime import date
+
+            batches = [
+                batch for batch in batches
+                if not batch.get("expiry_date")
+                or batch["expiry_date"] >= date.today().isoformat()
+            ]
+
+        return batches
 
     @staticmethod
-    def list_movements(
+    def get_stock_movements(
         hospital_id,
         medicine_id=None,
-        limit=100,
-        offset=0
+        limit=100
     ):
+        limit = max(1, min(int(limit), 500))
+
         query = (
-            get_supabase_admin()
+            PharmacyService._client()
             .table("pharmacy_stock_movements")
             .select("*")
             .eq("hospital_id", hospital_id)
             .order("created_at", desc=True)
-            .range(offset, offset + limit - 1)
+            .limit(limit)
         )
 
         if medicine_id:
             query = query.eq("medicine_id", medicine_id)
 
-        response = query.execute()
-
-        return response.data or []
+        return query.execute().data or []
 
     @staticmethod
-    def get_stock_summary(hospital_id):
-        medicines = PharmacyService.list_medicines(
+    def get_low_stock_alerts(hospital_id):
+        return PharmacyService.get_stock_levels(
             hospital_id,
-            active_only=True
+            low_stock_only=True
         )
 
-        batches = PharmacyService.list_batches(
-            hospital_id,
-            include_empty=True
-        )
+    @staticmethod
+    def get_expiry_alerts(hospital_id, days=30):
+        from datetime import date, timedelta
 
-        summary = []
+        days = max(1, min(int(days), 365))
+        cutoff = (date.today() + timedelta(days=days)).isoformat()
 
-        for medicine in medicines:
-            medicine_batches = [
-                batch
-                for batch in batches
-                if batch["medicine_id"] == medicine["id"]
-            ]
-
-            available = sum(
-                float(batch["quantity_available"])
-                for batch in medicine_batches
-                if (
-                    not batch.get("expiry_date")
-                    or date.fromisoformat(batch["expiry_date"]) >= date.today()
-                )
+        response = (
+            PharmacyService._client()
+            .table("pharmacy_stock_batches")
+            .select(
+                "*, pharmacy_medicines(medicine_name, medicine_code, strength)"
             )
-
-            summary.append({
-                "medicine_id": medicine["id"],
-                "medicine_code": medicine["medicine_code"],
-                "generic_name": medicine["generic_name"],
-                "brand_name": medicine.get("brand_name"),
-                "strength": medicine.get("strength"),
-                "dosage_form": medicine["dosage_form"],
-                "unit_of_measure": medicine["unit_of_measure"],
-                "available_quantity": available,
-                "reorder_level": float(medicine["reorder_level"]),
-                "low_stock": available <= float(medicine["reorder_level"])
-            })
-
-        return summary
-
-    @staticmethod
-    def get_low_stock(hospital_id):
-        summary = PharmacyService.get_stock_summary(hospital_id)
-
-        return [
-            item
-            for item in summary
-            if item["low_stock"]
-        ]
-
-    @staticmethod
-    def get_expiring_stock(hospital_id, days=90):
-        try:
-            days = int(days)
-        except (TypeError, ValueError):
-            raise ValueError("Days must be a whole number")
-
-        if days < 1 or days > 365:
-            raise ValueError("Days must be between 1 and 365")
-
-        today = date.today()
-        cutoff = date.fromordinal(today.toordinal() + days)
-
-        batches = PharmacyService.list_batches(
-            hospital_id,
-            include_empty=False
-        )
-
-        return [
-            batch
-            for batch in batches
-            if (
-                batch.get("expiry_date")
-                and today <= date.fromisoformat(batch["expiry_date"]) <= cutoff
-            )
-        ]
-
-    @staticmethod
-    def dispense(
-        hospital_id,
-        prescription_id,
-        prescription_item_id,
-        batch_id,
-        quantity,
-        dispensed_by,
-        notes=None
-    ):
-        try:
-            quantity = float(quantity)
-        except (TypeError, ValueError):
-            raise ValueError("Dispensing quantity must be numeric")
-
-        if quantity <= 0:
-            raise ValueError("Dispensing quantity must be greater than zero")
-
-        response = get_supabase_admin().rpc(
-            "dispense_pharmacy_stock",
-            {
-                "p_hospital_id": hospital_id,
-                "p_prescription_id": prescription_id,
-                "p_prescription_item_id": prescription_item_id,
-                "p_batch_id": batch_id,
-                "p_quantity": quantity,
-                "p_dispensed_by": dispensed_by,
-                "p_notes": notes
-            }
-        ).execute()
-
-        return response.data
-
-    @staticmethod
-    def list_dispenses(
-        hospital_id,
-        prescription_id=None,
-        patient_id=None,
-        limit=100,
-        offset=0
-    ):
-        query = (
-            get_supabase_admin()
-            .table("pharmacy_dispenses")
-            .select("*")
             .eq("hospital_id", hospital_id)
-            .order("dispensed_at", desc=True)
-            .range(offset, offset + limit - 1)
+            .gt("quantity_available", 0)
+            .lte("expiry_date", cutoff)
+            .gte("expiry_date", date.today().isoformat())
+            .order("expiry_date")
+            .execute()
         )
 
-        if prescription_id:
-            query = query.eq("prescription_id", prescription_id)
+        return response.data or []
 
-        if patient_id:
-            query = query.eq("patient_id", patient_id)
+    @staticmethod
+    def get_expired_stock(hospital_id):
+        from datetime import date
 
-        response = query.execute()
+        response = (
+            PharmacyService._client()
+            .table("pharmacy_stock_batches")
+            .select(
+                "*, pharmacy_medicines(medicine_name, medicine_code, strength)"
+            )
+            .eq("hospital_id", hospital_id)
+            .gt("quantity_available", 0)
+            .lt("expiry_date", date.today().isoformat())
+            .order("expiry_date")
+            .execute()
+        )
 
         return response.data or []
+
+    @staticmethod
+    def link_prescription_item(
+        hospital_id,
+        prescription_item_id,
+        medicine_id
+    ):
+        PharmacyService._validate_medicine(
+            hospital_id,
+            medicine_id
+        )
+
+        response = (
+            PharmacyService._client()
+            .table("prescription_items")
+            .select(
+                "id, prescription_id, prescriptions!inner(hospital_id, status)"
+            )
+            .eq("id", prescription_item_id)
+            .eq("prescriptions.hospital_id", hospital_id)
+            .limit(1)
+            .execute()
+        )
+
+        item = PharmacyService._single(response)
+
+        if not item:
+            raise ValueError(
+                "Prescription item not found in this hospital"
+            )
+
+        prescription = item.get("prescriptions") or {}
+
+        if prescription.get("status") != "draft":
+            raise ValueError(
+                "Medicine can only be linked while the prescription is a draft"
+            )
+
+        updated = (
+            PharmacyService._client()
+            .table("prescription_items")
+            .update({"medicine_id": medicine_id})
+            .eq("id", prescription_item_id)
+            .execute()
+        )
+
+        return PharmacyService._single(updated)
