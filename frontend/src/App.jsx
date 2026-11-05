@@ -23,10 +23,11 @@ import {
   useLocation
 } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext.jsx";
-import Login from "./pages/Login";
-import PatientRegistration from "./pages/PatientRegistration";
-import StaffRegistration from "./pages/StaffRegistration";
-import PasswordRecovery from "./pages/PasswordRecovery";
+import Login from "./pages/Login.jsx";
+import PatientRegistration from "./pages/PatientRegistration.jsx";
+import StaffRegistration from "./pages/StaffRegistration.jsx";
+import ForgotPassword from "./pages/ForgotPassword.jsx";
+import ResetPassword from "./pages/ResetPassword.jsx";
 
 const content = {
   en: {
@@ -543,7 +544,8 @@ function AppContent() {
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<PatientRegistration />} />
       <Route path="/register/staff" element={<StaffRegistration />} />
-      <Route path="/forgot-password" element={<PasswordRecovery />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/privacy-policy" element={<PrivacyPolicy />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
