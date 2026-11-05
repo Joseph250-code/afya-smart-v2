@@ -52,7 +52,6 @@ def current_user():
 def create_my_payment():
     try:
         data = request.get_json(silent=True) or {}
-        data["patient_profile_id"] = current_user()
 
         payment = PaymentService.create_payment(
             current_hospital(),
@@ -66,11 +65,7 @@ def create_my_payment():
                 403
             )
 
-        return success(
-            payment,
-            "Payment created",
-            201
-        )
+        return success(payment, "Payment created", 201)
 
     except ValueError as error:
         return failure(error)
@@ -79,10 +74,7 @@ def create_my_payment():
         current_app.logger.exception(
             "Unable to create patient payment"
         )
-        return failure(
-            "Unable to create payment",
-            500
-        )
+        return failure("Unable to create payment", 500)
 
 
 @payment_bp.get("/mine")
@@ -107,10 +99,7 @@ def list_my_payments():
         current_app.logger.exception(
             "Unable to retrieve patient payments"
         )
-        return failure(
-            "Unable to retrieve your payments",
-            500
-        )
+        return failure("Unable to retrieve your payments", 500)
 
 
 @payment_bp.get("/mine/<payment_id>")
@@ -126,8 +115,8 @@ def get_my_payment(payment_id):
 
         if payment.get("patient_profile_id") != current_user():
             return failure(
-                "You are not authorized to view this payment",
-                403
+                "Payment not found",
+                404
             )
 
         return success(payment)
@@ -139,10 +128,7 @@ def get_my_payment(payment_id):
         current_app.logger.exception(
             "Unable to retrieve patient payment"
         )
-        return failure(
-            "Unable to retrieve payment",
-            500
-        )
+        return failure("Unable to retrieve payment", 500)
 
 
 @payment_bp.post("/mine/<payment_id>/mpesa/stk-push")
@@ -172,10 +158,7 @@ def initiate_my_stk_push(payment_id):
         current_app.logger.exception(
             "Unable to initiate patient M-Pesa STK Push"
         )
-        return failure(
-            "Unable to initiate M-Pesa payment",
-            500
-        )
+        return failure("Unable to initiate M-Pesa payment", 500)
 
 
 @payment_bp.post("")
@@ -184,45 +167,36 @@ def initiate_my_stk_push(payment_id):
 @permission_required("payments.manage")
 def create_payment():
     try:
-        payment = PaymentService.create_payment(
+        data = request.get_json(silent=True) or {}
+
+        payment = PaymentService.create_staff_payment(
             current_hospital(),
             current_user(),
-            request.get_json(silent=True) or {}
+            data
         )
 
-        return success(
-            payment,
-            "Payment created",
-            201
-        )
+        return success(payment, "Payment created", 201)
 
     except ValueError as error:
         return failure(error)
 
     except Exception:
         current_app.logger.exception(
-            "Unable to create payment"
+            "Unable to create staff payment"
         )
-        return failure(
-            "Unable to create payment",
-            500
-        )
+        return failure("Unable to create payment", 500)
 
 
 @payment_bp.get("")
 @authentication_required
 @hospital_access_required
-@permission_required("payments.view")
+@permission_required("payments.manage")
 def list_payments():
     try:
         rows = PaymentService.list_payments(
             current_hospital(),
-            patient_profile_id=request.args.get(
-                "patient_profile_id"
-            ),
-            payment_status=request.args.get(
-                "payment_status"
-            ),
+            patient_profile_id=request.args.get("patient_profile_id"),
+            payment_status=request.args.get("payment_status"),
             limit=request.args.get("limit", 100)
         )
 
@@ -233,18 +207,15 @@ def list_payments():
 
     except Exception:
         current_app.logger.exception(
-            "Unable to retrieve payments"
+            "Unable to retrieve hospital payments"
         )
-        return failure(
-            "Unable to retrieve payments",
-            500
-        )
+        return failure("Unable to retrieve payments", 500)
 
 
 @payment_bp.get("/<payment_id>")
 @authentication_required
 @hospital_access_required
-@permission_required("payments.view")
+@permission_required("payments.manage")
 def get_payment(payment_id):
     try:
         payment = PaymentService.get_payment(
@@ -261,10 +232,7 @@ def get_payment(payment_id):
         current_app.logger.exception(
             "Unable to retrieve payment"
         )
-        return failure(
-            "Unable to retrieve payment",
-            500
-        )
+        return failure("Unable to retrieve payment", 500)
 
 
 @payment_bp.post("/<payment_id>/mpesa/stk-push")
@@ -275,9 +243,14 @@ def initiate_stk_push(payment_id):
     try:
         data = request.get_json(silent=True) or {}
 
+        payment = PaymentService._payment(
+            current_hospital(),
+            payment_id
+        )
+
         result = PaymentService.initiate_stk_push(
             current_hospital(),
-            current_user(),
+            payment["patient_profile_id"],
             payment_id,
             data.get("phone_number")
         )
@@ -294,10 +267,7 @@ def initiate_stk_push(payment_id):
         current_app.logger.exception(
             "Unable to initiate staff M-Pesa STK Push"
         )
-        return failure(
-            "Unable to initiate M-Pesa payment",
-            500
-        )
+        return failure("Unable to initiate M-Pesa payment", 500)
 
 
 @payment_bp.post("/mpesa/callback")
@@ -312,21 +282,19 @@ def mpesa_callback():
         str(configured_token),
         str(received_token)
     ):
-        return failure(
-            "Unauthorized callback",
-            401
-        )
+        return failure("Unauthorized callback", 401)
 
     callback = request.get_json(silent=True) or {}
 
     try:
-        result = PaymentService.process_mpesa_callback(
-            callback
-        )
+        result = PaymentService.process_mpesa_callback(callback)
 
         return jsonify({
             "ResultCode": 0,
-            "ResultDesc": result["message"]
+            "ResultDesc": result.get(
+                "message",
+                "Callback processed"
+            )
         }), 200
 
     except ValueError as error:
@@ -378,10 +346,7 @@ def confirm_cash_payment(payment_id):
         current_app.logger.exception(
             "Unable to confirm cash payment"
         )
-        return failure(
-            "Unable to confirm cash payment",
-            500
-        )
+        return failure("Unable to confirm cash payment", 500)
 
 
 @payment_bp.post("/<payment_id>/external-reference")
@@ -412,10 +377,7 @@ def record_external_payment(payment_id):
         current_app.logger.exception(
             "Unable to record external payment"
         )
-        return failure(
-            "Unable to record external payment",
-            500
-        )
+        return failure("Unable to record external payment", 500)
 
 
 @payment_bp.post("/<payment_id>/refunds")
@@ -447,10 +409,7 @@ def request_refund(payment_id):
         current_app.logger.exception(
             "Unable to request refund"
         )
-        return failure(
-            "Unable to request refund",
-            500
-        )
+        return failure("Unable to request refund", 500)
 
 
 @payment_bp.patch("/refunds/<refund_id>")
@@ -469,10 +428,7 @@ def process_refund(refund_id):
             data.get("provider_reference")
         )
 
-        return success(
-            result,
-            "Refund updated"
-        )
+        return success(result, "Refund updated")
 
     except ValueError as error:
         return failure(error)
@@ -481,7 +437,4 @@ def process_refund(refund_id):
         current_app.logger.exception(
             "Unable to process refund"
         )
-        return failure(
-            "Unable to process refund",
-            500
-        )
+        return failure("Unable to process refund", 500)
