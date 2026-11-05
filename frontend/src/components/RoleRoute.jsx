@@ -1,14 +1,13 @@
 
-import { Navigate, useLocation, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import ProtectedRoute from "./ProtectedRoute";
 import AccessDenied from "./AccessDenied";
 import { getPrimaryRole, normalizeRole } from "../utils/authAccess.js";
 
-export default function RoleRoute({ children }) {
+function RoleCheck({ children }) {
   const { user } = useAuth();
   const { role: requestedRole } = useParams();
-  const location = useLocation();
 
   const actualRole = getPrimaryRole(user);
   const requested = normalizeRole(requestedRole);
@@ -17,9 +16,13 @@ export default function RoleRoute({ children }) {
     return <AccessDenied />;
   }
 
+  return children;
+}
+
+export default function RoleRoute({ children }) {
   return (
     <ProtectedRoute>
-      {children}
+      <RoleCheck>{children}</RoleCheck>
     </ProtectedRoute>
   );
 }
