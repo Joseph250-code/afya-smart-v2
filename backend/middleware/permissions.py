@@ -39,24 +39,36 @@ def permission_required(permission_code):
                 []
             )
 
-            if not memberships:
+            if not isinstance(memberships, list) or not memberships:
                 return jsonify({
                     "success": False,
                     "message": "No active hospital membership"
                 }), 403
 
             try:
-                role_ids = list({
-                    membership["role_id"]
+                active_memberships = [
+                    membership
                     for membership in memberships
-                    if membership.get("role_id")
-                })
+                    if (
+                        str(membership.get("hospital_id")) == str(hospital_id)
+                        and str(membership.get("profile_id")) == str(user_id)
+                        and membership.get("status") == "active"
+                        and membership.get("role_id")
+                    )
+                ]
 
-                if not role_ids:
+                if not active_memberships:
                     return jsonify({
                         "success": False,
-                        "message": "No assigned hospital role"
+                        "message": (
+                            "No active membership for this hospital"
+                        )
                     }), 403
+
+                role_ids = list({
+                    membership["role_id"]
+                    for membership in active_memberships
+                })
 
                 supabase_admin = get_supabase_admin()
 
@@ -68,9 +80,7 @@ def permission_required(permission_code):
                     .execute()
                 )
 
-                assignments = (
-                    assignments_response.data or []
-                )
+                assignments = assignments_response.data or []
 
                 permission_ids = list({
                     assignment["permission_id"]
@@ -113,6 +123,7 @@ def permission_required(permission_code):
                     }), 403
 
                 g.current_role_ids = role_ids
+                g.current_permissions = available_permissions
 
             except Exception:
                 current_app.logger.exception(
