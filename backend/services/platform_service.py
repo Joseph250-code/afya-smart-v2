@@ -1,233 +1,263 @@
 
 from ..extensions import get_supabase_admin
-from .hospital_service import HospitalService
+from .audit_service import AuditService
 
 
 class PlatformService:
 
     @staticmethod
-    def _db():
-        return get_supabase_admin()
+    def _database():
+        database = get_supabase_admin()
+
+        if database is None:
+            raise RuntimeError(
+                "Database connection is unavailable."
+            )
+
+        return database
 
     @staticmethod
-    def _require_admin(profile_id):
-        HospitalService._require_platform_admin(profile_id)
-
-    @staticmethod
-    def _pagination(limit=20, offset=0):
-        limit = HospitalService._limit(limit)
-
-        try:
-            offset = int(offset)
-        except (TypeError, ValueError):
-            raise ValueError("Invalid pagination offset")
-
-        if offset < 0:
-            raise ValueError("Pagination offset cannot be negative")
-
-        return limit, offset
-
-    @staticmethod
-    def list_hospitals(
-        requester_id,
-        status=None,
-        county=None,
-        search=None,
-        limit=20,
-        offset=0
-    ):
-        PlatformService._require_admin(requester_id)
-
-        limit, offset = PlatformService._pagination(limit, offset)
+    def list_hospitals(status=None):
+        database = PlatformService._database()
 
         query = (
-            PlatformService._db()
+            database
             .table("hospitals")
-            .select("*")
+            .select("id,name,slug,status")
+            .order("name")
         )
 
         if status:
-            if status not in HospitalService.VALID_HOSPITAL_STATUSES:
-                raise ValueError("Invalid hospital status")
+            allowed_statuses = {
+                "pending",
+                "active",
+                "suspended",
+                "rejected"
+            }
+
+            if status not in allowed_statuses:
+                raise ValueError(
+                    "Invalid hospital status filter."
+                )
 
             query = query.eq("status", status)
 
-        if county:
-            county = HospitalService._validate_text(
-                county,
-                "County",
-                100
-            )
-            query = query.ilike("county", f"%{county}%")
+        response = query.execute()
 
-        if search:
-            search = HospitalService._validate_text(
-                search,
-                "Search term",
-                100
-            )
-            query = query.ilike("name", f"%{search}%")
-
-        return (
-            query
-            .order("created_at", desc=True)
-            .range(offset, offset + limit - 1)
-            .execute()
-            .data or []
-        )
+        return response.data or []
 
     @staticmethod
-    def get_hospital_overview(hospital_id, requester_id):
-        PlatformService._require_admin(requester_id)
-
-        hospital = HospitalService._get_hospital(hospital_id)
-
-        memberships = (
-            PlatformService._db()
-            .table("hospital_memberships")
-            .select(
-                "id,membership_status,role_id,user_id,is_primary,created_at"
-            )
-            .eq("hospital_id", hospital["id"])
-            .order("created_at", desc=True)
-            .execute()
-            .data or []
-        )
-
-        departments = (
-            PlatformService._db()
-            .table("departments")
-            .select(
-                "id,name,code,status,head_profile_id,created_at"
-            )
-            .eq("hospital_id", hospital["id"])
-            .order("name")
-            .execute()
-            .data or []
-        )
-
-        status_counts = {
-            "pending": 0,
-            "active": 0,
-            "suspended": 0,
-            "rejected": 0
+    def update_hospital_status(
+        hospital_id,
+        status,
+        actor_id
+    ):
+        allowed_statuses = {
+            "pending",
+            "active",
+            "suspended",
+            "rejected"
         }
 
-        for membership in memberships:
-            status = membership.get("membership_status")
+        if status not in allowed_statuses:
+            raise ValueError(
+                "Invalid hospital status."
+            )
 
-            if status in status_counts:
-                status_counts[status] += 1
+        database = PlatformService._database()
 
-        return {
-            "hospital": hospital,
-            "membership_summary": {
-                "total": len(memberships),
-                "by_status": status_counts
-            },
-            "department_summary": {
-                "total": len(departments),
-                "active": sum(
-                    1 for department in departments
-                    if department.get("status") == "active"
-                ),
-                "inactive": sum(
-                    1 for department in departments
-                    if department.get("status") == "inactive"
-                )
-            },
-            "departments": departments,
-            "memberships": memberships
-        }
-
-    @staticmethod
-    def review_hospital(hospital_id, action, reviewer_id):
-        PlatformService._require_admin(reviewer_id)
-
-        return HospitalService.review_hospital(
-            hospital_id,
-            action,
-            reviewer_id
+        existing = (
+            database
+            .table("hospitals")
+            .select("id,name,status")
+            .eq("id", hospital_id)
+            .maybe_single()
+            .execute()
         )
 
+        hospital = existing.data
+
+        if not hospital:
+            raise ValueError("Hospital not found.")
+
+        response = (
+            database
+            .table("hospitals")
+            .update({"status": status})
+            .eq("id", hospital_id)
+            .execute()
+        )
+
+        updated = response.data[0] if response.data else None
+
+        if not updated:
+            raise RuntimeError(
+                "Hospital status could not be updated."
+            )
+
+        AuditService.log(
+            action="platform.hospital.status_changed",
+            entity_type="hospital",
+            entity_id=hospital_id,
+            actor_id=actor_id,
+            metadata={
+                "previous_status": hospital["status"],
+                "new_status": status
+            }
+        )
+
+        return updated
+
     @staticmethod
-    def list_administrators(requester_id, limit=20, offset=0):
-        PlatformService._require_admin(requester_id)
+    def list_platform_admins():
+        database = PlatformService._database()
 
-        limit, offset = PlatformService._pagination(limit, offset)
-
-        assignments = (
-            PlatformService._db()
+        response = (
+            database
             .table("platform_admin_assignments")
-            .select("*")
-            .order("created_at", desc=True)
-            .range(offset, offset + limit - 1)
+            .select("profile_id")
+            .order("profile_id")
             .execute()
-            .data or []
         )
 
-        administrators = []
+        return response.data or []
 
-        for assignment in assignments:
-            profile = (
-                PlatformService._db()
-                .table("profiles")
-                .select("id,full_name,phone,account_status")
-                .eq("id", assignment["profile_id"])
-                .limit(1)
-                .execute()
-                .data or []
+    @staticmethod
+    def assign_platform_admin(
+        profile_id,
+        actor_id
+    ):
+        if not profile_id:
+            raise ValueError(
+                "A profile ID is required."
             )
 
-            administrators.append({
-                **assignment,
-                "profile": profile[0] if profile else None
+        database = PlatformService._database()
+
+        profile_response = (
+            database
+            .table("profiles")
+            .select("id")
+            .eq("id", profile_id)
+            .maybe_single()
+            .execute()
+        )
+
+        if not profile_response.data:
+            raise ValueError(
+                "The target profile does not exist."
+            )
+
+        existing = (
+            database
+            .table("platform_admin_assignments")
+            .select("profile_id")
+            .eq("profile_id", profile_id)
+            .maybe_single()
+            .execute()
+        )
+
+        if existing.data:
+            raise ValueError(
+                "This profile is already a platform administrator."
+            )
+
+        response = (
+            database
+            .table("platform_admin_assignments")
+            .insert({
+                "profile_id": profile_id
             })
-
-        return administrators
-
-    @staticmethod
-    def assign_administrator(profile_id, assigned_by):
-        PlatformService._require_admin(assigned_by)
-
-        return HospitalService.assign_platform_admin(
-            profile_id,
-            assigned_by
+            .execute()
         )
 
-    @staticmethod
-    def remove_administrator(profile_id, requester_id):
-        PlatformService._require_admin(requester_id)
+        assignment = response.data[0] if response.data else None
 
-        profile_id = HospitalService._validate_uuid(
-            profile_id,
-            "profile ID"
-        )
-
-        requester_id = HospitalService._validate_uuid(
-            requester_id,
-            "requester ID"
-        )
-
-        if profile_id == requester_id:
-            raise PermissionError(
-                "You cannot remove your own platform administrator access"
+        if not assignment:
+            raise RuntimeError(
+                "Platform administrator assignment failed."
             )
 
-        assignments = (
-            PlatformService._db()
+        AuditService.log(
+            action="platform.admin.assigned",
+            entity_type="platform_admin_assignment",
+            entity_id=profile_id,
+            actor_id=actor_id,
+            metadata={
+                "target_profile_id": profile_id
+            }
+        )
+
+        return assignment
+
+    @staticmethod
+    def revoke_platform_admin(
+        profile_id,
+        actor_id
+    ):
+        if not profile_id:
+            raise ValueError(
+                "A profile ID is required."
+            )
+
+        if str(profile_id) == str(actor_id):
+            raise ValueError(
+                "You cannot revoke your own platform administrator access."
+            )
+
+        database = PlatformService._database()
+
+        existing = (
+            database
+            .table("platform_admin_assignments")
+            .select("profile_id")
+            .eq("profile_id", profile_id)
+            .maybe_single()
+            .execute()
+        )
+
+        if not existing.data:
+            raise ValueError(
+                "Platform administrator assignment not found."
+            )
+
+        # This count check is a safeguard, not an atomic guarantee.
+        # Production revocation should use a database function that
+        # locks the assignment set and prevents removal of the last
+        # platform administrator.
+        all_admins = (
+            database
             .table("platform_admin_assignments")
             .select("profile_id")
             .execute()
-            .data or []
         )
+
+        assignments = all_admins.data or []
 
         if len(assignments) <= 1:
-            raise PermissionError(
-                "The final platform administrator cannot be removed"
+            raise ValueError(
+                "The last platform administrator cannot be revoked."
             )
 
-        return HospitalService.remove_platform_admin(
-            profile_id,
-            requester_id
+        response = (
+            database
+            .table("platform_admin_assignments")
+            .delete()
+            .eq("profile_id", profile_id)
+            .execute()
         )
+
+        AuditService.log(
+            action="platform.admin.revoked",
+            entity_type="platform_admin_assignment",
+            entity_id=profile_id,
+            actor_id=actor_id,
+            metadata={
+                "target_profile_id": profile_id
+            }
+        )
+
+        return {
+            "success": True,
+            "message": "Platform administrator access revoked."
+        }
