@@ -1,3 +1,4 @@
+
 from ..extensions import get_supabase_admin
 from .hospital_service import HospitalService
 
@@ -84,7 +85,9 @@ class PlatformService:
         memberships = (
             PlatformService._db()
             .table("hospital_memberships")
-            .select("id,membership_status,role_id,user_id,is_primary,created_at")
+            .select(
+                "id,membership_status,role_id,user_id,is_primary,created_at"
+            )
             .eq("hospital_id", hospital["id"])
             .order("created_at", desc=True)
             .execute()
@@ -94,7 +97,9 @@ class PlatformService:
         departments = (
             PlatformService._db()
             .table("departments")
-            .select("id,name,code,status,head_profile_id,created_at")
+            .select(
+                "id,name,code,status,head_profile_id,created_at"
+            )
             .eq("hospital_id", hospital["id"])
             .order("name")
             .execute()
@@ -109,10 +114,10 @@ class PlatformService:
         }
 
         for membership in memberships:
-            membership_status = membership.get("membership_status")
+            status = membership.get("membership_status")
 
-            if membership_status in status_counts:
-                status_counts[membership_status] += 1
+            if status in status_counts:
+                status_counts[status] += 1
 
         return {
             "hospital": hospital,
@@ -146,11 +151,7 @@ class PlatformService:
         )
 
     @staticmethod
-    def list_administrators(
-        requester_id,
-        limit=20,
-        offset=0
-    ):
+    def list_administrators(requester_id, limit=20, offset=0):
         PlatformService._require_admin(requester_id)
 
         limit, offset = PlatformService._pagination(limit, offset)
@@ -168,13 +169,19 @@ class PlatformService:
         administrators = []
 
         for assignment in assignments:
-            profile = HospitalService._get_profile(
-                assignment["profile_id"]
+            profile = (
+                PlatformService._db()
+                .table("profiles")
+                .select("id,full_name,phone,account_status")
+                .eq("id", assignment["profile_id"])
+                .limit(1)
+                .execute()
+                .data or []
             )
 
             administrators.append({
                 **assignment,
-                "profile": profile
+                "profile": profile[0] if profile else None
             })
 
         return administrators
