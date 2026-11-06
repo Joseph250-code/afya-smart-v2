@@ -1,9 +1,35 @@
-from flask import g, has_request_context, request, current_app
+
+import ipaddress
+
+from flask import (
+    g,
+    has_app_context,
+    has_request_context,
+    request,
+    current_app
+)
 
 from ..extensions import get_supabase_admin
 
 
 class AuditService:
+
+    @staticmethod
+    def _get_client_ip():
+        if not has_request_context():
+            return None
+
+        # remote_addr is safer than trusting an arbitrary
+        # X-Forwarded-For header from the client.
+        candidate = request.remote_addr
+
+        if not candidate:
+            return None
+
+        try:
+            return str(ipaddress.ip_address(candidate))
+        except ValueError:
+            return None
 
     @staticmethod
     def log(
@@ -14,21 +40,22 @@ class AuditService:
         actor_id=None,
         metadata=None
     ):
-        if not action or not entity_type:
+        if not isinstance(action, str) or not action.strip():
             raise ValueError(
-                "Audit action and entity type are required."
+                "A valid audit action is required."
             )
 
-        if not isinstance(metadata, dict) and metadata is not None:
+        if (
+            not isinstance(entity_type, str)
+            or not entity_type.strip()
+        ):
+            raise ValueError(
+                "A valid entity type is required."
+            )
+
+        if metadata is not None and not isinstance(metadata, dict):
             raise ValueError(
                 "Audit metadata must be a dictionary."
-            )
-
-        database = get_supabase_admin()
-
-        if database is None:
-            raise RuntimeError(
-                "Audit database connection is unavailable."
             )
 
         if has_request_context():
@@ -44,21 +71,23 @@ class AuditService:
                 None
             )
 
-            ip_address = request.headers.get(
-                "X-Forwarded-For",
-                request.remote_addr
-            )
-
-            if ip_address and "," in ip_address:
-                ip_address = ip_address.split(",")[0].strip()
-
             user_agent = request.headers.get(
                 "User-Agent",
                 ""
             )
+
+            ip_address = AuditService._get_client_ip()
+
         else:
-            ip_address = None
             user_agent = None
+            ip_address = None
+
+        database = get_supabase_admin()
+
+        if database is None:
+            raise RuntimeError(
+                "Audit database connection is unavailable."
+            )
 
         record = {
             "actor_id": actor_id,
@@ -100,7 +129,9 @@ class AuditService:
             )
 
         except Exception:
-            current_app.logger.exception(
-                "Critical audit logging operation failed."
-            )
+            if has_app_context():
+                current_app.logger.exception(
+                    "Critical audit logging operation failed."
+                )
+
             raise
