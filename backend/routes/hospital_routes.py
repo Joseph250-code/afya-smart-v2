@@ -1,6 +1,8 @@
+
 from flask import Blueprint, jsonify, request, g, current_app
 
 from ..services.hospital_service import HospitalService
+from ..extensions import get_supabase_admin
 from ..middleware.authentication import authentication_required
 from ..middleware.hospital_middleware import hospital_access_required
 from ..middleware.permissions import permission_required
@@ -9,197 +11,172 @@ from ..middleware.permissions import permission_required
 hospital_bp = Blueprint("hospitals", __name__)
 
 
-def _user_id():
-    value = getattr(g, "current_user_id", None)
-
-    if value:
-        return value
-
-    current_user = getattr(g, "current_user", None)
-
-    if isinstance(current_user, dict):
-        return current_user.get("id") or current_user.get("user_id")
-
-    if current_user:
-        return (
-            getattr(current_user, "id", None)
-            or getattr(current_user, "user_id", None)
-        )
-
-    return None
-
-
-def _error(message, status=400):
+def response_error(message, status=400):
     return jsonify({
         "success": False,
         "message": message
     }), status
 
 
-def _success(
-    data=None,
-    message="Operation completed successfully",
-    status=200
-):
-    return jsonify({
+def response_success(data=None, message="Success", status=200):
+    result = {
         "success": True,
-        "message": message,
-        "data": data
-    }), status
+        "message": message
+    }
+
+    if data is not None:
+        result["data"] = data
+
+    return jsonify(result), status
 
 
-def _handle_error(error):
-    if isinstance(error, PermissionError):
-        return _error(str(error), 403)
-
-    if isinstance(error, ValueError):
-        return _error(str(error), 400)
-
-    current_app.logger.exception(
-        "Hospital route operation failed"
-    )
-
-    return _error(
-        "An unexpected error occurred.",
-        500
-    )
+def request_data():
+    return request.get_json(silent=True) or {}
 
 
-def _request_data():
-    data = request.get_json(silent=True)
-
-    if data is None:
-        return {}
-
-    if not isinstance(data, dict):
-        raise ValueError(
-            "Request body must be a JSON object."
-        )
-
-    return data
-
-
-def _pagination():
-    try:
-        limit = int(request.args.get("limit", 20))
-        offset = int(request.args.get("offset", 0))
-    except (TypeError, ValueError):
-        raise ValueError(
-            "Invalid pagination parameters."
-        )
-
-    if limit < 1 or limit > 100 or offset < 0:
-        raise ValueError(
-            "Pagination values are outside the allowed range."
-        )
-
-    return limit, offset
-
-
-@hospital_bp.route("", methods=["POST"])
+@hospital_bp.route("/", methods=["POST"])
 @authentication_required
-def register_hospital():
+def create_hospital():
+    data = request_data()
+
+    if not data.get("name"):
+        return response_error("Hospital name is required.")
+
     try:
-        result = HospitalService.register_hospital(
-            _request_data(),
-            _user_id()
+        result = HospitalService.create_hospital(
+            data=data,
+            actor_id=g.current_user_id
         )
 
-        return _success(
+        return response_success(
             result,
-            "Hospital registration submitted for approval.",
+            "Hospital registration submitted.",
             201
         )
+    except ValueError as exc:
+        return response_error(str(exc), 400)
+    except Exception:
+        current_app.logger.exception("Hospital creation failed.")
+        return response_error(
+            "Unable to submit hospital registration.",
+            500
+        )
 
-    except Exception as error:
-        return _handle_error(error)
 
-
-@hospital_bp.route("", methods=["GET"])
+@hospital_bp.route("/", methods=["GET"])
 @authentication_required
-def list_hospitals():
+def list_my_hospitals():
+    """
+    Return only hospitals where the authenticated user has a membership.
+    This deliberately does not call an unscoped list-all-hospitals method.
+    """
     try:
-        limit, offset = _pagination()
+        database = get_supabase_admin()
 
-        hospitals = HospitalService.list_hospitals(
-            requester_id=_user_id(),
-            status=request.args.get("status"),
-            county=request.args.get("county"),
-            limit=limit,
-            offset=offset
+        if database is None:
+            return response_error(
+                "Hospital service is unavailable.",
+                503
+            )
+
+        memberships = (
+            database.table("hospital_memberships")
+            .select("hospital_id,membership_status,is_primary,role_id")
+            .eq("user_id", g.current_user_id)
+            .execute()
         )
 
-        return _success(
-            hospitals,
-            "Hospitals retrieved successfully."
+        membership_rows = memberships.data or []
+        hospital_ids = list({
+            row["hospital_id"]
+            for row in membership_rows
+            if row.get("hospital_id")
+        })
+
+        if not hospital_ids:
+            return response_success(
+                [],
+                "No hospital memberships found."
+            )
+
+        hospitals = (
+            database.table("hospitals")
+            .select("*")
+            .in_("id", hospital_ids)
+            .execute()
         )
 
-    except Exception as error:
-        return _handle_error(error)
+        membership_by_hospital = {
+            row["hospital_id"]: row
+            for row in membership_rows
+        }
+
+        results = []
+
+        for hospital in hospitals.data or []:
+            hospital_id = hospital.get("id")
+            hospital["membership"] = membership_by_hospital.get(
+                hospital_id
+            )
+            results.append(hospital)
+
+        return response_success(results)
+
+    except Exception:
+        current_app.logger.exception(
+            "Unable to list user hospital memberships."
+        )
+        return response_error(
+            "Unable to retrieve your hospitals.",
+            500
+        )
 
 
 @hospital_bp.route("/<hospital_id>", methods=["GET"])
 @authentication_required
+@hospital_access_required
 def get_hospital(hospital_id):
     try:
-        hospital = HospitalService.get_hospital(
-            hospital_id,
-            _user_id()
-        )
+        result = HospitalService.get_hospital(hospital_id)
 
-        return _success(
-            hospital,
-            "Hospital retrieved successfully."
-        )
+        if not result:
+            return response_error("Hospital not found.", 404)
 
-    except Exception as error:
-        return _handle_error(error)
+        return response_success(result)
+    except Exception:
+        current_app.logger.exception("Hospital retrieval failed.")
+        return response_error(
+            "Unable to retrieve hospital details.",
+            500
+        )
 
 
 @hospital_bp.route("/<hospital_id>", methods=["PATCH"])
 @authentication_required
 @hospital_access_required
-@permission_required("hospital.manage")
+@permission_required("hospital.settings.manage")
 def update_hospital(hospital_id):
+    data = request_data()
+
     try:
-        hospital = HospitalService.update_hospital(
-            hospital_id,
-            _request_data(),
-            _user_id()
+        result = HospitalService.update_hospital(
+            hospital_id=hospital_id,
+            data=data,
+            actor_id=g.current_user_id
         )
 
-        return _success(
-            hospital,
-            "Hospital updated successfully."
+        return response_success(
+            result,
+            "Hospital details updated."
         )
-
-    except Exception as error:
-        return _handle_error(error)
-
-
-@hospital_bp.route(
-    "/<hospital_id>/memberships",
-    methods=["POST"]
-)
-@authentication_required
-def request_membership(hospital_id):
-    try:
-        data = _request_data()
-
-        membership = HospitalService.request_membership(
-            hospital_id,
-            _user_id(),
-            data.get("role_code")
+    except ValueError as exc:
+        return response_error(str(exc), 400)
+    except Exception:
+        current_app.logger.exception("Hospital update failed.")
+        return response_error(
+            "Unable to update hospital details.",
+            500
         )
-
-        return _success(
-            membership,
-            "Hospital membership request submitted.",
-            201
-        )
-
-    except Exception as error:
-        return _handle_error(error)
 
 
 @hospital_bp.route(
@@ -211,24 +188,17 @@ def request_membership(hospital_id):
 @permission_required("hospital.staff.manage")
 def list_memberships(hospital_id):
     try:
-        limit, offset = _pagination()
+        result = HospitalService.list_memberships(hospital_id)
 
-        memberships = HospitalService.list_memberships(
-            hospital_id=hospital_id,
-            requester_id=_user_id(),
-            status=request.args.get("status"),
-            role_code=request.args.get("role_code"),
-            limit=limit,
-            offset=offset
+        return response_success(result or [])
+    except Exception:
+        current_app.logger.exception(
+            "Hospital membership listing failed."
         )
-
-        return _success(
-            memberships,
-            "Hospital memberships retrieved successfully."
+        return response_error(
+            "Unable to retrieve hospital memberships.",
+            500
         )
-
-    except Exception as error:
-        return _handle_error(error)
 
 
 @hospital_bp.route(
@@ -239,22 +209,36 @@ def list_memberships(hospital_id):
 @hospital_access_required
 @permission_required("hospital.staff.manage")
 def review_membership(hospital_id, membership_id):
+    data = request_data()
+    decision = data.get("decision")
+
+    if decision not in ("active", "rejected"):
+        return response_error(
+            "Decision must be 'active' or 'rejected'."
+        )
+
     try:
-        data = _request_data()
-
-        membership = HospitalService.review_membership(
-            membership_id,
-            data.get("action"),
-            _user_id()
+        result = HospitalService.review_membership(
+            hospital_id=hospital_id,
+            membership_id=membership_id,
+            decision=decision,
+            actor_id=g.current_user_id
         )
 
-        return _success(
-            membership,
-            "Membership status updated successfully."
+        return response_success(
+            result,
+            "Membership review completed."
         )
-
-    except Exception as error:
-        return _handle_error(error)
+    except ValueError as exc:
+        return response_error(str(exc), 400)
+    except Exception:
+        current_app.logger.exception(
+            "Membership review failed."
+        )
+        return response_error(
+            "Unable to review membership.",
+            500
+        )
 
 
 @hospital_bp.route(
@@ -264,39 +248,56 @@ def review_membership(hospital_id, membership_id):
 @authentication_required
 def set_primary_membership(membership_id):
     try:
-        membership = HospitalService.set_primary_membership(
-            membership_id,
-            _user_id()
+        result = HospitalService.set_primary_membership(
+            membership_id=membership_id,
+            user_id=g.current_user_id
         )
 
-        return _success(
-            membership,
-            "Primary hospital membership updated successfully."
+        return response_success(
+            result,
+            "Primary hospital membership updated."
         )
-
-    except Exception as error:
-        return _handle_error(error)
+    except ValueError as exc:
+        return response_error(str(exc), 400)
+    except Exception:
+        current_app.logger.exception(
+            "Primary membership update failed."
+        )
+        return response_error(
+            "Unable to update primary membership.",
+            500
+        )
 
 
 @hospital_bp.route(
-    "/memberships/<membership_id>",
+    "/<hospital_id>/memberships/<membership_id>",
     methods=["DELETE"]
 )
 @authentication_required
-def remove_membership(membership_id):
+@hospital_access_required
+@permission_required("hospital.staff.manage")
+def remove_membership(hospital_id, membership_id):
     try:
-        removed = HospitalService.remove_membership(
-            membership_id,
-            _user_id()
+        result = HospitalService.remove_membership(
+            membership_id=membership_id,
+            hospital_id=hospital_id,
+            actor_id=g.current_user_id
         )
 
-        return _success(
-            {"removed": removed},
-            "Hospital membership removed successfully."
+        return response_success(
+            result,
+            "Membership removed."
         )
-
-    except Exception as error:
-        return _handle_error(error)
+    except ValueError as exc:
+        return response_error(str(exc), 400)
+    except Exception:
+        current_app.logger.exception(
+            "Membership removal failed."
+        )
+        return response_error(
+            "Unable to remove membership.",
+            500
+        )
 
 
 @hospital_bp.route(
@@ -307,21 +308,33 @@ def remove_membership(membership_id):
 @hospital_access_required
 @permission_required("hospital.departments.manage")
 def create_department(hospital_id):
+    data = request_data()
+
+    if not data.get("name"):
+        return response_error("Department name is required.")
+
     try:
-        department = HospitalService.create_department(
-            hospital_id,
-            _request_data(),
-            _user_id()
+        result = HospitalService.create_department(
+            hospital_id=hospital_id,
+            data=data,
+            actor_id=g.current_user_id
         )
 
-        return _success(
-            department,
-            "Department created successfully.",
+        return response_success(
+            result,
+            "Department created.",
             201
         )
-
-    except Exception as error:
-        return _handle_error(error)
+    except ValueError as exc:
+        return response_error(str(exc), 400)
+    except Exception:
+        current_app.logger.exception(
+            "Department creation failed."
+        )
+        return response_error(
+            "Unable to create department.",
+            500
+        )
 
 
 @hospital_bp.route(
@@ -332,63 +345,79 @@ def create_department(hospital_id):
 @hospital_access_required
 def list_departments(hospital_id):
     try:
-        limit, offset = _pagination()
+        result = HospitalService.list_departments(hospital_id)
 
-        departments = HospitalService.list_departments(
-            hospital_id=hospital_id,
-            requester_id=_user_id(),
-            status=request.args.get("status"),
-            limit=limit,
-            offset=offset
+        return response_success(result or [])
+    except Exception:
+        current_app.logger.exception(
+            "Department listing failed."
         )
-
-        return _success(
-            departments,
-            "Departments retrieved successfully."
+        return response_error(
+            "Unable to retrieve departments.",
+            500
         )
-
-    except Exception as error:
-        return _handle_error(error)
 
 
 @hospital_bp.route(
-    "/departments/<department_id>",
+    "/<hospital_id>/departments/<department_id>",
     methods=["PATCH"]
 )
 @authentication_required
-def update_department(department_id):
+@hospital_access_required
+@permission_required("hospital.departments.manage")
+def update_department(hospital_id, department_id):
+    data = request_data()
+
     try:
-        department = HospitalService.update_department(
-            department_id,
-            _request_data(),
-            _user_id()
+        result = HospitalService.update_department(
+            department_id=department_id,
+            data=data,
+            hospital_id=hospital_id,
+            actor_id=g.current_user_id
         )
 
-        return _success(
-            department,
-            "Department updated successfully."
+        return response_success(
+            result,
+            "Department updated."
         )
-
-    except Exception as error:
-        return _handle_error(error)
+    except ValueError as exc:
+        return response_error(str(exc), 400)
+    except Exception:
+        current_app.logger.exception(
+            "Department update failed."
+        )
+        return response_error(
+            "Unable to update department.",
+            500
+        )
 
 
 @hospital_bp.route(
-    "/departments/<department_id>",
+    "/<hospital_id>/departments/<department_id>",
     methods=["DELETE"]
 )
 @authentication_required
-def delete_department(department_id):
+@hospital_access_required
+@permission_required("hospital.departments.manage")
+def delete_department(hospital_id, department_id):
     try:
-        deleted = HospitalService.delete_department(
-            department_id,
-            _user_id()
+        result = HospitalService.delete_department(
+            department_id=department_id,
+            hospital_id=hospital_id,
+            actor_id=g.current_user_id
         )
 
-        return _success(
-            {"deleted": deleted},
-            "Department deleted successfully."
+        return response_success(
+            result,
+            "Department deleted."
         )
-
-    except Exception as error:
-        return _handle_error(error)
+    except ValueError as exc:
+        return response_error(str(exc), 400)
+    except Exception:
+        current_app.logger.exception(
+            "Department deletion failed."
+        )
+        return response_error(
+            "Unable to delete department.",
+            500
+        )
