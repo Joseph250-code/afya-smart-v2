@@ -1,17 +1,154 @@
 
-import React from "react";
-import ReactDOM from "react-dom/client";
-import App from "./App";
-import "./styles.css";
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  Link
+} from "react-router-dom";
 
-const rootElement = document.getElementById("root");
+import { AuthProvider, useAuth } from "./contexts/AuthContext";
+import ProtectedRoute from "./components/ProtectedRoute";
+import MarketingHome from "./components/MarketingHome";
+import AuthPage from "./components/AuthPage";
+import DashboardPage from "./dashboard/DashboardPage";
 
-if (!rootElement) {
-  throw new Error("Root element not found. Check frontend/index.html.");
+function DashboardRedirect() {
+  const { isAuthenticated, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="loading-screen">
+        <div className="loading-spinner" />
+        <p>Preparing your Afya Smart workspace...</p>
+      </div>
+    );
+  }
+
+  return (
+    <Navigate
+      to={isAuthenticated ? "/dashboard" : "/login"}
+      replace
+    />
+  );
 }
 
-ReactDOM.createRoot(rootElement).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
+function PendingApprovalPage() {
+  const { user, logout } = useAuth();
+
+  const handleLogout = async () => {
+    await logout();
+    window.location.href = "/login";
+  };
+
+  return (
+    <main className="loading-screen">
+      <div className="dashboard-metric-icon">
+        <span>!</span>
+      </div>
+
+      <h2>Account awaiting approval</h2>
+
+      <p>
+        Your professional account has been registered but has not yet
+        received approval from the hospital administrator.
+      </p>
+
+      {user?.email && (
+        <p>
+          Registered account: {user.email}
+        </p>
+      )}
+
+      <button
+        type="button"
+        className="primary-button"
+        onClick={handleLogout}
+      >
+        Sign out
+      </button>
+    </main>
+  );
+}
+
+function UnauthorizedPage() {
+  return (
+    <main className="loading-screen">
+      <h2>Access denied</h2>
+
+      <p>
+        Your account does not have permission to access this section.
+        Contact your hospital administrator if you believe this is an error.
+      </p>
+
+      <Link to="/dashboard" className="primary-button">
+        Return to dashboard
+      </Link>
+    </main>
+  );
+}
+
+function NotFoundPage() {
+  return (
+    <main className="loading-screen">
+      <h2>Page not found</h2>
+
+      <p>
+        The page you are looking for does not exist or may have been moved.
+      </p>
+
+      <Link to="/" className="primary-button">
+        Return home
+      </Link>
+    </main>
+  );
+}
+
+function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<MarketingHome />} />
+
+      <Route
+        path="/login"
+        element={<AuthPage mode="login" />}
+      />
+
+      <Route
+        path="/register"
+        element={<AuthPage mode="register" />}
+      />
+
+      <Route path="/app" element={<DashboardRedirect />} />
+
+      <Route element={<ProtectedRoute />}>
+        <Route
+          path="/dashboard/*"
+          element={<DashboardPage />}
+        />
+
+        <Route
+          path="/pending-approval"
+          element={<PendingApprovalPage />}
+        />
+
+        <Route
+          path="/unauthorized"
+          element={<UnauthorizedPage />}
+        />
+      </Route>
+
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}
