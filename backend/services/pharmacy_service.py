@@ -1,3 +1,4 @@
+
 from decimal import Decimal, InvalidOperation
 from datetime import date, timedelta
 
@@ -93,7 +94,9 @@ class PharmacyService:
         response = (
             PharmacyService._client()
             .table("pharmacy_stock_batches")
-            .select("id, hospital_id, medicine_id, quantity_available")
+            .select(
+                "id, hospital_id, medicine_id, quantity_available"
+            )
             .eq("id", batch_id)
             .eq("hospital_id", hospital_id)
             .limit(1)
@@ -124,6 +127,11 @@ class PharmacyService:
                 "medicine_name"
             )
         ).strip()
+
+        if not medicine_code or not medicine_name:
+            raise ValueError(
+                "Medicine code and name cannot be empty"
+            )
 
         reorder_level = PharmacyService._number(
             data.get("reorder_level", 0),
@@ -207,6 +215,7 @@ class PharmacyService:
                     search_value
                     .replace("%", "")
                     .replace("*", "")
+                    .replace(",", "")
                 )
 
                 query = query.ilike(
@@ -293,6 +302,9 @@ class PharmacyService:
                 "supplier_name"
             )
         ).strip()
+
+        if not supplier_name:
+            raise ValueError("Supplier name cannot be empty")
 
         payload = {
             "hospital_id": hospital_id,
@@ -424,6 +436,9 @@ class PharmacyService:
             )
         ).strip()
 
+        if not batch_number:
+            raise ValueError("Batch number cannot be empty")
+
         expiry_date = PharmacyService._validate_date(
             data.get("expiry_date"),
             "expiry_date"
@@ -506,6 +521,9 @@ class PharmacyService:
             )
         ).strip()
 
+        if not reason:
+            raise ValueError("Adjustment reason cannot be empty")
+
         result = PharmacyService._client().rpc(
             "adjust_pharmacy_stock",
             {
@@ -522,31 +540,30 @@ class PharmacyService:
 
     @staticmethod
     def dispense(hospital_id, user_id, data):
-        quantity = PharmacyService._number(
-            data.get("quantity"),
-            "quantity",
-            allow_zero=False
+        prescription_id = PharmacyService._required(
+            data,
+            "prescription_id"
         )
 
+        notes = data.get("notes")
+
+        if notes is not None:
+            notes = str(notes).strip() or None
+
         result = PharmacyService._client().rpc(
-            "dispense_pharmacy_stock",
+            "dispense_prescription_atomic",
             {
                 "p_hospital_id": hospital_id,
-                "p_batch_id": PharmacyService._required(
-                    data,
-                    "batch_id"
-                ),
-                "p_prescription_item_id": (
-                    PharmacyService._required(
-                        data,
-                        "prescription_item_id"
-                    )
-                ),
-                "p_quantity": quantity,
+                "p_prescription_id": prescription_id,
                 "p_performed_by": user_id,
-                "p_notes": data.get("notes")
+                "p_notes": notes
             }
         ).execute()
+
+        if result.data is None:
+            raise ValueError(
+                "Prescription dispensing did not return a result"
+            )
 
         return result.data
 
@@ -728,7 +745,8 @@ class PharmacyService:
             .table("prescription_items")
             .select(
                 "id, prescription_id, "
-                "prescriptions!inner(hospital_id, status)"
+                "prescriptions!inner("
+                "hospital_id, prescription_status)"
             )
             .eq("id", prescription_item_id)
             .eq(
@@ -748,7 +766,7 @@ class PharmacyService:
 
         prescription = item.get("prescriptions") or {}
 
-        if prescription.get("status") != "draft":
+        if prescription.get("prescription_status") != "draft":
             raise ValueError(
                 "Medicine can only be linked while "
                 "the prescription is a draft"
