@@ -1,39 +1,71 @@
-
 import { useState } from "react";
 import {
   Link,
   useLocation,
   useNavigate
 } from "react-router-dom";
+
 import { useAuth } from "../contexts/AuthContext";
 
 export default function AuthPage({ mode = "login" }) {
   const isRegister = mode === "register";
 
+  const { login, register } = useAuth();
+
   const navigate = useNavigate();
   const location = useLocation();
 
-  const { login, register } = useAuth();
+  const [accountType, setAccountType] = useState("patient");
 
-  const [form, setForm] = useState({
+  const [formData, setFormData] = useState({
     full_name: "",
-    email: "",
     phone: "",
+    email: "",
     password: "",
     confirm_password: ""
   });
 
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [submitting, setSubmitting] = useState(false);
 
   const updateField = (event) => {
     const { name, value } = event.target;
 
-    setForm((current) => ({
-      ...current,
+    setFormData((previous) => ({
+      ...previous,
       [name]: value
     }));
+  };
+
+  const validateForm = () => {
+    if (isRegister) {
+      if (formData.full_name.trim().length < 2) {
+        return "Enter your full name.";
+      }
+
+      if (!formData.phone.trim()) {
+        return "Enter your phone number.";
+      }
+
+      if (formData.password.length < 8) {
+        return "Your password must contain at least 8 characters.";
+      }
+
+      if (formData.password !== formData.confirm_password) {
+        return "Your passwords do not match.";
+      }
+    }
+
+    if (!formData.email.trim()) {
+      return "Enter your email address.";
+    }
+
+    if (!formData.password) {
+      return "Enter your password.";
+    }
+
+    return "";
   };
 
   const handleSubmit = async (event) => {
@@ -42,63 +74,42 @@ export default function AuthPage({ mode = "login" }) {
     setError("");
     setSuccess("");
 
-    const email = form.email.trim().toLowerCase();
+    const validationError = validateForm();
 
-    if (isRegister) {
-      if (form.full_name.trim().length < 2) {
-        setError("Please enter your full name.");
-        return;
-      }
-
-      if (form.password !== form.confirm_password) {
-        setError("Your passwords do not match.");
-        return;
-      }
-
-      if (form.password.length < 8) {
-        setError("Your password must contain at least 8 characters.");
-        return;
-      }
-
-      if (!form.phone.trim()) {
-        setError("Please enter your phone number.");
-        return;
-      }
-    }
-
-    if (!email) {
-      setError("Please enter your email address.");
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
-    setSubmitting(true);
+    setLoading(true);
 
     try {
       if (isRegister) {
-        const result = await register({
-          full_name: form.full_name.trim(),
-          email,
-          phone: form.phone.trim(),
-          password: form.password
+        await register({
+          full_name: formData.full_name.trim(),
+          phone: formData.phone.trim(),
+          email: formData.email.trim().toLowerCase(),
+          password: formData.password,
+          account_type: accountType
         });
 
-        if (result.session) {
-          navigate("/dashboard", { replace: true });
-        } else {
-          setSuccess(
-            "Your account has been created. Check your email for a confirmation link before signing in."
-          );
+        setSuccess(
+          accountType === "staff"
+            ? "Your staff account has been created. Check your email for confirmation instructions. Your hospital administrator must approve your staff access before you can use a staff dashboard."
+            : "Your patient account has been created. Check your email for confirmation instructions before signing in."
+        );
 
-          setForm((current) => ({
-            ...current,
-            password: "",
-            confirm_password: ""
-          }));
-        }
+        setFormData({
+          full_name: "",
+          phone: "",
+          email: "",
+          password: "",
+          confirm_password: ""
+        });
       } else {
         await login({
-          email,
-          password: form.password
+          email: formData.email.trim().toLowerCase(),
+          password: formData.password
         });
 
         const destination =
@@ -106,224 +117,214 @@ export default function AuthPage({ mode = "login" }) {
 
         navigate(destination, { replace: true });
       }
-    } catch (err) {
+    } catch (requestError) {
       setError(
-        err.message || "Authentication failed. Please try again."
+        requestError.message ||
+        "Something went wrong. Please try again."
       );
     } finally {
-      setSubmitting(false);
+      setLoading(false);
     }
   };
 
   return (
     <main className="auth-page">
-      <aside className="auth-aside">
-        <Link to="/" className="brand auth-brand">
-          <span className="brand-symbol">A+</span>
-          <span>
-            Afya<span className="brand-light">Smart</span>
-          </span>
-        </Link>
+      <section className="auth-card">
+        <div className="auth-header">
+          <Link to="/" className="auth-logo">
+            Afya Smart
+          </Link>
 
-        <div className="auth-aside-content">
-          <span className="section-eyebrow">
-            CONNECTED HEALTHCARE
-          </span>
+          <p className="auth-eyebrow">
+            YOUR HEALTHCARE, CONNECTED
+          </p>
 
           <h1>
-            Healthcare management, made more connected.
+            {isRegister
+              ? "Create your account"
+              : "Welcome back"}
           </h1>
 
           <p>
-            A secure workspace for patients and healthcare professionals.
+            {isRegister
+              ? "Join Afya Smart to access connected healthcare services."
+              : "Sign in to continue to your Afya Smart workspace."}
           </p>
-
-          <div className="auth-aside-note">
-            <span>✚</span>
-
-            <div>
-              <strong>One connected platform</strong>
-              <small>
-                Care teams, patients and hospital operations.
-              </small>
-            </div>
-          </div>
         </div>
 
-        <span className="auth-copyright">
-          © {new Date().getFullYear()} Afya Smart
-        </span>
-      </aside>
+        {error && (
+          <div className="auth-alert auth-alert-error" role="alert">
+            {error}
+          </div>
+        )}
 
-      <section className="auth-main">
-        <div className="auth-form-wrap">
-          <Link to="/" className="mobile-brand brand">
-            <span className="brand-symbol">A+</span>
-            <span>
-              Afya<span className="brand-light">Smart</span>
-            </span>
-          </Link>
+        {success && (
+          <div className="auth-alert auth-alert-success" role="status">
+            {success}
+          </div>
+        )}
 
-          <span className="section-eyebrow">
-            {isRegister ? "JOIN AFYA SMART" : "WELCOME BACK"}
-          </span>
+        <form onSubmit={handleSubmit} className="auth-form">
+          {isRegister && (
+            <>
+              <div className="form-group">
+                <label htmlFor="account_type">
+                  Account type
+                </label>
 
-          <h2>
-            {isRegister
-              ? "Create your account"
-              : "Sign in to Afya Smart"}
-          </h2>
+                <select
+                  id="account_type"
+                  value={accountType}
+                  onChange={(event) => setAccountType(event.target.value)}
+                  disabled={loading}
+                >
+                  <option value="patient">Patient</option>
+                  <option value="staff">Healthcare staff</option>
+                </select>
 
-          <p className="auth-intro">
-            {isRegister
-              ? "Enter your details to get started."
-              : "Enter your account details to continue."}
-          </p>
+                {accountType === "staff" && (
+                  <small>
+                    Staff access requires approval from a hospital
+                    administrator. Creating this account does not
+                    automatically assign you a hospital or professional role.
+                  </small>
+                )}
+              </div>
 
-          {error && (
-            <div
-              className="form-alert error-alert"
-              role="alert"
-            >
-              {error}
-            </div>
-          )}
-
-          {success && (
-            <div
-              className="form-alert success-alert"
-              role="status"
-            >
-              {success}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="auth-form">
-            {isRegister && (
-              <>
-                <label>
+              <div className="form-group">
+                <label htmlFor="full_name">
                   Full name
-
-                  <input
-                    type="text"
-                    name="full_name"
-                    value={form.full_name}
-                    onChange={updateField}
-                    placeholder="Your full name"
-                    autoComplete="name"
-                    minLength={2}
-                    required
-                  />
                 </label>
-
-                <label>
-                  Phone number
-
-                  <input
-                    type="tel"
-                    name="phone"
-                    value={form.phone}
-                    onChange={updateField}
-                    placeholder="07XX XXX XXX"
-                    autoComplete="tel"
-                    required
-                  />
-                </label>
-              </>
-            )}
-
-            <label>
-              Email address
-
-              <input
-                type="email"
-                name="email"
-                value={form.email}
-                onChange={updateField}
-                placeholder="you@example.com"
-                autoComplete="email"
-                required
-              />
-            </label>
-
-            <label>
-              Password
-
-              <input
-                type="password"
-                name="password"
-                value={form.password}
-                onChange={updateField}
-                placeholder="Enter your password"
-                autoComplete={
-                  isRegister
-                    ? "new-password"
-                    : "current-password"
-                }
-                minLength={8}
-                required
-              />
-            </label>
-
-            {isRegister && (
-              <label>
-                Confirm password
 
                 <input
-                  type="password"
-                  name="confirm_password"
-                  value={form.confirm_password}
+                  id="full_name"
+                  name="full_name"
+                  type="text"
+                  placeholder="Enter your full name"
+                  value={formData.full_name}
                   onChange={updateField}
-                  placeholder="Confirm your password"
-                  autoComplete="new-password"
-                  minLength={8}
+                  autoComplete="name"
                   required
+                  disabled={loading}
                 />
-              </label>
-            )}
-
-            {!isRegister && (
-              <div className="form-options">
-                <span>
-                  Use your registered account details
-                </span>
-
-                <Link to="/forgot-password">
-                  Forgot password?
-                </Link>
               </div>
-            )}
 
-            <button
-              type="submit"
-              className="button button-primary auth-submit"
-              disabled={submitting}
-            >
-              {submitting
-                ? "Please wait..."
-                : isRegister
-                  ? "Create account"
-                  : "Sign in"}
+              <div className="form-group">
+                <label htmlFor="phone">
+                  Phone number
+                </label>
 
-              {!submitting && <span>→</span>}
-            </button>
-          </form>
+                <input
+                  id="phone"
+                  name="phone"
+                  type="tel"
+                  placeholder="e.g. 0712345678"
+                  value={formData.phone}
+                  onChange={updateField}
+                  autoComplete="tel"
+                  required
+                  disabled={loading}
+                />
+              </div>
+            </>
+          )}
 
-          <p className="auth-switch">
-            {isRegister
-              ? "Already have an account?"
-              : "New to Afya Smart?"}
-            {" "}
+          <div className="form-group">
+            <label htmlFor="email">
+              Email address
+            </label>
 
-            <Link to={isRegister ? "/login" : "/register"}>
-              {isRegister ? "Sign in" : "Create an account"}
-            </Link>
-          </p>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              placeholder="you@example.com"
+              value={formData.email}
+              onChange={updateField}
+              autoComplete="email"
+              required
+              disabled={loading}
+            />
+          </div>
 
-          <p className="auth-security">
-            Your access to hospital information is controlled by
-            your account and approved permissions.
-          </p>
+          <div className="form-group">
+            <label htmlFor="password">
+              Password
+            </label>
+
+            <input
+              id="password"
+              name="password"
+              type="password"
+              placeholder="Enter your password"
+              value={formData.password}
+              onChange={updateField}
+              autoComplete={
+                isRegister ? "new-password" : "current-password"
+              }
+              required
+              disabled={loading}
+            />
+          </div>
+
+          {isRegister && (
+            <div className="form-group">
+              <label htmlFor="confirm_password">
+                Confirm password
+              </label>
+
+              <input
+                id="confirm_password"
+                name="confirm_password"
+                type="password"
+                placeholder="Confirm your password"
+                value={formData.confirm_password}
+                onChange={updateField}
+                autoComplete="new-password"
+                required
+                disabled={loading}
+              />
+            </div>
+          )}
+
+          {!isRegister && (
+            <div className="auth-form-options">
+              <Link to="/forgot-password">
+                Forgot password?
+              </Link>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            className="auth-submit-button"
+            disabled={loading}
+          >
+            {loading
+              ? "Please wait..."
+              : isRegister
+                ? "Create account"
+                : "Sign in"}
+          </button>
+        </form>
+
+        <div className="auth-footer">
+          {isRegister ? (
+            <p>
+              Already have an account?{" "}
+              <Link to="/login">Sign in</Link>
+            </p>
+          ) : (
+            <p>
+              Don't have an account?{" "}
+              <Link to="/register">Create one</Link>
+            </p>
+          )}
+        </div>
+
+        <div className="auth-security-note">
+          Your information is protected by Afya Smart's
+          authentication and access controls.
         </div>
       </section>
     </main>
