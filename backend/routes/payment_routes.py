@@ -1,4 +1,3 @@
-
 import hmac
 
 from flask import (
@@ -42,8 +41,10 @@ def current_hospital():
 
 
 def current_user():
-    if getattr(g, "current_user_id", None):
-        return g.current_user_id
+    user_id = getattr(g, "current_user_id", None)
+
+    if user_id:
+        return user_id
 
     user = getattr(g, "current_user", None)
 
@@ -56,10 +57,16 @@ def current_user():
     return None
 
 
-def current_role():
-    membership = getattr(g, "current_membership", None)
+def extract_role_code(membership):
+    if not membership:
+        return None
 
     if isinstance(membership, dict):
+        role_code = membership.get("role_code")
+
+        if role_code:
+            return role_code
+
         role = membership.get("role")
 
         if isinstance(role, dict):
@@ -67,6 +74,52 @@ def current_role():
 
         if isinstance(role, str):
             return role
+
+    role_code = getattr(membership, "role_code", None)
+
+    if role_code:
+        return role_code
+
+    role = getattr(membership, "role", None)
+
+    if isinstance(role, dict):
+        return role.get("code")
+
+    if isinstance(role, str):
+        return role
+
+    return getattr(role, "code", None) if role else None
+
+
+def current_role():
+    membership = getattr(g, "current_membership", None)
+
+    role_code = extract_role_code(membership)
+
+    if role_code:
+        return role_code
+
+    memberships = getattr(g, "current_memberships", None)
+
+    if isinstance(memberships, list):
+        hospital_id = str(current_hospital())
+
+        for item in memberships:
+            if not isinstance(item, dict):
+                continue
+
+            item_hospital = item.get("hospital_id")
+
+            if item_hospital and str(item_hospital) == hospital_id:
+                role_code = extract_role_code(item)
+
+                if role_code:
+                    return role_code
+
+    user = getattr(g, "current_user", None)
+
+    if isinstance(user, dict):
+        return user.get("role_code")
 
     return None
 
@@ -101,17 +154,29 @@ def create_my_payment():
         if identity_error:
             return identity_error
 
-        payment = PaymentService.create_payment(
-            current_hospital(),
-            current_user(),
-            request_data()
-        )
+        data = request_data()
 
-        if str(payment.get("patient_profile_id")) != str(current_user()):
+        supplied_patient = data.get("patient_profile_id")
+
+        if supplied_patient and str(supplied_patient) != str(current_user()):
             return failure(
                 "You can only create payments for your own account",
                 403
             )
+
+        data["patient_profile_id"] = current_user()
+
+        payment = PaymentService.create_payment(
+            current_hospital(),
+            current_user(),
+            data
+        )
+
+        if str(payment.get("patient_profile_id")) != str(current_user()):
+            current_app.logger.error(
+                "Patient payment ownership validation failed"
+            )
+            return failure("Unable to create payment", 500)
 
         return success(payment, "Payment created", 201)
 
@@ -128,7 +193,7 @@ def create_my_payment():
 @payment_bp.get("/mine")
 @authentication_required
 @hospital_access_required
-@permission_required("payments.initiate")
+@permission_required("payments.view")
 def list_my_payments():
     try:
         identity_error = require_identity()
@@ -143,7 +208,10 @@ def list_my_payments():
             limit=request.args.get("limit", 100)
         )
 
-        return success(rows, "Your payments retrieved successfully")
+        return success(
+            rows,
+            "Your payments retrieved successfully"
+        )
 
     except ValueError as error:
         return failure(error)
@@ -158,7 +226,7 @@ def list_my_payments():
 @payment_bp.get("/mine/<payment_id>")
 @authentication_required
 @hospital_access_required
-@permission_required("payments.initiate")
+@permission_required("payments.view")
 def get_my_payment(payment_id):
     try:
         identity_error = require_identity()
@@ -176,8 +244,8 @@ def get_my_payment(payment_id):
 
         return success(payment)
 
-    except ValueError as error:
-        return failure(error, 404)
+    except ValueError:
+        return failure("Payment not found", 404)
 
     except Exception:
         current_app.logger.exception(
@@ -261,9 +329,14 @@ def list_payments():
         if identity_error:
             return identity_error
 
+        patient_profile_id = request.args.get("patient_profile_id")
+
+        if current_role() == "patient":
+            patient_profile_id = current_user()
+
         rows = PaymentService.list_payments(
             current_hospital(),
-            patient_profile_id=request.args.get("patient_profile_id"),
+            patient_profile_id=patient_profile_id,
             payment_status=request.args.get("payment_status"),
             limit=request.args.get("limit", 100)
         )
@@ -302,8 +375,8 @@ def get_payment(payment_id):
 
         return success(payment)
 
-    except ValueError as error:
-        return failure(error, 404)
+    except ValueError:
+        return failure("Payment not found", 404)
 
     except Exception:
         current_app.logger.exception(
