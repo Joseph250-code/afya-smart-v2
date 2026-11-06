@@ -7,10 +7,12 @@ import {
   Routes,
   useNavigate
 } from "react-router-dom";
+
 import {
   Activity,
   CalendarDays,
   ClipboardList,
+  CreditCard,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -21,52 +23,77 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../contexts/AuthContext";
+
 import {
   AppointmentsModule,
   PatientsModule,
   MedicalRecordsModule
 } from "./modules/ClinicalModules";
 
+import {
+  PrescriptionsModule,
+  PharmacyModule,
+  LaboratoryModule,
+  BillingModule
+} from "./modules/OperationsModules";
+
 const navigationByRole = {
   patient: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Appointments", path: "appointments", icon: CalendarDays },
-    { label: "Medical records", path: "records", icon: FileText }
+    { label: "Medical records", path: "records", icon: FileText },
+    { label: "Prescriptions", path: "prescriptions", icon: ClipboardList },
+    { label: "Billing", path: "billing", icon: CreditCard }
   ],
+
   doctor: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Appointments", path: "appointments", icon: CalendarDays },
     { label: "Patients", path: "patients", icon: Users },
-    { label: "Medical records", path: "records", icon: FileText }
+    { label: "Medical records", path: "records", icon: FileText },
+    { label: "Prescriptions", path: "prescriptions", icon: ClipboardList },
+    { label: "Laboratory", path: "laboratory", icon: Activity }
   ],
+
   nurse: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Appointments", path: "appointments", icon: CalendarDays },
     { label: "Patients", path: "patients", icon: Users },
-    { label: "Medical records", path: "records", icon: FileText }
+    { label: "Medical records", path: "records", icon: FileText },
+    { label: "Laboratory", path: "laboratory", icon: Activity }
   ],
+
   receptionist: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Appointments", path: "appointments", icon: CalendarDays },
-    { label: "Patients", path: "patients", icon: Users }
+    { label: "Patients", path: "patients", icon: Users },
+    { label: "Billing", path: "billing", icon: CreditCard }
   ],
+
   pharmacist: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Prescriptions", path: "prescriptions", icon: ClipboardList },
     { label: "Pharmacy", path: "pharmacy", icon: Pill }
   ],
+
   lab_technician: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Laboratory", path: "laboratory", icon: Activity },
     { label: "Patients", path: "patients", icon: Users }
   ],
+
   hospital_admin: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Appointments", path: "appointments", icon: CalendarDays },
     { label: "Patients", path: "patients", icon: Users },
     { label: "Medical records", path: "records", icon: FileText },
+    { label: "Prescriptions", path: "prescriptions", icon: ClipboardList },
+    { label: "Pharmacy", path: "pharmacy", icon: Pill },
+    { label: "Laboratory", path: "laboratory", icon: Activity },
+    { label: "Billing", path: "billing", icon: CreditCard },
     { label: "Administration", path: "administration", icon: ClipboardList }
   ],
+
   platform_admin: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Hospitals", path: "hospitals", icon: Activity },
@@ -74,7 +101,7 @@ const navigationByRole = {
   ]
 };
 
-function DashboardOverview({ role, user }) {
+function DashboardOverview({ role, user, membership }) {
   const roleNames = {
     patient: "Patient",
     doctor: "Doctor",
@@ -86,11 +113,19 @@ function DashboardOverview({ role, user }) {
     platform_admin: "Platform administrator"
   };
 
+  const hospitalName =
+    membership?.hospital?.name ||
+    membership?.hospital_name ||
+    "Afya Smart";
+
   return (
     <section className="module-page">
       <div className="dashboard-page-heading">
         <div>
-          <h1>Welcome, {user?.full_name || user?.name || "there"}</h1>
+          <h1>
+            Welcome, {user?.full_name || user?.name || "User"}
+          </h1>
+
           <p>
             Your {roleNames[role] || "Afya Smart"} workspace is ready.
           </p>
@@ -99,10 +134,19 @@ function DashboardOverview({ role, user }) {
 
       <div className="module-panel">
         <h2>Your workspace</h2>
+
         <p>
-          Use the navigation menu to access your assigned healthcare
-          management modules. Your available actions depend on your
-          hospital role and permissions.
+          Access your assigned healthcare management modules using
+          the navigation menu.
+        </p>
+
+        <p>
+          <strong>Hospital:</strong> {hospitalName}
+        </p>
+
+        <p>
+          <strong>Role:</strong>{" "}
+          {roleNames[role] || "Member"}
         </p>
       </div>
     </section>
@@ -115,13 +159,16 @@ function ComingSoon({ title }) {
       <div className="dashboard-page-heading">
         <div>
           <h1>{title}</h1>
-          <p>This module will be connected in the next implementation stage.</p>
+          <p>
+            This module is scheduled for the next implementation stage.
+          </p>
         </div>
       </div>
+
       <div className="module-panel">
         <p>
-          The module entry is ready. Its data workflows and backend
-          integration are being added next.
+          The dashboard navigation is ready. The module's data
+          workflows and backend integration will be added next.
         </p>
       </div>
     </section>
@@ -130,11 +177,17 @@ function ComingSoon({ title }) {
 
 export default function DashboardPage() {
   const { user, role, membership, logout } = useAuth();
+
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
   const navigate = useNavigate();
 
   const navigation = navigationByRole[role] || [
-    { label: "Overview", path: "", icon: LayoutDashboard }
+    {
+      label: "Overview",
+      path: "",
+      icon: LayoutDashboard
+    }
   ];
 
   const hospitalName =
@@ -142,7 +195,15 @@ export default function DashboardPage() {
     membership?.hospital_name ||
     "Afya Smart";
 
-  const closeMenu = () => setMobileMenuOpen(false);
+  const displayName =
+    user?.full_name ||
+    user?.name ||
+    user?.email ||
+    "User";
+
+  const closeMenu = () => {
+    setMobileMenuOpen(false);
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -160,13 +221,21 @@ export default function DashboardPage() {
         />
       )}
 
-      <aside className={`dashboard-sidebar ${mobileMenuOpen ? "sidebar-open" : ""}`}>
+      <aside
+        className={`dashboard-sidebar ${
+          mobileMenuOpen ? "sidebar-open" : ""
+        }`}
+      >
         <div className="dashboard-brand">
-          <div className="brand-mark">A+</div>
+          <div className="brand-mark">
+            A+
+          </div>
+
           <div>
             <strong>Afya Smart</strong>
             <span>Healthcare platform</span>
           </div>
+
           <button
             type="button"
             className="mobile-menu-close"
@@ -189,10 +258,16 @@ export default function DashboardPage() {
             return (
               <NavLink
                 key={item.path}
-                to={item.path ? `/dashboard/${item.path}` : "/dashboard"}
+                to={
+                  item.path
+                    ? `/dashboard/${item.path}`
+                    : "/dashboard"
+                }
                 end={!item.path}
                 className={({ isActive }) =>
-                  `dashboard-nav-link ${isActive ? "active" : ""}`
+                  `dashboard-nav-link ${
+                    isActive ? "active" : ""
+                  }`
                 }
                 onClick={closeMenu}
               >
@@ -206,13 +281,14 @@ export default function DashboardPage() {
         <div className="sidebar-bottom">
           <div className="sidebar-user">
             <div className="topbar-avatar">
-              {(user?.full_name || user?.name || "U")
-                .charAt(0)
-                .toUpperCase()}
+              {displayName.charAt(0).toUpperCase()}
             </div>
+
             <div>
-              <strong>{user?.full_name || user?.name || "User"}</strong>
-              <span>{role?.replaceAll("_", " ") || "Member"}</span>
+              <strong>{displayName}</strong>
+              <span>
+                {role?.replaceAll("_", " ") || "Member"}
+              </span>
             </div>
           </div>
 
@@ -238,6 +314,7 @@ export default function DashboardPage() {
             >
               <Menu size={21} />
             </button>
+
             <div>
               <span>Afya Smart workspace</span>
               <strong>{hospitalName}</strong>
@@ -246,9 +323,7 @@ export default function DashboardPage() {
 
           <div className="topbar-actions">
             <div className="topbar-avatar">
-              {(user?.full_name || user?.name || "U")
-                .charAt(0)
-                .toUpperCase()}
+              {displayName.charAt(0).toUpperCase()}
             </div>
           </div>
         </header>
@@ -257,7 +332,13 @@ export default function DashboardPage() {
           <Routes>
             <Route
               index
-              element={<DashboardOverview role={role} user={user} />}
+              element={
+                <DashboardOverview
+                  role={role}
+                  user={user}
+                  membership={membership}
+                />
+              }
             />
 
             <Route
@@ -277,32 +358,46 @@ export default function DashboardPage() {
 
             <Route
               path="prescriptions"
-              element={<ComingSoon title="Prescriptions" />}
+              element={<PrescriptionsModule />}
             />
 
             <Route
               path="pharmacy"
-              element={<ComingSoon title="Pharmacy management" />}
+              element={<PharmacyModule />}
             />
 
             <Route
               path="laboratory"
-              element={<ComingSoon title="Laboratory" />}
+              element={<LaboratoryModule />}
+            />
+
+            <Route
+              path="billing"
+              element={<BillingModule />}
             />
 
             <Route
               path="administration"
-              element={<ComingSoon title="Administration" />}
+              element={
+                <ComingSoon title="Administration" />
+              }
             />
 
             <Route
               path="hospitals"
-              element={<ComingSoon title="Hospital management" />}
+              element={
+                <ComingSoon title="Hospital management" />
+              }
             />
 
             <Route
               path="*"
-              element={<Navigate to="/dashboard" replace />}
+              element={
+                <Navigate
+                  to="/dashboard"
+                  replace
+                />
+              }
             />
           </Routes>
         </div>
