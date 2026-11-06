@@ -13,24 +13,36 @@ def _error(message, status):
 
 
 def permission_required(permission_code):
-    if not isinstance(permission_code, str) or not permission_code.strip():
-        raise ValueError("A valid permission code is required.")
+    if (
+        not isinstance(permission_code, str)
+        or not permission_code.strip()
+    ):
+        raise ValueError(
+            "A valid permission code is required."
+        )
 
     permission_code = permission_code.strip()
 
     def decorator(function):
         @wraps(function)
         def decorated(*args, **kwargs):
-            user_id = getattr(g, "current_user_id", None)
-
-            if not user_id:
-                return _error("Authentication required.", 401)
+            user_id = getattr(
+                g,
+                "current_user_id",
+                None
+            )
 
             hospital_id = getattr(
                 g,
                 "current_hospital_id",
                 None
             )
+
+            if not user_id:
+                return _error(
+                    "Authentication required.",
+                    401
+                )
 
             if not hospital_id:
                 return _error(
@@ -50,19 +62,17 @@ def permission_required(permission_code):
                     403
                 )
 
-            active_memberships = []
-
-            for membership in memberships:
-                if not isinstance(membership, dict):
-                    continue
-
+            active_memberships = [
+                membership
+                for membership in memberships
                 if (
-                    str(membership.get("user_id")) == str(user_id)
+                    isinstance(membership, dict)
+                    and str(membership.get("user_id")) == str(user_id)
                     and str(membership.get("hospital_id")) == str(hospital_id)
                     and membership.get("membership_status") == "active"
                     and membership.get("role_id")
-                ):
-                    active_memberships.append(membership)
+                )
+            ]
 
             if not active_memberships:
                 return _error(
@@ -71,11 +81,11 @@ def permission_required(permission_code):
                 )
 
             try:
-                supabase_admin = get_supabase_admin()
+                database = get_supabase_admin()
 
-                if supabase_admin is None:
+                if database is None:
                     current_app.logger.error(
-                        "Supabase administrative client is unavailable."
+                        "Supabase permission client unavailable."
                     )
 
                     return _error(
@@ -89,7 +99,7 @@ def permission_required(permission_code):
                 })
 
                 assignments_response = (
-                    supabase_admin
+                    database
                     .table("role_permissions")
                     .select("permission_id")
                     .in_("role_id", role_ids)
@@ -114,9 +124,9 @@ def permission_required(permission_code):
                     )
 
                 permissions_response = (
-                    supabase_admin
+                    database
                     .table("permissions")
-                    .select("code")
+                    .select("id,code")
                     .in_("id", permission_ids)
                     .execute()
                 )
