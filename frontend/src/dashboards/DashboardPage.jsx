@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import {
   NavLink,
@@ -6,7 +7,6 @@ import {
   Routes,
   useNavigate
 } from "react-router-dom";
-
 import {
   Activity,
   CalendarDays,
@@ -18,9 +18,7 @@ import {
   Menu,
   Pill,
   Users,
-  X,
-  Building2,
-  Shield
+  X
 } from "lucide-react";
 
 import { useAuth } from "../contexts/AuthContext";
@@ -38,8 +36,9 @@ import {
   BillingModule
 } from "./modules/OperationsModules";
 
-import AdministrationModule, {
-  HospitalManagementModule
+import {
+  HospitalAdministrationModule,
+  PlatformAdministrationModule
 } from "./modules/AdministrationModules";
 
 const navigationByRole = {
@@ -90,14 +89,17 @@ const navigationByRole = {
     { label: "Pharmacy", path: "pharmacy", icon: Pill },
     { label: "Laboratory", path: "laboratory", icon: Activity },
     { label: "Billing", path: "billing", icon: CreditCard },
-    { label: "Administration", path: "administration", icon: Shield }
+    { label: "Administration", path: "administration", icon: ShieldIcon }
   ],
   platform_admin: [
     { label: "Overview", path: "", icon: LayoutDashboard },
-    { label: "Hospitals", path: "hospitals", icon: Building2 },
-    { label: "Platform administration", path: "administration", icon: Shield }
+    { label: "Hospitals", path: "hospitals", icon: Activity }
   ]
 };
+
+function ShieldIcon(props) {
+  return <ClipboardList {...props} />;
+}
 
 function DashboardOverview({ role, user, membership }) {
   const roleNames = {
@@ -120,46 +122,21 @@ function DashboardOverview({ role, user, membership }) {
     <section className="module-page">
       <div className="dashboard-page-heading">
         <div>
-          <h1>
-            Welcome, {user?.full_name || user?.name || "User"}
-          </h1>
-          <p>
-            Your {roleNames[role] || "Afya Smart"} workspace is ready.
-          </p>
+          <h1>Welcome, {user?.full_name || user?.name || "User"}</h1>
+          <p>Your {roleNames[role] || "Afya Smart"} workspace is ready.</p>
         </div>
       </div>
 
       <div className="module-panel">
         <h2>Your workspace</h2>
         <p>
-          Access your assigned modules using the navigation menu.
+          Access your assigned Afya Smart modules using the navigation menu.
         </p>
         <p>
           <strong>Workspace:</strong> {hospitalName}
         </p>
         <p>
           <strong>Role:</strong> {roleNames[role] || "Member"}
-        </p>
-      </div>
-    </section>
-  );
-}
-
-function ComingSoon({ title }) {
-  return (
-    <section className="module-page">
-      <div className="dashboard-page-heading">
-        <div>
-          <h1>{title}</h1>
-          <p>
-            This module is scheduled for the next implementation stage.
-          </p>
-        </div>
-      </div>
-      <div className="module-panel">
-        <p>
-          The navigation entry is ready. Its remaining workflows will be
-          connected during the next implementation stage.
         </p>
       </div>
     </section>
@@ -186,9 +163,7 @@ export default function DashboardPage() {
     user?.email ||
     "User";
 
-  const closeMenu = () => {
-    setMobileMenuOpen(false);
-  };
+  const closeMenu = () => setMobileMenuOpen(false);
 
   const handleLogout = async () => {
     await logout();
@@ -239,16 +214,10 @@ export default function DashboardPage() {
             return (
               <NavLink
                 key={item.path}
-                to={
-                  item.path
-                    ? `/dashboard/${item.path}`
-                    : "/dashboard"
-                }
+                to={item.path ? `/dashboard/${item.path}` : "/dashboard"}
                 end={!item.path}
                 className={({ isActive }) =>
-                  `dashboard-nav-link ${
-                    isActive ? "active" : ""
-                  }`
+                  `dashboard-nav-link ${isActive ? "active" : ""}`
                 }
                 onClick={closeMenu}
               >
@@ -266,9 +235,7 @@ export default function DashboardPage() {
             </div>
             <div>
               <strong>{displayName}</strong>
-              <span>
-                {role?.replaceAll("_", " ") || "Member"}
-              </span>
+              <span>{role?.replaceAll("_", " ") || "Member"}</span>
             </div>
           </div>
 
@@ -299,6 +266,7 @@ export default function DashboardPage() {
               <strong>{hospitalName}</strong>
             </div>
           </div>
+
           <div className="topbar-actions">
             <div className="topbar-avatar">
               {displayName.charAt(0).toUpperCase()}
@@ -318,66 +286,21 @@ export default function DashboardPage() {
                 />
               }
             />
-
-            <Route
-              path="appointments"
-              element={<AppointmentsModule />}
-            />
-
-            <Route
-              path="patients"
-              element={<PatientsModule />}
-            />
-
-            <Route
-              path="records"
-              element={<MedicalRecordsModule />}
-            />
-
-            <Route
-              path="prescriptions"
-              element={<PrescriptionsModule />}
-            />
-
-            <Route
-              path="pharmacy"
-              element={<PharmacyModule />}
-            />
-
-            <Route
-              path="laboratory"
-              element={<LaboratoryModule />}
-            />
-
-            <Route
-              path="billing"
-              element={<BillingModule />}
-            />
-
+            <Route path="appointments" element={<AppointmentsModule />} />
+            <Route path="patients" element={<PatientsModule />} />
+            <Route path="records" element={<MedicalRecordsModule />} />
+            <Route path="prescriptions" element={<PrescriptionsModule />} />
+            <Route path="pharmacy" element={<PharmacyModule />} />
+            <Route path="laboratory" element={<LaboratoryModule />} />
+            <Route path="billing" element={<BillingModule />} />
             <Route
               path="administration"
-              element={
-                role === "hospital_admin" ? (
-                  <AdministrationModule />
-                ) : role === "platform_admin" ? (
-                  <ComingSoon title="Platform administration" />
-                ) : (
-                  <Navigate to="/unauthorized" replace />
-                )
-              }
+              element={<HospitalAdministrationModule />}
             />
-
             <Route
               path="hospitals"
-              element={
-                role === "platform_admin" ? (
-                  <HospitalManagementModule />
-                ) : (
-                  <Navigate to="/unauthorized" replace />
-                )
-              }
+              element={<PlatformAdministrationModule />}
             />
-
             <Route
               path="*"
               element={<Navigate to="/dashboard" replace />}
