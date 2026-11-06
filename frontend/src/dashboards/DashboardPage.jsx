@@ -1,4 +1,3 @@
-
 import { useState } from "react";
 import {
   NavLink,
@@ -19,7 +18,9 @@ import {
   Menu,
   Pill,
   Users,
-  X
+  X,
+  Building2,
+  Shield
 } from "lucide-react";
 
 import { useAuth } from "../contexts/AuthContext";
@@ -37,6 +38,10 @@ import {
   BillingModule
 } from "./modules/OperationsModules";
 
+import AdministrationModule, {
+  HospitalManagementModule
+} from "./modules/AdministrationModules";
+
 const navigationByRole = {
   patient: [
     { label: "Overview", path: "", icon: LayoutDashboard },
@@ -45,7 +50,6 @@ const navigationByRole = {
     { label: "Prescriptions", path: "prescriptions", icon: ClipboardList },
     { label: "Billing", path: "billing", icon: CreditCard }
   ],
-
   doctor: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Appointments", path: "appointments", icon: CalendarDays },
@@ -54,7 +58,6 @@ const navigationByRole = {
     { label: "Prescriptions", path: "prescriptions", icon: ClipboardList },
     { label: "Laboratory", path: "laboratory", icon: Activity }
   ],
-
   nurse: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Appointments", path: "appointments", icon: CalendarDays },
@@ -62,26 +65,22 @@ const navigationByRole = {
     { label: "Medical records", path: "records", icon: FileText },
     { label: "Laboratory", path: "laboratory", icon: Activity }
   ],
-
   receptionist: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Appointments", path: "appointments", icon: CalendarDays },
     { label: "Patients", path: "patients", icon: Users },
     { label: "Billing", path: "billing", icon: CreditCard }
   ],
-
   pharmacist: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Prescriptions", path: "prescriptions", icon: ClipboardList },
     { label: "Pharmacy", path: "pharmacy", icon: Pill }
   ],
-
   lab_technician: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Laboratory", path: "laboratory", icon: Activity },
     { label: "Patients", path: "patients", icon: Users }
   ],
-
   hospital_admin: [
     { label: "Overview", path: "", icon: LayoutDashboard },
     { label: "Appointments", path: "appointments", icon: CalendarDays },
@@ -91,13 +90,12 @@ const navigationByRole = {
     { label: "Pharmacy", path: "pharmacy", icon: Pill },
     { label: "Laboratory", path: "laboratory", icon: Activity },
     { label: "Billing", path: "billing", icon: CreditCard },
-    { label: "Administration", path: "administration", icon: ClipboardList }
+    { label: "Administration", path: "administration", icon: Shield }
   ],
-
   platform_admin: [
     { label: "Overview", path: "", icon: LayoutDashboard },
-    { label: "Hospitals", path: "hospitals", icon: Activity },
-    { label: "Administration", path: "administration", icon: ClipboardList }
+    { label: "Hospitals", path: "hospitals", icon: Building2 },
+    { label: "Platform administration", path: "administration", icon: Shield }
   ]
 };
 
@@ -116,7 +114,7 @@ function DashboardOverview({ role, user, membership }) {
   const hospitalName =
     membership?.hospital?.name ||
     membership?.hospital_name ||
-    "Afya Smart";
+    (role === "platform_admin" ? "Platform workspace" : "Afya Smart");
 
   return (
     <section className="module-page">
@@ -125,7 +123,6 @@ function DashboardOverview({ role, user, membership }) {
           <h1>
             Welcome, {user?.full_name || user?.name || "User"}
           </h1>
-
           <p>
             Your {roleNames[role] || "Afya Smart"} workspace is ready.
           </p>
@@ -134,19 +131,14 @@ function DashboardOverview({ role, user, membership }) {
 
       <div className="module-panel">
         <h2>Your workspace</h2>
-
         <p>
-          Access your assigned healthcare management modules using
-          the navigation menu.
+          Access your assigned modules using the navigation menu.
         </p>
-
         <p>
-          <strong>Hospital:</strong> {hospitalName}
+          <strong>Workspace:</strong> {hospitalName}
         </p>
-
         <p>
-          <strong>Role:</strong>{" "}
-          {roleNames[role] || "Member"}
+          <strong>Role:</strong> {roleNames[role] || "Member"}
         </p>
       </div>
     </section>
@@ -164,11 +156,10 @@ function ComingSoon({ title }) {
           </p>
         </div>
       </div>
-
       <div className="module-panel">
         <p>
-          The dashboard navigation is ready. The module's data
-          workflows and backend integration will be added next.
+          The navigation entry is ready. Its remaining workflows will be
+          connected during the next implementation stage.
         </p>
       </div>
     </section>
@@ -177,23 +168,17 @@ function ComingSoon({ title }) {
 
 export default function DashboardPage() {
   const { user, role, membership, logout } = useAuth();
-
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
   const navigate = useNavigate();
 
   const navigation = navigationByRole[role] || [
-    {
-      label: "Overview",
-      path: "",
-      icon: LayoutDashboard
-    }
+    { label: "Overview", path: "", icon: LayoutDashboard }
   ];
 
   const hospitalName =
     membership?.hospital?.name ||
     membership?.hospital_name ||
-    "Afya Smart";
+    (role === "platform_admin" ? "Platform workspace" : "Afya Smart");
 
   const displayName =
     user?.full_name ||
@@ -227,15 +212,11 @@ export default function DashboardPage() {
         }`}
       >
         <div className="dashboard-brand">
-          <div className="brand-mark">
-            A+
-          </div>
-
+          <div className="brand-mark">A+</div>
           <div>
             <strong>Afya Smart</strong>
             <span>Healthcare platform</span>
           </div>
-
           <button
             type="button"
             className="mobile-menu-close"
@@ -283,7 +264,6 @@ export default function DashboardPage() {
             <div className="topbar-avatar">
               {displayName.charAt(0).toUpperCase()}
             </div>
-
             <div>
               <strong>{displayName}</strong>
               <span>
@@ -314,13 +294,11 @@ export default function DashboardPage() {
             >
               <Menu size={21} />
             </button>
-
             <div>
               <span>Afya Smart workspace</span>
               <strong>{hospitalName}</strong>
             </div>
           </div>
-
           <div className="topbar-actions">
             <div className="topbar-avatar">
               {displayName.charAt(0).toUpperCase()}
@@ -379,25 +357,30 @@ export default function DashboardPage() {
             <Route
               path="administration"
               element={
-                <ComingSoon title="Administration" />
+                role === "hospital_admin" ? (
+                  <AdministrationModule />
+                ) : role === "platform_admin" ? (
+                  <ComingSoon title="Platform administration" />
+                ) : (
+                  <Navigate to="/unauthorized" replace />
+                )
               }
             />
 
             <Route
               path="hospitals"
               element={
-                <ComingSoon title="Hospital management" />
+                role === "platform_admin" ? (
+                  <HospitalManagementModule />
+                ) : (
+                  <Navigate to="/unauthorized" replace />
+                )
               }
             />
 
             <Route
               path="*"
-              element={
-                <Navigate
-                  to="/dashboard"
-                  replace
-                />
-              }
+              element={<Navigate to="/dashboard" replace />}
             />
           </Routes>
         </div>
