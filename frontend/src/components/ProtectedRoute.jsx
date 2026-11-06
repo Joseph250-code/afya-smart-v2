@@ -9,7 +9,8 @@ export default function ProtectedRoute({ allowedRoles }) {
     role,
     membership,
     hospital,
-    user
+    user,
+    isPlatformAdmin
   } = useAuth();
 
   const location = useLocation();
@@ -33,7 +34,7 @@ export default function ProtectedRoute({ allowedRoles }) {
     );
   }
 
-  const isPlatformAdmin = role === "platform_admin";
+  const isAdmin = isPlatformAdmin || role === "platform_admin";
 
   const isPendingApproval =
     membership?.membership_status === "pending" ||
@@ -48,8 +49,18 @@ export default function ProtectedRoute({ allowedRoles }) {
     user?.account_status === "suspended" ||
     hospital?.status === "suspended";
 
-  if (isPendingApproval) {
-    if (location.pathname !== "/pending-approval") {
+  const isPendingPage =
+    location.pathname === "/pending-approval";
+
+  const isUnauthorizedPage =
+    location.pathname === "/unauthorized";
+
+  if (isUnauthorizedPage) {
+    return <Outlet />;
+  }
+
+  if (isPendingApproval && !isAdmin) {
+    if (!isPendingPage) {
       return <Navigate to="/pending-approval" replace />;
     }
 
@@ -61,7 +72,7 @@ export default function ProtectedRoute({ allowedRoles }) {
   }
 
   if (
-    !isPlatformAdmin &&
+    !isAdmin &&
     membership &&
     membership.membership_status !== "active"
   ) {
@@ -69,12 +80,16 @@ export default function ProtectedRoute({ allowedRoles }) {
   }
 
   if (
-    !isPlatformAdmin &&
+    !isAdmin &&
     membership &&
     hospital &&
     hospital.status !== "active"
   ) {
     return <Navigate to="/unauthorized" replace />;
+  }
+
+  if (isPendingPage && !isPendingApproval) {
+    return <Navigate to="/dashboard" replace />;
   }
 
   if (allowedRoles && !allowedRoles.includes(role)) {
