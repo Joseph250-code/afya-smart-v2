@@ -38,11 +38,56 @@ def failure(message, status=400):
 
 
 def current_hospital():
-    return g.current_hospital_id
+    return getattr(g, "current_hospital_id", None)
 
 
 def current_user():
-    return g.current_user_id
+    if getattr(g, "current_user_id", None):
+        return g.current_user_id
+
+    user = getattr(g, "current_user", None)
+
+    if isinstance(user, dict):
+        return user.get("id")
+
+    if user:
+        return getattr(user, "id", None)
+
+    return None
+
+
+def current_role():
+    membership = getattr(g, "current_membership", None)
+
+    if isinstance(membership, dict):
+        role = membership.get("role")
+
+        if isinstance(role, dict):
+            return role.get("code")
+
+        if isinstance(role, str):
+            return role
+
+    return None
+
+
+def request_data():
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        raise ValueError("Request body must be a valid JSON object")
+
+    return data
+
+
+def require_identity():
+    if not current_user():
+        return failure("Authenticated user could not be identified", 401)
+
+    if not current_hospital():
+        return failure("Hospital context is missing", 403)
+
+    return None
 
 
 @payment_bp.post("/mine")
@@ -51,15 +96,18 @@ def current_user():
 @permission_required("payments.initiate")
 def create_my_payment():
     try:
-        data = request.get_json(silent=True) or {}
+        identity_error = require_identity()
+
+        if identity_error:
+            return identity_error
 
         payment = PaymentService.create_payment(
             current_hospital(),
             current_user(),
-            data
+            request_data()
         )
 
-        if payment.get("patient_profile_id") != current_user():
+        if str(payment.get("patient_profile_id")) != str(current_user()):
             return failure(
                 "You can only create payments for your own account",
                 403
@@ -83,6 +131,11 @@ def create_my_payment():
 @permission_required("payments.initiate")
 def list_my_payments():
     try:
+        identity_error = require_identity()
+
+        if identity_error:
+            return identity_error
+
         rows = PaymentService.list_payments(
             current_hospital(),
             patient_profile_id=current_user(),
@@ -90,7 +143,7 @@ def list_my_payments():
             limit=request.args.get("limit", 100)
         )
 
-        return success(rows)
+        return success(rows, "Your payments retrieved successfully")
 
     except ValueError as error:
         return failure(error)
@@ -108,16 +161,18 @@ def list_my_payments():
 @permission_required("payments.initiate")
 def get_my_payment(payment_id):
     try:
+        identity_error = require_identity()
+
+        if identity_error:
+            return identity_error
+
         payment = PaymentService.get_payment(
             current_hospital(),
             payment_id
         )
 
-        if payment.get("patient_profile_id") != current_user():
-            return failure(
-                "Payment not found",
-                404
-            )
+        if str(payment.get("patient_profile_id")) != str(current_user()):
+            return failure("Payment not found", 404)
 
         return success(payment)
 
@@ -137,7 +192,12 @@ def get_my_payment(payment_id):
 @permission_required("payments.initiate")
 def initiate_my_stk_push(payment_id):
     try:
-        data = request.get_json(silent=True) or {}
+        identity_error = require_identity()
+
+        if identity_error:
+            return identity_error
+
+        data = request_data()
 
         result = PaymentService.initiate_stk_push(
             current_hospital(),
@@ -167,12 +227,15 @@ def initiate_my_stk_push(payment_id):
 @permission_required("payments.manage")
 def create_payment():
     try:
-        data = request.get_json(silent=True) or {}
+        identity_error = require_identity()
+
+        if identity_error:
+            return identity_error
 
         payment = PaymentService.create_staff_payment(
             current_hospital(),
             current_user(),
-            data
+            request_data()
         )
 
         return success(payment, "Payment created", 201)
@@ -190,9 +253,14 @@ def create_payment():
 @payment_bp.get("")
 @authentication_required
 @hospital_access_required
-@permission_required("payments.manage")
+@permission_required("payments.view")
 def list_payments():
     try:
+        identity_error = require_identity()
+
+        if identity_error:
+            return identity_error
+
         rows = PaymentService.list_payments(
             current_hospital(),
             patient_profile_id=request.args.get("patient_profile_id"),
@@ -215,13 +283,22 @@ def list_payments():
 @payment_bp.get("/<payment_id>")
 @authentication_required
 @hospital_access_required
-@permission_required("payments.manage")
+@permission_required("payments.view")
 def get_payment(payment_id):
     try:
+        identity_error = require_identity()
+
+        if identity_error:
+            return identity_error
+
         payment = PaymentService.get_payment(
             current_hospital(),
             payment_id
         )
+
+        if current_role() == "patient":
+            if str(payment.get("patient_profile_id")) != str(current_user()):
+                return failure("Payment not found", 404)
 
         return success(payment)
 
@@ -241,18 +318,19 @@ def get_payment(payment_id):
 @permission_required("payments.manage")
 def initiate_stk_push(payment_id):
     try:
-        data = request.get_json(silent=True) or {}
+        identity_error = require_identity()
 
-        payment = PaymentService._payment(
-            current_hospital(),
-            payment_id
-        )
+        if identity_error:
+            return identity_error
+
+        data = request_data()
 
         result = PaymentService.initiate_stk_push(
             current_hospital(),
-            payment["patient_profile_id"],
+            current_user(),
             payment_id,
-            data.get("phone_number")
+            data.get("phone_number"),
+            initiated_by_staff=True
         )
 
         return success(
@@ -284,7 +362,10 @@ def mpesa_callback():
     ):
         return failure("Unauthorized callback", 401)
 
-    callback = request.get_json(silent=True) or {}
+    callback = request.get_json(silent=True)
+
+    if not isinstance(callback, dict):
+        return failure("Invalid callback payload", 400)
 
     try:
         result = PaymentService.process_mpesa_callback(callback)
@@ -325,7 +406,12 @@ def mpesa_callback():
 @permission_required("payments.manage")
 def confirm_cash_payment(payment_id):
     try:
-        data = request.get_json(silent=True) or {}
+        identity_error = require_identity()
+
+        if identity_error:
+            return identity_error
+
+        data = request_data()
 
         result = PaymentService.confirm_cash_payment(
             current_hospital(),
@@ -355,7 +441,12 @@ def confirm_cash_payment(payment_id):
 @permission_required("payments.manage")
 def record_external_payment(payment_id):
     try:
-        data = request.get_json(silent=True) or {}
+        identity_error = require_identity()
+
+        if identity_error:
+            return identity_error
+
+        data = request_data()
 
         result = PaymentService.record_external_payment(
             current_hospital(),
@@ -386,7 +477,12 @@ def record_external_payment(payment_id):
 @permission_required("payments.manage")
 def request_refund(payment_id):
     try:
-        data = request.get_json(silent=True) or {}
+        identity_error = require_identity()
+
+        if identity_error:
+            return identity_error
+
+        data = request_data()
 
         refund = PaymentService.request_refund(
             current_hospital(),
@@ -418,7 +514,12 @@ def request_refund(payment_id):
 @permission_required("payments.manage")
 def process_refund(refund_id):
     try:
-        data = request.get_json(silent=True) or {}
+        identity_error = require_identity()
+
+        if identity_error:
+            return identity_error
+
+        data = request_data()
 
         result = PaymentService.process_refund(
             current_hospital(),
