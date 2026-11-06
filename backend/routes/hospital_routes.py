@@ -1,26 +1,16 @@
-
-from flask import Blueprint, jsonify, request, g
+from flask import Blueprint, jsonify, request, g, current_app
 
 from ..services.hospital_service import HospitalService
-from ..middleware.auth_middleware import authentication_required
+from ..middleware.authentication import authentication_required
 from ..middleware.hospital_middleware import hospital_access_required
-from ..middleware.permission_middleware import permission_required
+from ..middleware.permissions import permission_required
 
 
-hospital_bp = Blueprint(
-    "hospitals",
-    __name__,
-    url_prefix="/api/hospitals"
-)
+hospital_bp = Blueprint("hospitals", __name__)
 
 
 def _user_id():
     value = getattr(g, "current_user_id", None)
-
-    if value:
-        return value
-
-    value = getattr(g, "user_id", None)
 
     if value:
         return value
@@ -46,7 +36,11 @@ def _error(message, status=400):
     }), status
 
 
-def _success(data=None, message="Operation completed successfully", status=200):
+def _success(
+    data=None,
+    message="Operation completed successfully",
+    status=200
+):
     return jsonify({
         "success": True,
         "message": message,
@@ -61,7 +55,14 @@ def _handle_error(error):
     if isinstance(error, ValueError):
         return _error(str(error), 400)
 
-    return _error("An unexpected error occurred", 500)
+    current_app.logger.exception(
+        "Hospital route operation failed"
+    )
+
+    return _error(
+        "An unexpected error occurred.",
+        500
+    )
 
 
 def _request_data():
@@ -71,7 +72,9 @@ def _request_data():
         return {}
 
     if not isinstance(data, dict):
-        raise ValueError("Request body must be a JSON object")
+        raise ValueError(
+            "Request body must be a JSON object."
+        )
 
     return data
 
@@ -81,10 +84,14 @@ def _pagination():
         limit = int(request.args.get("limit", 20))
         offset = int(request.args.get("offset", 0))
     except (TypeError, ValueError):
-        raise ValueError("Invalid pagination parameters")
+        raise ValueError(
+            "Invalid pagination parameters."
+        )
 
     if limit < 1 or limit > 100 or offset < 0:
-        raise ValueError("Pagination values are outside the allowed range")
+        raise ValueError(
+            "Pagination values are outside the allowed range."
+        )
 
     return limit, offset
 
@@ -100,7 +107,7 @@ def register_hospital():
 
         return _success(
             result,
-            "Hospital registration submitted for approval",
+            "Hospital registration submitted for approval.",
             201
         )
 
@@ -124,7 +131,7 @@ def list_hospitals():
 
         return _success(
             hospitals,
-            "Hospitals retrieved successfully"
+            "Hospitals retrieved successfully."
         )
 
     except Exception as error:
@@ -142,7 +149,7 @@ def get_hospital(hospital_id):
 
         return _success(
             hospital,
-            "Hospital retrieved successfully"
+            "Hospital retrieved successfully."
         )
 
     except Exception as error:
@@ -163,14 +170,17 @@ def update_hospital(hospital_id):
 
         return _success(
             hospital,
-            "Hospital updated successfully"
+            "Hospital updated successfully."
         )
 
     except Exception as error:
         return _handle_error(error)
 
 
-@hospital_bp.route("/<hospital_id>/memberships", methods=["POST"])
+@hospital_bp.route(
+    "/<hospital_id>/memberships",
+    methods=["POST"]
+)
 @authentication_required
 def request_membership(hospital_id):
     try:
@@ -184,7 +194,7 @@ def request_membership(hospital_id):
 
         return _success(
             membership,
-            "Hospital membership request submitted",
+            "Hospital membership request submitted.",
             201
         )
 
@@ -192,7 +202,10 @@ def request_membership(hospital_id):
         return _handle_error(error)
 
 
-@hospital_bp.route("/<hospital_id>/memberships", methods=["GET"])
+@hospital_bp.route(
+    "/<hospital_id>/memberships",
+    methods=["GET"]
+)
 @authentication_required
 @hospital_access_required
 @permission_required("hospital.staff.manage")
@@ -211,7 +224,7 @@ def list_memberships(hospital_id):
 
         return _success(
             memberships,
-            "Hospital memberships retrieved successfully"
+            "Hospital memberships retrieved successfully."
         )
 
     except Exception as error:
@@ -219,11 +232,13 @@ def list_memberships(hospital_id):
 
 
 @hospital_bp.route(
-    "/memberships/<membership_id>/review",
-    methods=["POST"]
+    "/<hospital_id>/memberships/<membership_id>/review",
+    methods=["PATCH"]
 )
 @authentication_required
-def review_membership(membership_id):
+@hospital_access_required
+@permission_required("hospital.staff.manage")
+def review_membership(hospital_id, membership_id):
     try:
         data = _request_data()
 
@@ -235,7 +250,7 @@ def review_membership(membership_id):
 
         return _success(
             membership,
-            "Membership status updated successfully"
+            "Membership status updated successfully."
         )
 
     except Exception as error:
@@ -256,7 +271,7 @@ def set_primary_membership(membership_id):
 
         return _success(
             membership,
-            "Primary hospital membership updated successfully"
+            "Primary hospital membership updated successfully."
         )
 
     except Exception as error:
@@ -277,7 +292,7 @@ def remove_membership(membership_id):
 
         return _success(
             {"removed": removed},
-            "Hospital membership removed successfully"
+            "Hospital membership removed successfully."
         )
 
     except Exception as error:
@@ -301,7 +316,7 @@ def create_department(hospital_id):
 
         return _success(
             department,
-            "Department created successfully",
+            "Department created successfully.",
             201
         )
 
@@ -329,7 +344,7 @@ def list_departments(hospital_id):
 
         return _success(
             departments,
-            "Departments retrieved successfully"
+            "Departments retrieved successfully."
         )
 
     except Exception as error:
@@ -351,7 +366,7 @@ def update_department(department_id):
 
         return _success(
             department,
-            "Department updated successfully"
+            "Department updated successfully."
         )
 
     except Exception as error:
@@ -372,7 +387,7 @@ def delete_department(department_id):
 
         return _success(
             {"deleted": deleted},
-            "Department deleted successfully"
+            "Department deleted successfully."
         )
 
     except Exception as error:
