@@ -1,580 +1,231 @@
 
-import { useEffect, useState } from "react";
-import {
-  Activity,
-  ArrowRight,
-  ArrowUpRight,
-  CalendarDays,
-  ChevronRight,
-  Globe2,
-  HeartPulse,
-  Menu,
-  Moon,
-  ShieldCheck,
-  Sun,
-  Users,
-  X
-} from "lucide-react";
 import {
   BrowserRouter,
-  Link,
+  Navigate,
   Route,
-  Routes,
-  useLocation
+  Routes
 } from "react-router-dom";
-import { AuthProvider } from "./context/AuthContext.jsx";
-import Login from "./pages/Login.jsx";
-import PatientRegistration from "./pages/PatientRegistration.jsx";
-import StaffRegistration from "./pages/StaffRegistration.jsx";
-import ForgotPassword from "./pages/ForgotPassword.jsx";
-import ResetPassword from "./pages/ResetPassword.jsx";
-import DashboardRedirect from "./dashboards/DashboardRedirect.jsx";
-import RoleDashboard from "./dashboards/RoleDashboard.jsx";
-import RoleRoute from "./components/RoleRoute.jsx";
 
-const content = {
-  en: {
-    navigation: ["Home", "Services", "About", "Contact"],
-    signIn: "Sign in",
-    register: "Create account",
-    eyebrow: "HEALTHCARE, THOUGHTFULLY CONNECTED",
-    heading: "A healthier journey starts with better connections.",
-    description:
-      "A connected healthcare experience that brings patients, hospitals and healthcare professionals together. Access services, manage your care and stay informed.",
-    primary: "Explore Afya Smart",
-    secondary: "Discover our approach",
-    trust: "Healthcare designed around people",
-    sectionLabel: "WHAT WE BRING TOGETHER",
-    sectionTitle: "Your healthcare experience, in one place.",
-    sectionDescription:
-      "From your first appointment to ongoing care, Afya Smart brings essential healthcare services into a more connected experience.",
-    services: [
-      {
-        title: "Personal health records",
-        description:
-          "Access your health information, medical history and authorised healthcare records through your account.",
-        icon: HeartPulse
-      },
-      {
-        title: "Appointment management",
-        description:
-          "Find healthcare services, manage appointments and stay informed about your visits.",
-        icon: CalendarDays
-      },
-      {
-        title: "Connected professionals",
-        description:
-          "Support coordinated care between patients and authorised healthcare professionals.",
-        icon: Users
-      }
-    ],
-    privacyLabel: "PRIVACY AND TRUST",
-    privacyTitle: "Your health information deserves thoughtful protection.",
-    privacyDescription:
-      "Healthcare information is personal. Afya Smart is being built around secure access, responsible information handling and clear accountability.",
-    privacyLink: "Learn about our approach",
-    closingTitle: "Healthcare should feel more connected.",
-    closingDescription:
-      "A shared platform for patients, healthcare professionals and hospitals.",
-    closingButton: "Get started",
-    footer: "Connected healthcare. Better organised.",
-    language: "Language",
-    light: "Light mode",
-    dark: "Dark mode",
-    mobileMenu: "Open navigation",
-    brandDescription: "A connected healthcare platform."
-  },
-  sw: {
-    navigation: ["Nyumbani", "Huduma", "Kuhusu", "Mawasiliano"],
-    signIn: "Ingia",
-    register: "Fungua akaunti",
-    eyebrow: "HUDUMA ZA AFYA ZILIZOUNGANISHWA KWA UBORA",
-    heading: "Safari bora ya afya huanza kwa kuunganisha huduma.",
-    description:
-      "Mfumo wa huduma za afya unaowaunganisha wagonjwa, hospitali na wataalamu wa afya. Pata huduma, simamia matibabu yako na upate taarifa muhimu.",
-    primary: "Gundua Afya Smart",
-    secondary: "Jifunze zaidi",
-    trust: "Huduma za afya zinazozingatia watu",
-    sectionLabel: "HUDUMA ZETU",
-    sectionTitle: "Huduma zako za afya, sehemu moja.",
-    sectionDescription:
-      "Kuanzia miadi yako ya kwanza hadi huduma endelevu, Afya Smart inaunganisha huduma muhimu za afya.",
-    services: [
-      {
-        title: "Rekodi binafsi za afya",
-        description:
-          "Pata taarifa zako za afya, historia ya matibabu na rekodi zilizoidhinishwa kupitia akaunti yako.",
-        icon: HeartPulse
-      },
-      {
-        title: "Usimamizi wa miadi",
-        description:
-          "Tafuta huduma za afya, simamia miadi na upate taarifa kuhusu ziara zako.",
-        icon: CalendarDays
-      },
-      {
-        title: "Wataalamu wa afya waliounganishwa",
-        description:
-          "Kuwezesha ushirikiano kati ya wagonjwa na wataalamu wa afya walioidhinishwa.",
-        icon: Users
-      }
-    ],
-    privacyLabel: "FARAGHA NA UAMINIFU",
-    privacyTitle: "Taarifa zako za afya zinastahili kulindwa.",
-    privacyDescription:
-      "Taarifa za afya ni za kibinafsi. Afya Smart inajengwa kwa kuzingatia usalama, matumizi sahihi ya taarifa na uwajibikaji.",
-    privacyLink: "Jifunze kuhusu faragha",
-    closingTitle: "Huduma za afya zinapaswa kuunganishwa vizuri.",
-    closingDescription:
-      "Mfumo mmoja kwa wagonjwa, wataalamu wa afya na hospitali.",
-    closingButton: "Anza sasa",
-    footer: "Huduma za afya zilizounganishwa.",
-    language: "Lugha",
-    light: "Muonekano wa mwanga",
-    dark: "Muonekano wa giza",
-    mobileMenu: "Fungua menyu",
-    brandDescription: "Mfumo wa huduma za afya zilizounganishwa."
+import { AuthProvider, useAuth } from "./contexts/AuthContext";
+import ProtectedRoute from "./components/ProtectedRoute";
+import MarketingHome from "./components/MarketingHome";
+import AuthPage from "./components/AuthPage";
+
+function DashboardRedirect() {
+  const { role, loading, membership } = useAuth();
+
+  if (loading) {
+    return <div className="loading-screen">Loading workspace...</div>;
   }
-};
 
-function getInitialTheme() {
-  try {
-    const saved = localStorage.getItem("afya-theme");
-
-    if (saved === "light" || saved === "dark") {
-      return saved;
-    }
-
-    return window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
-  } catch {
-    return "light";
+  if (!membership && role !== "platform_admin") {
+    return <Navigate to="/pending-approval" replace />;
   }
-}
 
-function getInitialLanguage() {
-  try {
-    return localStorage.getItem("afya-language") === "sw" ? "sw" : "en";
-  } catch {
-    return "en";
-  }
-}
+  const destinations = {
+    patient: "/dashboard/patient",
+    doctor: "/dashboard/doctor",
+    nurse: "/dashboard/nurse",
+    receptionist: "/dashboard/receptionist",
+    pharmacist: "/dashboard/pharmacist",
+    lab_technician: "/dashboard/laboratory",
+    hospital_admin: "/dashboard/hospital-admin",
+    platform_admin: "/dashboard/platform-admin"
+  };
 
-function Brand() {
   return (
-    <Link className="brand" to="/" aria-label="Afya Smart home">
-      <span className="brand-symbol">
-        <Activity size={23} strokeWidth={2.3} />
-      </span>
-      <span>Afya Smart</span>
-    </Link>
+    <Navigate
+      to={destinations[role] || "/unauthorized"}
+      replace
+    />
   );
 }
 
-function HomePage({ theme, language, toggleTheme, toggleLanguage }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const t = content[language];
-
-  useEffect(() => {
-    const closeMenu = (event) => {
-      if (event.key === "Escape") {
-        setMenuOpen(false);
-      }
-    };
-
-    window.addEventListener("keydown", closeMenu);
-
-    return () => window.removeEventListener("keydown", closeMenu);
-  }, []);
-
-  const closeMenu = () => setMenuOpen(false);
-
-  const sectionLinks = ["#home", "#services", "#about", "#contact"];
+function DashboardPlaceholder({ title }) {
+  const { user, logout } = useAuth();
 
   return (
-    <div className="app-shell">
-      <header className="site-header">
-        <div className="container navigation">
-          <Brand />
-
-          <nav className="desktop-navigation" aria-label="Main navigation">
-            {t.navigation.map((item, index) => (
-              <a key={item} href={sectionLinks[index]}>
-                {item}
-              </a>
-            ))}
-          </nav>
-
-          <div className="header-actions">
-            <button
-              className="utility-button language-button"
-              onClick={toggleLanguage}
-              aria-label={t.language}
-              title={t.language}
-            >
-              <Globe2 size={17} />
-              <span>{language.toUpperCase()}</span>
-            </button>
-
-            <button
-              className="utility-button theme-button"
-              onClick={toggleTheme}
-              aria-label={theme === "light" ? t.dark : t.light}
-              title={theme === "light" ? t.dark : t.light}
-            >
-              {theme === "light" ? <Moon size={19} /> : <Sun size={19} />}
-            </button>
-
-            <Link to="/login" className="button button-primary header-signin">
-              {t.signIn}
-              <ArrowUpRight size={16} />
-            </Link>
-
-            <button
-              className="utility-button mobile-menu-button"
-              onClick={() => setMenuOpen((open) => !open)}
-              aria-label={t.mobileMenu}
-              aria-expanded={menuOpen}
-            >
-              {menuOpen ? <X size={20} /> : <Menu size={20} />}
-            </button>
-          </div>
+    <div className="dashboard-placeholder">
+      <header className="dashboard-topbar">
+        <div className="brand">
+          <span className="brand-symbol">A+</span>
+          <span>Afya<span className="brand-light">Smart</span></span>
         </div>
 
-        {menuOpen && (
-          <nav className="mobile-navigation" aria-label="Mobile navigation">
-            {t.navigation.map((item, index) => (
-              <a
-                key={item}
-                href={sectionLinks[index]}
-                onClick={closeMenu}
-              >
-                {item}
-                <ChevronRight size={16} />
-              </a>
-            ))}
-
-            <Link to="/login" onClick={closeMenu}>
-              {t.signIn}
-              <ArrowUpRight size={16} />
-            </Link>
-          </nav>
-        )}
+        <button className="button button-secondary" onClick={logout}>
+          Sign out
+        </button>
       </header>
 
-      <main>
-        <section className="hero-section" id="home">
-          <div className="hero-decoration hero-decoration-one" />
-          <div className="hero-decoration hero-decoration-two" />
-
-          <div className="container hero-grid">
-            <div className="hero-copy">
-              <div className="eyebrow">
-                <span className="eyebrow-indicator" />
-                {t.eyebrow}
-              </div>
-
-              <h1>{t.heading}</h1>
-
-              <p className="hero-description">{t.description}</p>
-
-              <div className="hero-buttons">
-                <a href="#services" className="button button-primary">
-                  {t.primary}
-                  <ArrowRight size={17} />
-                </a>
-
-                <a href="#about" className="button button-secondary">
-                  {t.secondary}
-                  <ArrowUpRight size={16} />
-                </a>
-              </div>
-
-              <div className="hero-assurance">
-                <ShieldCheck size={18} />
-                <span>{t.trust}</span>
-              </div>
-            </div>
-
-            <div className="hero-artwork">
-              <div className="artwork-orbit artwork-orbit-one" />
-              <div className="artwork-orbit artwork-orbit-two" />
-
-              <div className="health-card">
-                <div className="health-card-top">
-                  <span className="health-card-label">AFYA SMART</span>
-                  <Activity size={19} />
-                </div>
-
-                <div className="health-card-icon">
-                  <HeartPulse size={30} />
-                </div>
-
-                <div className="health-card-copy">
-                  <span>
-                    {language === "en"
-                      ? "Healthcare, connected."
-                      : "Huduma za afya zilizounganishwa."}
-                  </span>
-
-                  <p>{t.brandDescription}</p>
-                </div>
-
-                <div className="health-card-bottom">
-                  <span className="status-dot" />
-                  {language === "en"
-                    ? "Designed around people"
-                    : "Imeundwa kwa kuzingatia watu"}
-                </div>
-              </div>
-
-              <div className="floating-detail">
-                <ShieldCheck size={21} />
-                <span>
-                  {language === "en" ? "Care and trust" : "Huduma na uaminifu"}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="container hero-bottom">
-            <span>01 / 03</span>
-            <span>{t.trust}</span>
-            <span>AFYA SMART V2</span>
-          </div>
-        </section>
-
-        <section className="services-section" id="services">
-          <div className="container">
-            <div className="section-intro">
-              <div>
-                <div className="eyebrow">
-                  <span className="eyebrow-indicator" />
-                  {t.sectionLabel}
-                </div>
-
-                <h2>{t.sectionTitle}</h2>
-              </div>
-
-              <p>{t.sectionDescription}</p>
-            </div>
-
-            <div className="service-grid">
-              {t.services.map((service, index) => {
-                const Icon = service.icon;
-
-                return (
-                  <article className="service-card" key={service.title}>
-                    <div className="service-card-top">
-                      <span className="service-number">
-                        0{index + 1}
-                      </span>
-
-                      <div className="service-icon">
-                        <Icon size={24} strokeWidth={1.8} />
-                      </div>
-                    </div>
-
-                    <h3>{service.title}</h3>
-
-                    <p>{service.description}</p>
-
-                    <div className="service-card-footer">
-                      <span>AFYA SMART</span>
-                      <ArrowUpRight size={17} />
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        <section className="trust-section" id="about">
-          <div className="container">
-            <div className="trust-panel">
-              <div className="trust-copy">
-                <div className="eyebrow">
-                  <span className="eyebrow-indicator" />
-                  {t.privacyLabel}
-                </div>
-
-                <h2>{t.privacyTitle}</h2>
-
-                <p>{t.privacyDescription}</p>
-
-                <Link to="/privacy-policy" className="text-link">
-                  {t.privacyLink}
-                  <ArrowRight size={17} />
-                </Link>
-              </div>
-
-              <div className="trust-symbol">
-                <ShieldCheck size={54} strokeWidth={1.4} />
-                <span>PRIVACY FIRST</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="closing-section" id="contact">
-          <div className="container closing-content">
-            <div>
-              <span className="closing-label">AFYA SMART</span>
-              <h2>{t.closingTitle}</h2>
-              <p>{t.closingDescription}</p>
-            </div>
-
-            <Link to="/register" className="button button-light">
-              {t.closingButton}
-              <ArrowRight size={17} />
-            </Link>
-          </div>
-        </section>
-      </main>
-
-      <footer className="site-footer">
-        <div className="container footer-content">
-          <div className="footer-brand">
-            <Brand />
-            <p>{t.footer}</p>
-          </div>
-
-          <div className="footer-meta">
-            <span>© {new Date().getFullYear()} Afya Smart</span>
-            <span>Kenya</span>
-          </div>
+      <main className="dashboard-placeholder-content">
+        <span className="section-eyebrow">AFYA SMART WORKSPACE</span>
+        <h1>{title}</h1>
+        <p>
+          Welcome{user?.full_name ? `, ${user.full_name}` : ""}.
+          Your workspace is being prepared.
+        </p>
+        <div className="dashboard-coming">
+          The full dashboard modules will be connected in the next build batch.
         </div>
-      </footer>
+      </main>
     </div>
   );
 }
 
-function PrivacyPolicy() {
+function PendingApproval() {
+  const { logout } = useAuth();
+
   return (
-    <main className="not-found-page">
-      <div className="not-found-content">
-        <span className="eyebrow">AFYA SMART</span>
-        <h1>Privacy and data protection</h1>
+    <main className="simple-state-page">
+      <div className="simple-state-card">
+        <div className="state-symbol">◷</div>
+        <h1>Account awaiting approval</h1>
         <p>
-          Afya Smart is being developed with a focus on protecting personal
-          health information, controlling access to medical records and
-          maintaining accountability for healthcare data.
+          Your professional account must be approved by the hospital
+          administrator before you can access the staff workspace.
         </p>
-        <p>
-          Detailed privacy policies, data retention rules and consent
-          procedures will be published before the platform handles real
-          patient information.
-        </p>
-        <Link to="/" className="button button-primary">
-          Return home
-          <ArrowRight size={17} />
-        </Link>
+        <button className="button button-primary" onClick={logout}>
+          Sign out
+        </button>
       </div>
     </main>
   );
 }
 
-function NotFound() {
+function Unauthorized() {
   return (
-    <main className="not-found-page">
-      <div className="not-found-content">
-        <span className="eyebrow">404 ERROR</span>
-        <h1>Page not found</h1>
-        <p>The page you are looking for does not exist or may have moved.</p>
-        <Link to="/" className="button button-primary">
-          Return home
-          <ArrowRight size={17} />
-        </Link>
+    <main className="simple-state-page">
+      <div className="simple-state-card">
+        <div className="state-symbol">!</div>
+        <h1>Access restricted</h1>
+        <p>
+          Your account does not have permission to access this workspace.
+        </p>
+        <a href="/dashboard" className="button button-primary">
+          Return to dashboard
+        </a>
       </div>
     </main>
   );
 }
 
-function AppContent() {
-  const [theme, setTheme] = useState(getInitialTheme);
-  const [language, setLanguage] = useState(getInitialLanguage);
-  const location = useLocation();
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.style.colorScheme = theme;
-
-    try {
-      localStorage.setItem("afya-theme", theme);
-    } catch {
-      return;
-    }
-  }, [theme]);
-
-  useEffect(() => {
-    document.documentElement.lang = language;
-
-    try {
-      localStorage.setItem("afya-language", language);
-    } catch {
-      return;
-    }
-  }, [language]);
-
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }, [location.pathname]);
-
-  const toggleTheme = () => {
-    setTheme((current) => current === "light" ? "dark" : "light");
-  };
-
-  const toggleLanguage = () => {
-    setLanguage((current) => current === "en" ? "sw" : "en");
-  };
-
+function AppRoutes() {
   return (
     <Routes>
-      <Route
-        path="/"
-        element={
-          <HomePage
-            theme={theme}
-            language={language}
-            toggleTheme={toggleTheme}
-            toggleLanguage={toggleLanguage}
+      <Route path="/" element={<MarketingHome />} />
+      <Route path="/login" element={<AuthPage mode="login" />} />
+      <Route path="/register" element={<AuthPage mode="register" />} />
+
+      <Route element={<ProtectedRoute />}>
+        <Route path="/dashboard" element={<DashboardRedirect />} />
+
+        <Route
+          element={
+            <ProtectedRoute allowedRoles={["patient"]} />
+          }
+        >
+          <Route
+            path="/dashboard/patient"
+            element={<DashboardPlaceholder title="Patient dashboard" />}
           />
-        }
-      />
+        </Route>
 
-      <Route path="/login" element={<Login />} />
-      <Route path="/register" element={<PatientRegistration />} />
-      <Route path="/register/staff" element={<StaffRegistration />} />
-      <Route path="/forgot-password" element={<ForgotPassword />} />
-      <Route path="/reset-password" element={<ResetPassword />} />
-      <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+        <Route
+          element={
+            <ProtectedRoute allowedRoles={["doctor"]} />
+          }
+        >
+          <Route
+            path="/dashboard/doctor"
+            element={<DashboardPlaceholder title="Doctor dashboard" />}
+          />
+        </Route>
 
-      <Route path="/dashboard" element={<DashboardRedirect />} />
+        <Route
+          element={
+            <ProtectedRoute allowedRoles={["nurse"]} />
+          }
+        >
+          <Route
+            path="/dashboard/nurse"
+            element={<DashboardPlaceholder title="Nurse dashboard" />}
+          />
+        </Route>
+
+        <Route
+          element={
+            <ProtectedRoute allowedRoles={["receptionist"]} />
+          }
+        >
+          <Route
+            path="/dashboard/receptionist"
+            element={<DashboardPlaceholder title="Receptionist dashboard" />}
+          />
+        </Route>
+
+        <Route
+          element={
+            <ProtectedRoute allowedRoles={["pharmacist"]} />
+          }
+        >
+          <Route
+            path="/dashboard/pharmacist"
+            element={<DashboardPlaceholder title="Pharmacy dashboard" />}
+          />
+        </Route>
+
+        <Route
+          element={
+            <ProtectedRoute allowedRoles={["lab_technician"]} />
+          }
+        >
+          <Route
+            path="/dashboard/laboratory"
+            element={<DashboardPlaceholder title="Laboratory dashboard" />}
+          />
+        </Route>
+
+        <Route
+          element={
+            <ProtectedRoute allowedRoles={["hospital_admin"]} />
+          }
+        >
+          <Route
+            path="/dashboard/hospital-admin"
+            element={<DashboardPlaceholder title="Hospital administration" />}
+          />
+        </Route>
+
+        <Route
+          element={
+            <ProtectedRoute allowedRoles={["platform_admin"]} />
+          }
+        >
+          <Route
+            path="/dashboard/platform-admin"
+            element={<DashboardPlaceholder title="Platform administration" />}
+          />
+        </Route>
+      </Route>
 
       <Route
-        path="/dashboard/:role"
-        element={
-          <RoleRoute>
-            <RoleDashboard />
-          </RoleRoute>
-        }
+        path="/pending-approval"
+        element={<PendingApproval />}
       />
 
-      <Route path="*" element={<NotFound />} />
+      <Route path="/unauthorized" element={<Unauthorized />} />
+
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }
 
-function App() {
+export default function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <AppContent />
-      </BrowserRouter>
-    </AuthProvider>
+    <BrowserRouter>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
+    </BrowserRouter>
   );
 }
-
-export default App;
