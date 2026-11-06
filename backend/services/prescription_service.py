@@ -1,5 +1,6 @@
 
 from datetime import date, datetime, timezone
+from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
 from ..extensions import get_supabase_admin
@@ -20,9 +21,37 @@ class PrescriptionService:
         "other"
     }
 
+    VALID_STATUSES = {
+        "draft",
+        "issued",
+        "cancelled"
+    }
+
+    @staticmethod
+    def _client():
+        return get_supabase_admin()
+
+    @staticmethod
+    def _now():
+        return datetime.now(timezone.utc).isoformat()
+
+    @staticmethod
+    def _clean_text(value, field_name, required=False):
+        if value is None:
+            if required:
+                raise ValueError(f"{field_name} is required")
+            return None
+
+        value = str(value).strip()
+
+        if required and not value:
+            raise ValueError(f"{field_name} is required")
+
+        return value or None
+
     @staticmethod
     def get_prescription(prescription_id, hospital_id):
-        client = get_supabase_admin()
+        client = PrescriptionService._client()
 
         response = (
             client
@@ -60,8 +89,20 @@ class PrescriptionService:
         limit=50,
         offset=0
     ):
+        try:
+            limit = int(limit)
+            offset = int(offset)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid pagination values")
+
+        if limit < 1 or limit > 100:
+            raise ValueError("Limit must be between 1 and 100")
+
+        if offset < 0:
+            raise ValueError("Offset cannot be negative")
+
         query = (
-            get_supabase_admin()
+            PrescriptionService._client()
             .table("prescriptions")
             .select("*")
             .eq("hospital_id", hospital_id)
@@ -73,11 +114,7 @@ class PrescriptionService:
             query = query.eq("patient_id", patient_id)
 
         if prescription_status:
-            if prescription_status not in {
-                "draft",
-                "issued",
-                "cancelled"
-            }:
+            if prescription_status not in PrescriptionService.VALID_STATUSES:
                 raise ValueError("Invalid prescription status")
 
             query = query.eq(
@@ -90,13 +127,22 @@ class PrescriptionService:
         return response.data or []
 
     @staticmethod
-    def validate_doctor(doctor_membership_id, hospital_id):
-        client = get_supabase_admin()
+    def validate_doctor(
+        doctor_membership_id,
+        hospital_id,
+        created_by
+    ):
+        if not doctor_membership_id or not created_by:
+            raise ValueError(
+                "Doctor membership and authenticated user are required"
+            )
+
+        client = PrescriptionService._client()
 
         membership_response = (
             client
             .table("hospital_memberships")
-            .select("id, role_id")
+            .select("id, role_id, profile_id")
             .eq("id", doctor_membership_id)
             .eq("hospital_id", hospital_id)
             .eq("membership_status", "active")
@@ -109,11 +155,18 @@ class PrescriptionService:
                 "Doctor does not have an active membership at this hospital"
             )
 
+        membership = membership_response.data[0]
+
+        if str(membership.get("profile_id")) != str(created_by):
+            raise ValueError(
+                "You cannot create prescriptions using another doctor's membership"
+            )
+
         role_response = (
             client
             .table("roles")
             .select("code, role_scope")
-            .eq("id", membership_response.data[0]["role_id"])
+            .eq("id", membership["role_id"])
             .limit(1)
             .execute()
         )
@@ -123,10 +176,33 @@ class PrescriptionService:
 
         role = role_response.data[0]
 
-        if role["code"] != "doctor" or role["role_scope"] != "hospital":
+        if (
+            role.get("code") != "doctor"
+            or role.get("role_scope") != "hospital"
+        ):
             raise ValueError(
                 "Only an authorised hospital doctor can create prescriptions"
             )
+
+    @staticmethod
+    def validate_patient(patient_id, hospital_id):
+        response = (
+            PrescriptionService._client()
+            .table("patients")
+            .select("id, patient_status")
+            .eq("id", patient_id)
+            .eq("hospital_id", hospital_id)
+            .limit(1)
+            .execute()
+        )
+
+        if not response.data:
+            raise ValueError(
+                "Patient does not belong to this hospital"
+            )
+
+        if response.data[0].get("patient_status") != "active":
+            raise ValueError("Patient account is not active")
 
     @staticmethod
     def validate_medical_record(
@@ -136,7 +212,7 @@ class PrescriptionService:
         hospital_id
     ):
         response = (
-            get_supabase_admin()
+            PrescriptionService._client()
             .table("medical_records")
             .select(
                 "id, patient_id, doctor_membership_id, record_status"
@@ -154,17 +230,19 @@ class PrescriptionService:
 
         record = response.data[0]
 
-        if record["patient_id"] != patient_id:
+        if str(record.get("patient_id")) != str(patient_id):
             raise ValueError(
                 "Medical record belongs to a different patient"
             )
 
-        if record["doctor_membership_id"] != doctor_membership_id:
+        if str(record.get("doctor_membership_id")) != str(
+            doctor_membership_id
+        ):
             raise ValueError(
                 "Medical record belongs to a different doctor"
             )
 
-        if record["record_status"] != "finalized":
+        if record.get("record_status") != "finalized":
             raise ValueError(
                 "The medical record must be finalized before prescribing"
             )
@@ -172,9 +250,7 @@ class PrescriptionService:
     @staticmethod
     def validate_items(items):
         if not isinstance(items, list) or not items:
-            raise ValueError(
-                "At least one medicine is required"
-            )
+            raise ValueError("At least one medicine is required")
 
         validated_items = []
 
@@ -200,36 +276,99 @@ class PrescriptionService:
             if missing:
                 raise ValueError(
                     "Medicine is missing required fields: "
-                    + ", ".join(missing)
+                    + ", ".join(sorted(missing))
                 )
 
-            if item["route"] not in PrescriptionService.VALID_ROUTES:
+            medicine_name = PrescriptionService._clean_text(
+                item.get("medicine_name"),
+                "Medicine name",
+                required=True
+            )
+
+            dosage = PrescriptionService._clean_text(
+                item.get("dosage"),
+                "Dosage",
+                required=True
+            )
+
+            frequency = PrescriptionService._clean_text(
+                item.get("frequency"),
+                "Frequency",
+                required=True
+            )
+
+            route = str(item.get("route")).strip().lower()
+
+            if route not in PrescriptionService.VALID_ROUTES:
                 raise ValueError(
-                    "Invalid medicine administration route"
+                    f"Invalid medicine administration route: {route}"
                 )
 
             try:
                 duration = int(item["duration_days"])
-                quantity = float(item["quantity"])
-            except (TypeError, ValueError):
+                quantity = Decimal(str(item["quantity"]))
+            except (TypeError, ValueError, InvalidOperation):
                 raise ValueError(
                     "Duration and quantity must be numeric"
                 )
 
-            if duration <= 0 or quantity <= 0:
+            if duration <= 0:
                 raise ValueError(
-                    "Duration and quantity must be greater than zero"
+                    "Duration must be greater than zero"
                 )
 
+            if not quantity.is_finite() or quantity <= 0:
+                raise ValueError(
+                    "Quantity must be a positive valid number"
+                )
+
+            medicine_id = item.get("medicine_id")
+
+            if medicine_id is not None:
+                medicine_response = (
+                    PrescriptionService._client()
+                    .table("pharmacy_medicines")
+                    .select("id, hospital_id, is_active")
+                    .eq("id", medicine_id)
+                    .limit(1)
+                    .execute()
+                )
+
+                if not medicine_response.data:
+                    raise ValueError(
+                        f"Medicine {medicine_name} was not found"
+                    )
+
+                medicine = medicine_response.data[0]
+
+                if str(medicine.get("hospital_id")) != str(
+                    item.get("hospital_id")
+                ) and item.get("hospital_id"):
+                    raise ValueError(
+                        "Medicine belongs to a different hospital"
+                    )
+
+                if medicine.get("is_active") is not True:
+                    raise ValueError(
+                        f"Medicine {medicine_name} is inactive"
+                    )
+
             validated_items.append({
-                "medicine_name": str(item["medicine_name"]).strip(),
-                "strength": item.get("strength"),
-                "dosage": str(item["dosage"]).strip(),
-                "route": item["route"],
-                "frequency": str(item["frequency"]).strip(),
+                "medicine_id": medicine_id,
+                "medicine_name": medicine_name,
+                "strength": PrescriptionService._clean_text(
+                    item.get("strength"),
+                    "Strength"
+                ),
+                "dosage": dosage,
+                "route": route,
+                "frequency": frequency,
                 "duration_days": duration,
-                "quantity": quantity,
-                "instructions": item.get("instructions")
+                "quantity": float(quantity),
+                "instructions": PrescriptionService._clean_text(
+                    item.get("instructions"),
+                    "Medicine instructions"
+                )
             })
 
         return validated_items
@@ -247,24 +386,15 @@ class PrescriptionService:
     ):
         validated_items = PrescriptionService.validate_items(items)
 
-        if valid_until:
-            try:
-                valid_until = date.fromisoformat(
-                    str(valid_until)
-                ).isoformat()
-            except ValueError:
-                raise ValueError(
-                    "Validity date must use YYYY-MM-DD"
-                )
-
-            if date.fromisoformat(valid_until) < date.today():
-                raise ValueError(
-                    "Prescription validity date cannot be in the past"
-                )
+        PrescriptionService.validate_patient(
+            patient_id,
+            hospital_id
+        )
 
         PrescriptionService.validate_doctor(
             doctor_membership_id,
-            hospital_id
+            hospital_id,
+            created_by
         )
 
         PrescriptionService.validate_medical_record(
@@ -274,14 +404,29 @@ class PrescriptionService:
             hospital_id
         )
 
+        if valid_until:
+            try:
+                valid_until = date.fromisoformat(
+                    str(valid_until)
+                ).isoformat()
+            except (TypeError, ValueError):
+                raise ValueError(
+                    "Validity date must use YYYY-MM-DD"
+                )
+
+            if date.fromisoformat(valid_until) < date.today():
+                raise ValueError(
+                    "Prescription validity date cannot be in the past"
+                )
+
         prescription_number = (
             "RX-"
-            + datetime.now().strftime("%Y%m%d")
+            + datetime.now(timezone.utc).strftime("%Y%m%d")
             + "-"
             + uuid4().hex[:8].upper()
         )
 
-        client = get_supabase_admin()
+        client = PrescriptionService._client()
 
         response = (
             client
@@ -293,7 +438,10 @@ class PrescriptionService:
                 "doctor_membership_id": doctor_membership_id,
                 "prescription_number": prescription_number,
                 "prescription_status": "draft",
-                "clinical_instructions": clinical_instructions,
+                "clinical_instructions": PrescriptionService._clean_text(
+                    clinical_instructions,
+                    "Clinical instructions"
+                ),
                 "valid_until": valid_until,
                 "created_by": created_by
             })
@@ -316,11 +464,24 @@ class PrescriptionService:
                 for item in validated_items
             ]
 
-            client.table("prescription_items").insert(
-                item_rows
-            ).execute()
+            item_response = (
+                client
+                .table("prescription_items")
+                .insert(item_rows)
+                .execute()
+            )
+
+            if not item_response.data:
+                raise RuntimeError(
+                    "Prescription items could not be created"
+                )
 
         except Exception:
+            client.table("prescription_items").delete().eq(
+                "prescription_id",
+                prescription["id"]
+            ).execute()
+
             client.table("prescriptions").delete().eq(
                 "id",
                 prescription["id"]
@@ -346,7 +507,7 @@ class PrescriptionService:
         if not prescription:
             raise ValueError("Prescription not found")
 
-        if prescription["prescription_status"] != "draft":
+        if prescription.get("prescription_status") != "draft":
             raise ValueError(
                 "Only draft prescriptions can be issued"
             )
@@ -357,24 +518,22 @@ class PrescriptionService:
             )
 
         if prescription.get("valid_until"):
-            if date.fromisoformat(
+            expiry_date = date.fromisoformat(
                 prescription["valid_until"]
-            ) < date.today():
-                raise ValueError(
-                    "This prescription has expired"
-                )
+            )
+
+            if expiry_date < date.today():
+                raise ValueError("This prescription has expired")
+
+        now = PrescriptionService._now()
 
         response = (
-            get_supabase_admin()
+            PrescriptionService._client()
             .table("prescriptions")
             .update({
                 "prescription_status": "issued",
-                "issued_at": datetime.now(
-                    timezone.utc
-                ).isoformat(),
-                "updated_at": datetime.now(
-                    timezone.utc
-                ).isoformat()
+                "issued_at": now,
+                "updated_at": now
             })
             .eq("id", prescription_id)
             .eq("hospital_id", hospital_id)
@@ -384,7 +543,7 @@ class PrescriptionService:
 
         if not response.data:
             raise ValueError(
-                "Prescription could not be issued"
+                "Prescription could not be issued. It may have already changed."
             )
 
         return PrescriptionService.get_prescription(
@@ -398,10 +557,11 @@ class PrescriptionService:
         hospital_id,
         cancellation_reason
     ):
-        if not cancellation_reason or not cancellation_reason.strip():
-            raise ValueError(
-                "A cancellation reason is required"
-            )
+        reason = PrescriptionService._clean_text(
+            cancellation_reason,
+            "Cancellation reason",
+            required=True
+        )
 
         prescription = PrescriptionService.get_prescription(
             prescription_id,
@@ -411,21 +571,24 @@ class PrescriptionService:
         if not prescription:
             raise ValueError("Prescription not found")
 
-        if prescription["prescription_status"] == "cancelled":
+        if prescription.get("prescription_status") == "cancelled":
             raise ValueError("Prescription is already cancelled")
 
+        if prescription.get("dispensing_status") == "dispensed":
+            raise ValueError(
+                "A dispensed prescription cannot be cancelled"
+            )
+
+        now = PrescriptionService._now()
+
         response = (
-            get_supabase_admin()
+            PrescriptionService._client()
             .table("prescriptions")
             .update({
                 "prescription_status": "cancelled",
-                "cancelled_at": datetime.now(
-                    timezone.utc
-                ).isoformat(),
-                "cancellation_reason": cancellation_reason.strip(),
-                "updated_at": datetime.now(
-                    timezone.utc
-                ).isoformat()
+                "cancelled_at": now,
+                "cancellation_reason": reason,
+                "updated_at": now
             })
             .eq("id", prescription_id)
             .eq("hospital_id", hospital_id)
@@ -438,11 +601,10 @@ class PrescriptionService:
 
         if not response.data:
             raise ValueError(
-                "Prescription could not be cancelled"
+                "Prescription could not be cancelled. Its status may have changed."
             )
 
         return PrescriptionService.get_prescription(
             prescription_id,
             hospital_id
         )
-
