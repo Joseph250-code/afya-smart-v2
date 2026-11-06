@@ -11,21 +11,34 @@ from .routes import (
     prescription_bp,
     pharmacy_bp,
     payment_bp,
-    billing_bp
+    billing_bp,
+    hospital_bp,
+    platform_bp
 )
-from .routes.hospital_routes import hospital_bp
-from .routes.platform_routes import platform_bp
 
 
 def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
 
+    frontend_urls = getattr(
+        Config,
+        "FRONTEND_URL",
+        "https://afya-smart-frontend-v2.onrender.com"
+    )
+
+    if isinstance(frontend_urls, str):
+        frontend_urls = [
+            url.strip()
+            for url in frontend_urls.split(",")
+            if url.strip()
+        ]
+
     CORS(
         app,
         resources={
             r"/api/*": {
-                "origins": Config.FRONTEND_URL,
+                "origins": frontend_urls,
                 "allow_headers": [
                     "Content-Type",
                     "Authorization"
