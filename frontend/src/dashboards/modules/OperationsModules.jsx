@@ -5,13 +5,14 @@ import { useAuth } from "../../contexts/AuthContext";
 
 const ENDPOINTS = {
   prescriptions: "/api/prescriptions",
+  medicalRecords: "/api/medical-records",
+  patients: "/api/patients",
   medicines: "/api/pharmacy/medicines",
-  stock: "/api/pharmacy/stock/levels",
+  stock: "/api/pharmacy/stock",
   lowStock: "/api/pharmacy/alerts/low-stock",
   suppliers: "/api/pharmacy/suppliers",
   receiveStock: "/api/pharmacy/stock/receive",
-  dispense: (prescriptionId) =>
-    `/api/pharmacy/prescriptions/${prescriptionId}/dispense`,
+  dispense: "/api/pharmacy/prescriptions/dispense",
   labRequests: "/api/laboratory/requests",
   labResults: "/api/laboratory/results",
   invoices: "/api/billing/invoices",
@@ -22,16 +23,33 @@ const ENDPOINTS = {
 
 function rowsOf(response) {
   if (Array.isArray(response)) return response;
-  if (Array.isArray(response?.items)) return response.items;
-  if (Array.isArray(response?.data)) return response.data;
-  if (Array.isArray(response?.results)) return response.results;
-  if (Array.isArray(response?.records)) return response.records;
+
+  const possibleArrays = [
+    response?.data,
+    response?.items,
+    response?.results,
+    response?.records,
+    response?.prescriptions,
+    response?.medicines,
+    response?.stock,
+    response?.patients,
+    response?.medical_records,
+    response?.requests,
+    response?.invoices
+  ];
+
+  for (const value of possibleArrays) {
+    if (Array.isArray(value)) return value;
+  }
+
   return [];
 }
 
 function dateLabel(value) {
   if (!value) return "—";
+
   const date = new Date(value);
+
   return Number.isNaN(date.getTime())
     ? value
     : date.toLocaleString();
@@ -39,6 +57,7 @@ function dateLabel(value) {
 
 function money(value, currency = "KES") {
   const amount = Number(value || 0);
+
   return new Intl.NumberFormat("en-KE", {
     style: "currency",
     currency,
@@ -62,6 +81,7 @@ function Header({ title, description, action, onAction }) {
         <h1>{title}</h1>
         <p>{description}</p>
       </div>
+
       {action && (
         <button
           type="button"
@@ -80,6 +100,7 @@ function Panel({ title, action, onAction, children }) {
     <div className="module-panel">
       <div className="module-panel-heading">
         <h2>{title}</h2>
+
         {action && (
           <button
             type="button"
@@ -90,6 +111,7 @@ function Panel({ title, action, onAction, children }) {
           </button>
         )}
       </div>
+
       {children}
     </div>
   );
@@ -104,6 +126,7 @@ function StateMessage({ loading, error, onRetry, children }) {
     return (
       <div className="module-state module-error">
         <p>{error}</p>
+
         <button
           type="button"
           className="secondary-button"
@@ -133,6 +156,7 @@ function Table({ columns, data, emptyMessage }) {
             ))}
           </tr>
         </thead>
+
         <tbody>
           {data.map((item, index) => (
             <tr key={item.id || item.uuid || index}>
@@ -162,6 +186,7 @@ function FormActions({ onCancel, submitting, label }) {
       >
         Cancel
       </button>
+
       <button
         type="submit"
         className="primary-button"
@@ -204,7 +229,7 @@ function usePatients() {
 
   const loadPatients = useCallback(async () => {
     try {
-      const response = await apiRequest("/api/patients");
+      const response = await apiRequest(ENDPOINTS.patients);
       setPatients(rowsOf(response));
     } catch {
       setPatients([]);
@@ -223,6 +248,8 @@ function patientLabel(item) {
     item.patient?.full_name ||
     item.patient_name ||
     item.patient?.name ||
+    item.full_name ||
+    item.name ||
     item.patient_id ||
     "—"
   );
@@ -232,35 +259,74 @@ function statusLabel(value) {
   return String(value || "pending").replaceAll("_", " ");
 }
 
+function medicineName(medicine) {
+  return (
+    medicine.medicine_name ||
+    medicine.generic_name ||
+    medicine.brand_name ||
+    medicine.name ||
+    "Unnamed medicine"
+  );
+}
+
+function emptyMedicine() {
+  return {
+    medicine_name: "",
+    strength: "",
+    dosage: "",
+    route: "oral",
+    frequency: "",
+    duration_days: "",
+    quantity: "",
+    instructions: ""
+  };
+}
+
 export function PrescriptionsModule() {
-  const { role } = useAuth();
-  const { data: prescriptions, loading, error, load } =
-    useRemoteList(ENDPOINTS.prescriptions);
-  const { patients } = usePatients();
+  const { role, membership } = useAuth();
+
+  const {
+    data: prescriptions,
+    loading,
+    error,
+    load
+  } = useRemoteList(ENDPOINTS.prescriptions);
+
+  const {
+    data: medicalRecords,
+    loading: recordsLoading,
+    error: recordsError,
+    load: loadMedicalRecords
+  } = useRemoteList(ENDPOINTS.medicalRecords);
 
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
-  const [form, setForm] = useState({
-    patient_id: "",
-    appointment_id: "",
-    diagnosis: "",
-    notes: ""
-  });
-  const [items, setItems] = useState([
-    {
-      medicine_name: "",
-      strength: "",
-      dosage: "",
-      route: "oral",
-      frequency: "",
-      duration_days: "",
-      quantity: "",
-      instructions: ""
-    }
-  ]);
 
-  const canCreate = ["doctor", "hospital_admin"].includes(role);
+  const [form, setForm] = useState({
+    medical_record_id: "",
+    clinical_instructions: "",
+    valid_until: ""
+  });
+
+  const [items, setItems] = useState([emptyMedicine()]);
+
+  const doctorMembershipId =
+    membership?.id ||
+    membership?.membership_id ||
+    membership?.hospital_membership_id ||
+    "";
+
+  const canCreate = role === "doctor";
+
+  const finalizedRecords = medicalRecords.filter(
+    (record) =>
+      String(record.record_status || "").toLowerCase() === "finalized"
+  );
+
+  const selectedRecord = finalizedRecords.find(
+    (record) => record.id === form.medical_record_id
+  );
 
   const updateForm = (event) => {
     setForm((current) => ({
@@ -273,26 +339,17 @@ export function PrescriptionsModule() {
     setItems((current) =>
       current.map((item, itemIndex) =>
         itemIndex === index
-          ? { ...item, [event.target.name]: event.target.value }
+          ? {
+              ...item,
+              [event.target.name]: event.target.value
+            }
           : item
       )
     );
   };
 
   const addItem = () => {
-    setItems((current) => [
-      ...current,
-      {
-        medicine_name: "",
-        strength: "",
-        dosage: "",
-        route: "oral",
-        frequency: "",
-        duration_days: "",
-        quantity: "",
-        instructions: ""
-      }
-    ]);
+    setItems((current) => [...current, emptyMedicine()]);
   };
 
   const removeItem = (index) => {
@@ -307,8 +364,24 @@ export function PrescriptionsModule() {
     event.preventDefault();
     setFormError("");
 
-    if (!form.patient_id || !form.diagnosis.trim()) {
-      setFormError("Select a patient and enter the diagnosis.");
+    if (!doctorMembershipId) {
+      setFormError(
+        "Your active hospital membership could not be identified. Refresh your account session before creating a prescription."
+      );
+      return;
+    }
+
+    if (!form.medical_record_id || !selectedRecord) {
+      setFormError(
+        "Select a finalized medical record before creating the prescription."
+      );
+      return;
+    }
+
+    if (!selectedRecord.patient_id) {
+      setFormError(
+        "The selected medical record does not contain a patient reference."
+      );
       return;
     }
 
@@ -318,12 +391,14 @@ export function PrescriptionsModule() {
           !item.medicine_name.trim() ||
           !item.dosage.trim() ||
           !item.frequency.trim() ||
+          !item.duration_days ||
+          Number(item.duration_days) <= 0 ||
           !item.quantity ||
           Number(item.quantity) <= 0
       )
     ) {
       setFormError(
-        "Complete the medicine name, dosage, frequency and quantity for every item."
+        "Complete the medicine name, dosage, frequency, duration and quantity for every medicine."
       );
       return;
     }
@@ -332,21 +407,20 @@ export function PrescriptionsModule() {
 
     try {
       const payload = {
-        patient_id: form.patient_id,
-        appointment_id: form.appointment_id || null,
-        diagnosis: form.diagnosis.trim(),
-        notes: form.notes.trim(),
+        patient_id: selectedRecord.patient_id,
+        medical_record_id: form.medical_record_id,
+        doctor_membership_id: doctorMembershipId,
+        clinical_instructions: form.clinical_instructions.trim() || null,
+        valid_until: form.valid_until || null,
         items: items.map((item) => ({
-          ...item,
           medicine_name: item.medicine_name.trim(),
-          strength: item.strength.trim(),
+          strength: item.strength.trim() || null,
           dosage: item.dosage.trim(),
+          route: item.route,
           frequency: item.frequency.trim(),
-          duration_days: item.duration_days
-            ? Number(item.duration_days)
-            : null,
+          duration_days: Number(item.duration_days),
           quantity: Number(item.quantity),
-          instructions: item.instructions.trim()
+          instructions: item.instructions.trim() || null
         }))
       };
 
@@ -356,31 +430,66 @@ export function PrescriptionsModule() {
       });
 
       setForm({
-        patient_id: "",
-        appointment_id: "",
-        diagnosis: "",
-        notes: ""
+        medical_record_id: "",
+        clinical_instructions: "",
+        valid_until: ""
       });
 
-      setItems([
-        {
-          medicine_name: "",
-          strength: "",
-          dosage: "",
-          route: "oral",
-          frequency: "",
-          duration_days: "",
-          quantity: "",
-          instructions: ""
-        }
-      ]);
-
+      setItems([emptyMedicine()]);
       setFormOpen(false);
+
       await load();
     } catch (err) {
-      setFormError(err.message || "Unable to create prescription.");
+      setFormError(
+        err.message || "Unable to create prescription."
+      );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const issuePrescription = async (prescription) => {
+    if (!prescription.id) return;
+
+    const confirmed = window.confirm(
+      `Issue prescription ${prescription.prescription_number || prescription.id}? It will then become available to the pharmacy.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      await apiRequest(
+        `${ENDPOINTS.prescriptions}/${prescription.id}/issue`,
+        { method: "POST" }
+      );
+
+      await load();
+    } catch (err) {
+      window.alert(err.message || "Unable to issue prescription.");
+    }
+  };
+
+  const cancelPrescription = async (prescription) => {
+    if (!prescription.id) return;
+
+    const reason = window.prompt(
+      "Enter the reason for cancelling this prescription:"
+    );
+
+    if (!reason || !reason.trim()) return;
+
+    try {
+      await apiRequest(
+        `${ENDPOINTS.prescriptions}/${prescription.id}/cancel`,
+        {
+          method: "POST",
+          body: JSON.stringify({ reason: reason.trim() })
+        }
+      );
+
+      await load();
+    } catch (err) {
+      window.alert(err.message || "Unable to cancel prescription.");
     }
   };
 
@@ -388,64 +497,94 @@ export function PrescriptionsModule() {
     <section className="module-page">
       <Header
         title="Prescriptions"
-        description="Create prescriptions and send them to the hospital pharmacy."
+        description="Create prescriptions from finalized medical records, issue them and track their pharmacy status."
         action={canCreate ? "New prescription" : null}
-        onAction={() => setFormOpen((value) => !value)}
+        onAction={() => {
+          setFormError("");
+          setFormOpen((value) => !value);
+          loadMedicalRecords();
+        }}
       />
 
       {formOpen && (
         <form className="module-form" onSubmit={submitPrescription}>
           <h2>Create prescription</h2>
 
-          <Field label="Patient">
+          <Field label="Finalized medical record">
             <select
-              name="patient_id"
-              value={form.patient_id}
+              name="medical_record_id"
+              value={form.medical_record_id}
               onChange={updateForm}
               required
+              disabled={recordsLoading}
             >
-              <option value="">Select patient</option>
-              {patients.map((patient) => (
-                <option
-                  key={patient.id || patient.profile_id}
-                  value={patient.id || patient.profile_id}
-                >
-                  {patient.full_name || patient.name || patient.email}
+              <option value="">
+                {recordsLoading
+                  ? "Loading medical records..."
+                  : "Select finalized medical record"}
+              </option>
+
+              {finalizedRecords.map((record) => (
+                <option key={record.id} value={record.id}>
+                  {record.record_number ||
+                    record.id}
+                  {" | "}
+                  {patientLabel(record)}
+                  {" | "}
+                  {record.created_at
+                    ? dateLabel(record.created_at)
+                    : "No date"}
                 </option>
               ))}
             </select>
           </Field>
 
-          <Field label="Appointment ID">
+          {recordsError && (
+            <p className="form-error">{recordsError}</p>
+          )}
+
+          {!recordsLoading && !finalizedRecords.length && (
+            <p className="module-state">
+              No finalized medical records are available. A medical record must be finalized before a prescription can be created.
+            </p>
+          )}
+
+          {selectedRecord && (
+            <div className="module-nested-form">
+              <p>
+                <strong>Patient:</strong> {patientLabel(selectedRecord)}
+              </p>
+
+              <p>
+                <strong>Medical record:</strong>{" "}
+                {selectedRecord.record_number || selectedRecord.id}
+              </p>
+            </div>
+          )}
+
+          <Field label="Clinical instructions">
+            <textarea
+              name="clinical_instructions"
+              value={form.clinical_instructions}
+              onChange={updateForm}
+              rows="3"
+              placeholder="Additional clinical instructions for the pharmacy or patient"
+            />
+          </Field>
+
+          <Field label="Prescription valid until">
             <input
-              name="appointment_id"
-              value={form.appointment_id}
+              type="date"
+              name="valid_until"
+              value={form.valid_until}
               onChange={updateForm}
-              placeholder="Optional appointment reference"
-            />
-          </Field>
-
-          <Field label="Diagnosis">
-            <textarea
-              name="diagnosis"
-              value={form.diagnosis}
-              onChange={updateForm}
-              rows="2"
-              required
-            />
-          </Field>
-
-          <Field label="Prescription notes">
-            <textarea
-              name="notes"
-              value={form.notes}
-              onChange={updateForm}
-              rows="2"
+              min={new Date().toISOString().slice(0, 10)}
             />
           </Field>
 
           <div className="module-panel-heading">
             <h2>Prescribed medicines</h2>
+
             <button
               type="button"
               className="secondary-button"
@@ -459,6 +598,7 @@ export function PrescriptionsModule() {
             <div className="module-nested-form" key={index}>
               <div className="module-panel-heading">
                 <h3>Medicine {index + 1}</h3>
+
                 {items.length > 1 && (
                   <button
                     type="button"
@@ -507,9 +647,13 @@ export function PrescriptionsModule() {
                   >
                     <option value="oral">Oral</option>
                     <option value="topical">Topical</option>
-                    <option value="injection">Injection</option>
+                    <option value="intravenous">Intravenous</option>
+                    <option value="intramuscular">Intramuscular</option>
+                    <option value="subcutaneous">Subcutaneous</option>
                     <option value="inhalation">Inhalation</option>
                     <option value="ophthalmic">Ophthalmic</option>
+                    <option value="otic">Otic</option>
+                    <option value="rectal">Rectal</option>
                     <option value="other">Other</option>
                   </select>
                 </Field>
@@ -528,16 +672,19 @@ export function PrescriptionsModule() {
                   <input
                     type="number"
                     min="1"
+                    step="1"
                     name="duration_days"
                     value={item.duration_days}
                     onChange={(event) => updateItem(index, event)}
+                    required
                   />
                 </Field>
 
                 <Field label="Quantity">
                   <input
                     type="number"
-                    min="1"
+                    min="0.01"
+                    step="0.01"
                     name="quantity"
                     value={item.quantity}
                     onChange={(event) => updateItem(index, event)}
@@ -574,13 +721,13 @@ export function PrescriptionsModule() {
             emptyMessage="No prescriptions found."
             columns={[
               {
+                key: "prescription_number",
+                label: "Prescription"
+              },
+              {
                 key: "patient",
                 label: "Patient",
                 render: patientLabel
-              },
-              {
-                key: "diagnosis",
-                label: "Diagnosis"
               },
               {
                 key: "created_at",
@@ -588,19 +735,48 @@ export function PrescriptionsModule() {
                 render: (row) => dateLabel(row.created_at)
               },
               {
-                key: "status",
+                key: "prescription_status",
                 label: "Status",
                 render: (row) => (
                   <span className="status-pill">
-                    {statusLabel(row.status)}
+                    {statusLabel(row.prescription_status)}
                   </span>
                 )
               },
               {
-                key: "pharmacy_status",
-                label: "Pharmacy status",
-                render: (row) =>
-                  statusLabel(row.dispensing_status || row.pharmacy_status || "awaiting dispensing")
+                key: "actions",
+                label: "Actions",
+                render: (row) => {
+                  const status = String(
+                    row.prescription_status || ""
+                  ).toLowerCase();
+
+                  if (role !== "doctor") return "—";
+
+                  return (
+                    <div className="table-actions">
+                      {status === "draft" && (
+                        <button
+                          type="button"
+                          className="primary-button small-button"
+                          onClick={() => issuePrescription(row)}
+                        >
+                          Issue
+                        </button>
+                      )}
+
+                      {["draft", "issued"].includes(status) && (
+                        <button
+                          type="button"
+                          className="secondary-button small-button"
+                          onClick={() => cancelPrescription(row)}
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  );
+                }
               }
             ]}
           />
@@ -612,16 +788,25 @@ export function PrescriptionsModule() {
 
 export function PharmacyModule() {
   const { role } = useAuth();
-  const { data: medicines, loading, error, load } =
-    useRemoteList(ENDPOINTS.medicines);
+
+  const {
+    data: medicines,
+    loading,
+    error,
+    load
+  } = useRemoteList(ENDPOINTS.medicines);
+
   const [stock, setStock] = useState([]);
   const [lowStock, setLowStock] = useState([]);
   const [prescriptions, setPrescriptions] = useState([]);
+
   const [stockLoading, setStockLoading] = useState(true);
   const [stockError, setStockError] = useState("");
+
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+
   const [form, setForm] = useState({
     medicine_id: "",
     supplier_id: "",
@@ -639,18 +824,23 @@ export function PharmacyModule() {
     setStockError("");
 
     try {
-      const [stockResponse, lowStockResponse, prescriptionResponse] =
-        await Promise.all([
-          apiRequest(ENDPOINTS.stock),
-          apiRequest(ENDPOINTS.lowStock),
-          apiRequest(ENDPOINTS.prescriptions)
-        ]);
+      const [
+        stockResponse,
+        lowStockResponse,
+        prescriptionResponse
+      ] = await Promise.all([
+        apiRequest(ENDPOINTS.stock),
+        apiRequest(ENDPOINTS.lowStock),
+        apiRequest(ENDPOINTS.prescriptions)
+      ]);
 
       setStock(rowsOf(stockResponse));
       setLowStock(rowsOf(lowStockResponse));
       setPrescriptions(rowsOf(prescriptionResponse));
     } catch (err) {
-      setStockError(err.message || "Unable to load pharmacy information.");
+      setStockError(
+        err.message || "Unable to load pharmacy information."
+      );
     } finally {
       setStockLoading(false);
     }
@@ -678,7 +868,9 @@ export function PharmacyModule() {
       Number(form.quantity_received) <= 0 ||
       !form.expiry_date
     ) {
-      setFormError("Complete the medicine, batch, quantity and expiry date.");
+      setFormError(
+        "Complete the medicine, batch, quantity and expiry date."
+      );
       return;
     }
 
@@ -688,10 +880,13 @@ export function PharmacyModule() {
       await apiRequest(ENDPOINTS.receiveStock, {
         method: "POST",
         body: JSON.stringify({
-          ...form,
+          medicine_id: form.medicine_id,
+          supplier_id: form.supplier_id || null,
+          batch_number: form.batch_number.trim(),
           quantity_received: Number(form.quantity_received),
           unit_cost: Number(form.unit_cost || 0),
-          selling_price: Number(form.selling_price || 0)
+          selling_price: Number(form.selling_price || 0),
+          expiry_date: form.expiry_date
         })
       });
 
@@ -706,7 +901,11 @@ export function PharmacyModule() {
       });
 
       setFormOpen(false);
-      await Promise.all([load(), loadPharmacyData()]);
+
+      await Promise.all([
+        load(),
+        loadPharmacyData()
+      ]);
     } catch (err) {
       setFormError(err.message || "Unable to receive stock.");
     } finally {
@@ -720,13 +919,13 @@ export function PharmacyModule() {
     if (!prescriptionId) return;
 
     const confirmed = window.confirm(
-      `Confirm dispensing prescription ${prescription.prescription_number || prescriptionId}? Stock may be deducted after the server confirms dispensing.`
+      `Confirm dispensing prescription ${prescription.prescription_number || prescriptionId}? The server will validate stock batches and deduct stock only if the complete dispensing operation succeeds.`
     );
 
     if (!confirmed) return;
 
     try {
-      await apiRequest(ENDPOINTS.dispense(prescriptionId), {
+      await apiRequest(ENDPOINTS.dispense, {
         method: "POST",
         body: JSON.stringify({
           prescription_id: prescriptionId
@@ -734,15 +933,18 @@ export function PharmacyModule() {
       });
 
       await loadPharmacyData();
+
+      window.alert("Prescription dispensing request completed.");
     } catch (err) {
-      window.alert(err.message || "Unable to dispense prescription.");
+      window.alert(
+        err.message || "Unable to dispense prescription."
+      );
     }
   };
 
-  const pendingPrescriptions = prescriptions.filter((item) =>
-    ["pending", "sent_to_pharmacy", "awaiting_dispensing"].includes(
-      String(item.dispensing_status || item.status || "").toLowerCase()
-    )
+  const pendingPrescriptions = prescriptions.filter(
+    (item) =>
+      String(item.prescription_status || "").toLowerCase() === "issued"
   );
 
   return (
@@ -767,15 +969,13 @@ export function PharmacyModule() {
                 required
               >
                 <option value="">Select medicine</option>
+
                 {medicines.map((medicine) => (
-                  <option
-                    key={medicine.id}
-                    value={medicine.id}
-                  >
-                    {medicine.medicine_name ||
-                      medicine.generic_name ||
-                      medicine.name}
-                    {medicine.strength ? ` ${medicine.strength}` : ""}
+                  <option key={medicine.id} value={medicine.id}>
+                    {medicineName(medicine)}
+                    {medicine.strength
+                      ? ` ${medicine.strength}`
+                      : ""}
                   </option>
                 ))}
               </select>
@@ -802,7 +1002,8 @@ export function PharmacyModule() {
             <Field label="Quantity received">
               <input
                 type="number"
-                min="1"
+                min="0.01"
+                step="0.01"
                 name="quantity_received"
                 value={form.quantity_received}
                 onChange={updateForm}
@@ -858,20 +1059,26 @@ export function PharmacyModule() {
           <span>Medicine catalogue</span>
           <strong>{medicines.length}</strong>
         </div>
+
         <div className="module-stat-card">
           <span>Low stock alerts</span>
           <strong>{lowStock.length}</strong>
         </div>
+
         <div className="module-stat-card">
           <span>Prescriptions awaiting dispensing</span>
           <strong>{pendingPrescriptions.length}</strong>
         </div>
       </div>
 
-      <Panel title="Medicine stock" action="Refresh" onAction={() => {
-        load();
-        loadPharmacyData();
-      }}>
+      <Panel
+        title="Medicine stock"
+        action="Refresh"
+        onAction={() => {
+          load();
+          loadPharmacyData();
+        }}
+      >
         <StateMessage
           loading={loading || stockLoading}
           error={error || stockError}
@@ -891,17 +1098,22 @@ export function PharmacyModule() {
                   row.medicine_name ||
                   row.generic_name ||
                   row.medicine?.medicine_name ||
+                  row.medicine?.generic_name ||
                   "—"
               },
               {
                 key: "available_stock",
                 label: "Available",
                 render: (row) =>
-                  row.available_stock ?? row.quantity_available ?? 0
+                  row.available_stock ??
+                  row.quantity_available ??
+                  0
               },
               {
                 key: "reorder_level",
-                label: "Reorder level"
+                label: "Reorder level",
+                render: (row) =>
+                  row.reorder_level ?? row.medicine?.reorder_level ?? "—"
               },
               {
                 key: "expiry_date",
@@ -922,7 +1134,10 @@ export function PharmacyModule() {
               key: "medicine_name",
               label: "Medicine",
               render: (row) =>
-                row.medicine_name || row.generic_name || "—"
+                row.medicine_name ||
+                row.generic_name ||
+                row.medicine?.generic_name ||
+                "—"
             },
             {
               key: "available_stock",
@@ -937,10 +1152,14 @@ export function PharmacyModule() {
         />
       </Panel>
 
-      <Panel title="Prescriptions awaiting dispensing" action="Refresh" onAction={loadPharmacyData}>
+      <Panel
+        title="Prescriptions awaiting dispensing"
+        action="Refresh"
+        onAction={loadPharmacyData}
+      >
         <Table
           data={pendingPrescriptions}
-          emptyMessage="No prescriptions are waiting for dispensing."
+          emptyMessage="No issued prescriptions are waiting for dispensing."
           columns={[
             {
               key: "patient",
@@ -957,9 +1176,10 @@ export function PharmacyModule() {
               render: (row) => dateLabel(row.created_at)
             },
             {
-              key: "status",
+              key: "prescription_status",
               label: "Status",
-              render: (row) => statusLabel(row.dispensing_status || row.status)
+              render: (row) =>
+                statusLabel(row.prescription_status)
             },
             {
               key: "action",
@@ -984,8 +1204,14 @@ export function PharmacyModule() {
 
 export function LaboratoryModule() {
   const { role } = useAuth();
-  const { data: requests, loading, error, load } =
-    useRemoteList(ENDPOINTS.labRequests);
+
+  const {
+    data: requests,
+    loading,
+    error,
+    load
+  } = useRemoteList(ENDPOINTS.labRequests);
+
   const { patients } = usePatients();
 
   const [formOpen, setFormOpen] = useState(false);
@@ -993,6 +1219,7 @@ export function LaboratoryModule() {
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+
   const [requestForm, setRequestForm] = useState({
     patient_id: "",
     appointment_id: "",
@@ -1000,14 +1227,23 @@ export function LaboratoryModule() {
     priority: "normal",
     clinical_notes: ""
   });
+
   const [resultForm, setResultForm] = useState({
     result: "",
     interpretation: "",
     notes: ""
   });
 
-  const canRequest = ["doctor", "nurse", "hospital_admin"].includes(role);
-  const canProcess = ["lab_technician", "hospital_admin"].includes(role);
+  const canRequest = [
+    "doctor",
+    "nurse",
+    "hospital_admin"
+  ].includes(role);
+
+  const canProcess = [
+    "lab_technician",
+    "hospital_admin"
+  ].includes(role);
 
   const updateRequestForm = (event) => {
     setRequestForm((current) => ({
@@ -1020,8 +1256,13 @@ export function LaboratoryModule() {
     event.preventDefault();
     setFormError("");
 
-    if (!requestForm.patient_id || !requestForm.test_name.trim()) {
-      setFormError("Select a patient and enter the requested test.");
+    if (
+      !requestForm.patient_id ||
+      !requestForm.test_name.trim()
+    ) {
+      setFormError(
+        "Select a patient and enter the requested test."
+      );
       return;
     }
 
@@ -1032,6 +1273,7 @@ export function LaboratoryModule() {
         method: "POST",
         body: JSON.stringify({
           ...requestForm,
+          appointment_id: requestForm.appointment_id || null,
           test_name: requestForm.test_name.trim(),
           clinical_notes: requestForm.clinical_notes.trim()
         })
@@ -1048,7 +1290,9 @@ export function LaboratoryModule() {
       setFormOpen(false);
       await load();
     } catch (err) {
-      setFormError(err.message || "Unable to create laboratory request.");
+      setFormError(
+        err.message || "Unable to create laboratory request."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -1056,11 +1300,13 @@ export function LaboratoryModule() {
 
   const openResultForm = (request) => {
     setSelectedRequest(request);
+
     setResultForm({
       result: "",
       interpretation: "",
       notes: ""
     });
+
     setFormError("");
     setResultOpen(true);
   };
@@ -1091,7 +1337,9 @@ export function LaboratoryModule() {
       setSelectedRequest(null);
       await load();
     } catch (err) {
-      setFormError(err.message || "Unable to save laboratory result.");
+      setFormError(
+        err.message || "Unable to save laboratory result."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -1118,12 +1366,15 @@ export function LaboratoryModule() {
               required
             >
               <option value="">Select patient</option>
+
               {patients.map((patient) => (
                 <option
                   key={patient.id || patient.profile_id}
                   value={patient.id || patient.profile_id}
                 >
-                  {patient.full_name || patient.name || patient.email}
+                  {patient.full_name ||
+                    patient.name ||
+                    patient.email}
                 </option>
               ))}
             </select>
@@ -1181,11 +1432,19 @@ export function LaboratoryModule() {
       {resultOpen && (
         <form className="module-form" onSubmit={submitResult}>
           <h2>Record laboratory result</h2>
+
           <p>
-            Patient: {selectedRequest ? patientLabel(selectedRequest) : "—"}
+            Patient:{" "}
+            {selectedRequest
+              ? patientLabel(selectedRequest)
+              : "—"}
           </p>
+
           <p>
-            Test: {selectedRequest?.test_name || selectedRequest?.test_type || "—"}
+            Test:{" "}
+            {selectedRequest?.test_name ||
+              selectedRequest?.test_type ||
+              "—"}
           </p>
 
           <Field label="Result">
@@ -1252,7 +1511,8 @@ export function LaboratoryModule() {
               {
                 key: "test_name",
                 label: "Test",
-                render: (row) => row.test_name || row.test_type || "—"
+                render: (row) =>
+                  row.test_name || row.test_type || "—"
               },
               {
                 key: "priority",
@@ -1276,7 +1536,10 @@ export function LaboratoryModule() {
                 key: "action",
                 label: "Action",
                 render: (row) => {
-                  const status = String(row.status || "").toLowerCase();
+                  const status = String(
+                    row.status || ""
+                  ).toLowerCase();
+
                   const completed = [
                     "completed",
                     "resulted",
@@ -1304,17 +1567,24 @@ export function LaboratoryModule() {
 
 export function BillingModule() {
   const { role } = useAuth();
-  const { data: invoices, loading, error, load } =
-    useRemoteList(ENDPOINTS.invoices);
+
+  const {
+    data: invoices,
+    loading,
+    error,
+    load
+  } = useRemoteList(ENDPOINTS.invoices);
 
   const [outstanding, setOutstanding] = useState([]);
   const [outstandingLoading, setOutstandingLoading] = useState(true);
   const [outstandingError, setOutstandingError] = useState("");
+
   const { patients } = usePatients();
 
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+
   const [form, setForm] = useState({
     patient_id: "",
     description: "",
@@ -1330,8 +1600,7 @@ export function BillingModule() {
 
   const canManage = [
     "receptionist",
-    "hospital_admin",
-    "platform_admin"
+    "hospital_admin"
   ].includes(role);
 
   const loadOutstanding = useCallback(async () => {
@@ -1342,7 +1611,9 @@ export function BillingModule() {
       const response = await apiRequest(ENDPOINTS.outstanding);
       setOutstanding(rowsOf(response));
     } catch (err) {
-      setOutstandingError(err.message || "Unable to load outstanding balances.");
+      setOutstandingError(
+        err.message || "Unable to load outstanding balances."
+      );
     } finally {
       setOutstandingLoading(false);
     }
@@ -1364,7 +1635,10 @@ export function BillingModule() {
       ...current,
       items: current.items.map((item, itemIndex) =>
         itemIndex === index
-          ? { ...item, [event.target.name]: event.target.value }
+          ? {
+              ...item,
+              [event.target.name]: event.target.value
+            }
           : item
       )
     }));
@@ -1388,23 +1662,29 @@ export function BillingModule() {
     setForm((current) => ({
       ...current,
       items: current.items.length > 1
-        ? current.items.filter((_, itemIndex) => itemIndex !== index)
+        ? current.items.filter(
+            (_, itemIndex) => itemIndex !== index
+          )
         : current.items
     }));
   };
 
-  const invoiceTotal = form.items.reduce((total, item) => {
-    return total +
+  const invoiceTotal = form.items.reduce(
+    (total, item) =>
+      total +
       Number(item.quantity || 0) *
-      Number(item.unit_price || 0);
-  }, 0);
+      Number(item.unit_price || 0),
+    0
+  );
 
   const createInvoice = async (event) => {
     event.preventDefault();
     setFormError("");
 
     if (!form.patient_id || !form.items.length) {
-      setFormError("Select a patient and add at least one invoice item.");
+      setFormError(
+        "Select a patient and add at least one invoice item."
+      );
       return;
     }
 
@@ -1417,7 +1697,9 @@ export function BillingModule() {
           Number(item.unit_price) < 0
       )
     ) {
-      setFormError("Complete every invoice item with a valid quantity and price.");
+      setFormError(
+        "Complete every invoice item with a valid quantity and price."
+      );
       return;
     }
 
@@ -1451,7 +1733,11 @@ export function BillingModule() {
       });
 
       setFormOpen(false);
-      await Promise.all([load(), loadOutstanding()]);
+
+      await Promise.all([
+        load(),
+        loadOutstanding()
+      ]);
     } catch (err) {
       setFormError(err.message || "Unable to create invoice.");
     } finally {
@@ -1481,7 +1767,9 @@ export function BillingModule() {
 
       await load();
     } catch (err) {
-      window.alert(err.message || "Unable to initiate M-Pesa payment.");
+      window.alert(
+        err.message || "Unable to initiate M-Pesa payment."
+      );
     }
   };
 
@@ -1501,9 +1789,14 @@ export function BillingModule() {
         })
       });
 
-      await Promise.all([load(), loadOutstanding()]);
+      await Promise.all([
+        load(),
+        loadOutstanding()
+      ]);
     } catch (err) {
-      window.alert(err.message || "Unable to confirm cash payment.");
+      window.alert(
+        err.message || "Unable to confirm cash payment."
+      );
     }
   };
 
@@ -1528,12 +1821,15 @@ export function BillingModule() {
               required
             >
               <option value="">Select patient</option>
+
               {patients.map((patient) => (
                 <option
                   key={patient.id || patient.profile_id}
                   value={patient.id || patient.profile_id}
                 >
-                  {patient.full_name || patient.name || patient.email}
+                  {patient.full_name ||
+                    patient.name ||
+                    patient.email}
                 </option>
               ))}
             </select>
@@ -1550,6 +1846,7 @@ export function BillingModule() {
 
           <div className="module-panel-heading">
             <h2>Invoice items</h2>
+
             <button
               type="button"
               className="secondary-button"
@@ -1563,6 +1860,7 @@ export function BillingModule() {
             <div className="module-nested-form" key={index}>
               <div className="module-panel-heading">
                 <h3>Item {index + 1}</h3>
+
                 {form.items.length > 1 && (
                   <button
                     type="button"
@@ -1579,7 +1877,9 @@ export function BillingModule() {
                   <input
                     name="description"
                     value={item.description}
-                    onChange={(event) => updateInvoiceItem(index, event)}
+                    onChange={(event) =>
+                      updateInvoiceItem(index, event)
+                    }
                     required
                   />
                 </Field>
@@ -1590,7 +1890,9 @@ export function BillingModule() {
                     min="1"
                     name="quantity"
                     value={item.quantity}
-                    onChange={(event) => updateInvoiceItem(index, event)}
+                    onChange={(event) =>
+                      updateInvoiceItem(index, event)
+                    }
                     required
                   />
                 </Field>
@@ -1602,7 +1904,9 @@ export function BillingModule() {
                     step="0.01"
                     name="unit_price"
                     value={item.unit_price}
-                    onChange={(event) => updateInvoiceItem(index, event)}
+                    onChange={(event) =>
+                      updateInvoiceItem(index, event)
+                    }
                     required
                   />
                 </Field>
@@ -1630,17 +1934,20 @@ export function BillingModule() {
           <span>Invoices loaded</span>
           <strong>{invoices.length}</strong>
         </div>
+
         <div className="module-stat-card">
           <span>Outstanding accounts</span>
           <strong>{outstanding.length}</strong>
         </div>
+
         <div className="module-stat-card">
           <span>Outstanding balance</span>
           <strong>
             {money(
               outstanding.reduce(
                 (sum, item) =>
-                  sum + Number(
+                  sum +
+                  Number(
                     item.balance_due ??
                     item.outstanding_balance ??
                     item.balance ??
@@ -1653,10 +1960,14 @@ export function BillingModule() {
         </div>
       </div>
 
-      <Panel title="Invoices" action="Refresh" onAction={() => {
-        load();
-        loadOutstanding();
-      }}>
+      <Panel
+        title="Invoices"
+        action="Refresh"
+        onAction={() => {
+          load();
+          loadOutstanding();
+        }}
+      >
         <StateMessage loading={loading} error={error} onRetry={load}>
           <Table
             data={invoices}
@@ -1675,14 +1986,19 @@ export function BillingModule() {
                 key: "total_amount",
                 label: "Total",
                 render: (row) =>
-                  money(row.total_amount, row.currency || "KES")
+                  money(
+                    row.total_amount,
+                    row.currency || "KES"
+                  )
               },
               {
                 key: "balance_due",
                 label: "Balance",
                 render: (row) =>
                   money(
-                    row.balance_due ?? row.outstanding_balance ?? 0,
+                    row.balance_due ??
+                    row.outstanding_balance ??
+                    0,
                     row.currency || "KES"
                   )
               },
@@ -1699,8 +2015,15 @@ export function BillingModule() {
                 key: "payment_actions",
                 label: "Payment actions",
                 render: (row) => {
-                  const status = String(row.status || "").toLowerCase();
-                  const unpaid = !["paid", "cancelled", "void"].includes(status);
+                  const status = String(
+                    row.status || ""
+                  ).toLowerCase();
+
+                  const unpaid = ![
+                    "paid",
+                    "cancelled",
+                    "void"
+                  ].includes(status);
 
                   if (!canManage || !unpaid) return "—";
 
@@ -1713,6 +2036,7 @@ export function BillingModule() {
                       >
                         M-Pesa
                       </button>
+
                       <button
                         type="button"
                         className="secondary-button small-button"
@@ -1729,7 +2053,11 @@ export function BillingModule() {
         </StateMessage>
       </Panel>
 
-      <Panel title="Outstanding balances" action="Refresh" onAction={loadOutstanding}>
+      <Panel
+        title="Outstanding balances"
+        action="Refresh"
+        onAction={loadOutstanding}
+      >
         <StateMessage
           loading={outstandingLoading}
           error={outstandingError}
