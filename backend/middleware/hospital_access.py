@@ -22,16 +22,28 @@ def hospital_access_required(function):
 
         view_args = request.view_args or {}
 
-        hospital_id = (
-            view_args.get("hospital_id")
-            or request.headers.get("X-Hospital-ID")
-        )
+        path_hospital_id = view_args.get("hospital_id")
+        header_hospital_id = request.headers.get("X-Hospital-ID")
 
-        if not hospital_id:
+        if (
+            path_hospital_id
+            and header_hospital_id
+            and str(path_hospital_id) != str(header_hospital_id)
+        ):
+            return jsonify({
+                "success": False,
+                "message": "Conflicting hospital context"
+            }), 400
+
+        hospital_id = path_hospital_id or header_hospital_id
+
+        if not hospital_id or not str(hospital_id).strip():
             return jsonify({
                 "success": False,
                 "message": "Hospital ID is required"
             }), 400
+
+        hospital_id = str(hospital_id).strip()
 
         try:
             client = get_supabase_admin()
