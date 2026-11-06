@@ -16,26 +16,26 @@ import {
   Settings,
   ShieldCheck,
   Stethoscope,
-  UserRound,
   Users,
   X
 } from "lucide-react";
+
 import { useAuth } from "../contexts/AuthContext";
 
 const navigation = {
   patient: [
     { label: "Overview", path: "/dashboard", icon: LayoutDashboard },
     { label: "Appointments", path: "/dashboard/appointments", icon: CalendarDays },
-    { label: "Medical records", path: "/dashboard/records", icon: FileText },
+    { label: "Medical Records", path: "/dashboard/records", icon: FileText },
     { label: "Prescriptions", path: "/dashboard/prescriptions", icon: Pill },
-    { label: "Payments", path: "/dashboard/billing", icon: CreditCard },
+    { label: "Payments", path: "/dashboard/payments", icon: CreditCard },
     { label: "Notifications", path: "/dashboard/notifications", icon: Bell }
   ],
   doctor: [
     { label: "Overview", path: "/dashboard", icon: LayoutDashboard },
     { label: "Appointments", path: "/dashboard/appointments", icon: CalendarDays },
     { label: "Patients", path: "/dashboard/patients", icon: Users },
-    { label: "Medical records", path: "/dashboard/records", icon: FileText },
+    { label: "Medical Records", path: "/dashboard/records", icon: FileText },
     { label: "Prescriptions", path: "/dashboard/prescriptions", icon: Pill },
     { label: "Notifications", path: "/dashboard/notifications", icon: Bell }
   ],
@@ -43,7 +43,7 @@ const navigation = {
     { label: "Overview", path: "/dashboard", icon: LayoutDashboard },
     { label: "Appointments", path: "/dashboard/appointments", icon: CalendarDays },
     { label: "Patients", path: "/dashboard/patients", icon: Users },
-    { label: "Medical records", path: "/dashboard/records", icon: FileText },
+    { label: "Medical Records", path: "/dashboard/records", icon: FileText },
     { label: "Notifications", path: "/dashboard/notifications", icon: Bell }
   ],
   receptionist: [
@@ -51,74 +51,91 @@ const navigation = {
     { label: "Appointments", path: "/dashboard/appointments", icon: CalendarDays },
     { label: "Patients", path: "/dashboard/patients", icon: Users },
     { label: "Billing", path: "/dashboard/billing", icon: CreditCard },
-    { label: "Notifications", path: "/dashboard/notifications", icon: Bell }
+    { label: "Staff", path: "/dashboard/staff", icon: Stethoscope }
   ],
   pharmacist: [
     { label: "Overview", path: "/dashboard", icon: LayoutDashboard },
     { label: "Prescriptions", path: "/dashboard/prescriptions", icon: ClipboardList },
-    { label: "Medicine stock", path: "/dashboard/stock", icon: Pill },
-    { label: "Stock movements", path: "/dashboard/stock-movements", icon: Activity },
-    { label: "Notifications", path: "/dashboard/notifications", icon: Bell }
+    { label: "Medicine Catalogue", path: "/dashboard/medicines", icon: Pill },
+    { label: "Stock Management", path: "/dashboard/stock", icon: Activity },
+    { label: "Dispensing", path: "/dashboard/dispensing", icon: FileText }
   ],
   lab_technician: [
     { label: "Overview", path: "/dashboard", icon: LayoutDashboard },
-    { label: "Appointments", path: "/dashboard/appointments", icon: CalendarDays },
-    { label: "Lab requests", path: "/dashboard/laboratory", icon: FlaskConical },
-    { label: "Patients", path: "/dashboard/patients", icon: Users },
-    { label: "Reports", path: "/dashboard/reports", icon: FileText }
+    { label: "Lab Requests", path: "/dashboard/requests", icon: FlaskConical },
+    { label: "Test Results", path: "/dashboard/results", icon: FileText },
+    { label: "Patients", path: "/dashboard/patients", icon: Users }
   ],
   hospital_admin: [
     { label: "Overview", path: "/dashboard", icon: LayoutDashboard },
-    { label: "Staff", path: "/dashboard/staff", icon: Users },
-    { label: "Patients", path: "/dashboard/patients", icon: UserRound },
+    { label: "Staff Management", path: "/dashboard/staff", icon: Users },
+    { label: "Patients", path: "/dashboard/patients", icon: Users },
     { label: "Appointments", path: "/dashboard/appointments", icon: CalendarDays },
-    { label: "Pharmacy", path: "/dashboard/stock", icon: Pill },
+    { label: "Pharmacy", path: "/dashboard/pharmacy", icon: Pill },
+    { label: "Laboratory", path: "/dashboard/laboratory", icon: FlaskConical },
     { label: "Billing", path: "/dashboard/billing", icon: CreditCard },
     { label: "Reports", path: "/dashboard/reports", icon: FileText },
-    { label: "Audit logs", path: "/dashboard/audit-logs", icon: ShieldCheck },
     { label: "Settings", path: "/dashboard/settings", icon: Settings }
   ],
   platform_admin: [
     { label: "Overview", path: "/dashboard", icon: LayoutDashboard },
-    { label: "Hospitals", path: "/dashboard/hospitals", icon: Activity },
+    { label: "Hospitals", path: "/dashboard/hospitals", icon: Stethoscope },
     { label: "Users", path: "/dashboard/users", icon: Users },
-    { label: "Staff approvals", path: "/dashboard/staff", icon: ShieldCheck },
+    { label: "Staff Approvals", path: "/dashboard/approvals", icon: ShieldCheck },
     { label: "Reports", path: "/dashboard/reports", icon: FileText },
-    { label: "Audit logs", path: "/dashboard/audit-logs", icon: ClipboardList },
+    { label: "Audit Logs", path: "/dashboard/audit-logs", icon: ClipboardList },
     { label: "Settings", path: "/dashboard/settings", icon: Settings }
   ]
 };
 
-const roleLabels = {
-  patient: "Patient",
-  doctor: "Doctor",
-  nurse: "Nurse",
-  receptionist: "Receptionist",
-  pharmacist: "Pharmacist",
-  lab_technician: "Laboratory technician",
-  hospital_admin: "Hospital administrator",
-  platform_admin: "Platform administrator"
+const roleNames = {
+  patient: "Patient Portal",
+  doctor: "Doctor Workspace",
+  nurse: "Nursing Workspace",
+  receptionist: "Reception Workspace",
+  pharmacist: "Pharmacy Workspace",
+  lab_technician: "Laboratory Workspace",
+  hospital_admin: "Hospital Administration",
+  platform_admin: "Platform Administration"
 };
 
-export default function DashboardLayout({ children, title, subtitle }) {
-  const { user, membership, role, logout } = useAuth();
-  const [mobileOpen, setMobileOpen] = useState(false);
+function getInitials(name) {
+  if (!name) return "AS";
+
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+}
+
+export default function DashboardLayout({ children, title }) {
+  const { user, role, membership, logout } = useAuth();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
 
-  const links = navigation[role] || navigation.patient;
+  const normalizedRole = String(role || "")
+    .trim()
+    .toLowerCase()
+    .replaceAll("-", "_")
+    .replaceAll(" ", "_");
+
+  const menu = navigation[normalizedRole] || [];
+
+  const fullName =
+    user?.full_name ||
+    user?.name ||
+    user?.email ||
+    "Afya Smart User";
+
   const hospitalName =
     membership?.hospital?.name ||
     membership?.hospital_name ||
-    user?.hospital?.name ||
-    (role === "platform_admin" ? "Afya Smart Platform" : "Hospital workspace");
-
-  const fullName = user?.full_name || user?.name || user?.email || "Account";
-  const initials = fullName
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0].toUpperCase())
-    .join("");
+    (normalizedRole === "platform_admin"
+      ? "Afya Smart Platform"
+      : "Hospital Workspace");
 
   const handleLogout = async () => {
     await logout();
@@ -127,65 +144,84 @@ export default function DashboardLayout({ children, title, subtitle }) {
 
   return (
     <div className="dashboard-shell">
-      {mobileOpen && (
+      {sidebarOpen && (
         <button
+          type="button"
           className="dashboard-overlay"
           aria-label="Close navigation"
-          onClick={() => setMobileOpen(false)}
+          onClick={() => setSidebarOpen(false)}
         />
       )}
 
-      <aside className={`dashboard-sidebar ${mobileOpen ? "open" : ""}`}>
+      <aside className={`dashboard-sidebar ${sidebarOpen ? "open" : ""}`}>
         <div className="dashboard-brand">
           <div className="dashboard-brand-mark">
-            <Activity size={22} />
+            <Activity size={23} />
           </div>
+
           <div>
             <strong>Afya Smart</strong>
-            <span>Healthcare platform</span>
+            <span>Healthcare Management</span>
           </div>
+
           <button
+            type="button"
             className="sidebar-close"
-            aria-label="Close navigation"
-            onClick={() => setMobileOpen(false)}
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Close sidebar"
           >
             <X size={20} />
           </button>
         </div>
 
         <div className="sidebar-hospital">
-          <span className="sidebar-hospital-label">WORKSPACE</span>
+          <span className="sidebar-hospital-label">
+            CURRENT WORKSPACE
+          </span>
           <strong>{hospitalName}</strong>
-          <span>{roleLabels[role] || "Staff member"}</span>
+          <span>{roleNames[normalizedRole] || "User Workspace"}</span>
         </div>
 
         <nav className="dashboard-nav">
           <span className="sidebar-section-label">MENU</span>
-          {links.map(({ label, path, icon: Icon }) => (
-            <NavLink
-              key={path}
-              to={path}
-              end={path === "/dashboard"}
-              className={({ isActive }) =>
-                `dashboard-nav-link ${isActive ? "active" : ""}`
-              }
-              onClick={() => setMobileOpen(false)}
-            >
-              <Icon size={18} />
-              <span>{label}</span>
-            </NavLink>
-          ))}
+
+          {menu.map((item) => {
+            const Icon = item.icon;
+
+            return (
+              <NavLink
+                key={item.path + item.label}
+                to={item.path}
+                end={item.path === "/dashboard"}
+                className={({ isActive }) =>
+                  `dashboard-nav-link ${isActive ? "active" : ""}`
+                }
+                onClick={() => setSidebarOpen(false)}
+              >
+                <Icon size={18} />
+                <span>{item.label}</span>
+              </NavLink>
+            );
+          })}
         </nav>
 
         <div className="sidebar-bottom">
           <div className="sidebar-user">
-            <div className="user-avatar">{initials || "AS"}</div>
+            <div className="user-avatar">
+              {getInitials(fullName)}
+            </div>
+
             <div className="sidebar-user-info">
               <strong>{fullName}</strong>
-              <span>{roleLabels[role] || "User"}</span>
+              <span>{roleNames[normalizedRole] || "Account"}</span>
             </div>
           </div>
-          <button className="sidebar-logout" onClick={handleLogout}>
+
+          <button
+            type="button"
+            className="sidebar-logout"
+            onClick={handleLogout}
+          >
             <LogOut size={17} />
             <span>Sign out</span>
           </button>
@@ -194,17 +230,20 @@ export default function DashboardLayout({ children, title, subtitle }) {
 
       <main className="dashboard-main">
         <header className="dashboard-topbar">
-          <button
-            className="mobile-menu-button"
-            aria-label="Open navigation"
-            onClick={() => setMobileOpen(true)}
-          >
-            <Menu size={22} />
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 13 }}>
+            <button
+              type="button"
+              className="mobile-menu-button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open navigation"
+            >
+              <Menu size={20} />
+            </button>
 
-          <div className="topbar-heading">
-            <span>{hospitalName}</span>
-            <strong>{title || "Dashboard"}</strong>
+            <div className="topbar-heading">
+              <span>Afya Smart / {roleNames[normalizedRole]}</span>
+              <strong>{title || "Overview"}</strong>
+            </div>
           </div>
 
           <div className="topbar-actions">
@@ -213,23 +252,18 @@ export default function DashboardLayout({ children, title, subtitle }) {
               className="topbar-icon-button"
               aria-label="Notifications"
             >
-              <Bell size={19} />
+              <Bell size={18} />
             </NavLink>
-            <div className="topbar-avatar">{initials || "AS"}</div>
+
+            <div className="topbar-avatar">
+              {getInitials(fullName)}
+            </div>
           </div>
         </header>
 
-        <section className="dashboard-content">
-          {(title || subtitle) && (
-            <div className="dashboard-page-heading">
-              <div>
-                <h1>{title || "Overview"}</h1>
-                {subtitle && <p>{subtitle}</p>}
-              </div>
-            </div>
-          )}
+        <div className="dashboard-content">
           {children}
-        </section>
+        </div>
       </main>
     </div>
   );
