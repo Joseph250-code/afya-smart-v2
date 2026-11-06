@@ -40,7 +40,7 @@ export async function apiRequest(path, options = {}) {
 
   if (!response.ok) {
     const message =
-      typeof data === "object"
+      typeof data === "object" && data !== null
         ? data.error || data.message || "Request failed"
         : data || "Request failed";
 
@@ -79,4 +79,66 @@ export const healthcareApi = {
   prescriptions: () => apiRequest("/api/prescriptions"),
   pharmacyMedicines: () => apiRequest("/api/pharmacy/medicines"),
   invoices: () => apiRequest("/api/billing/invoices")
+};
+
+const platformRequest = async (path, options = {}) => {
+  const response = await apiRequest(`/api/platform${path}`, options);
+
+  if (response && response.success === false) {
+    throw new Error(response.message || "Platform request failed");
+  }
+
+  return response?.data ?? response;
+};
+
+export const platformApi = {
+  hospitals: ({
+    status = "",
+    county = "",
+    search = "",
+    limit = 50,
+    offset = 0
+  } = {}) => {
+    const params = new URLSearchParams();
+
+    if (status) params.set("status", status);
+    if (county) params.set("county", county);
+    if (search) params.set("search", search);
+
+    params.set("limit", String(limit));
+    params.set("offset", String(offset));
+
+    return platformRequest(`/hospitals?${params.toString()}`);
+  },
+
+  hospitalOverview: (hospitalId) =>
+    platformRequest(
+      `/hospitals/${encodeURIComponent(hospitalId)}`
+    ),
+
+  reviewHospital: (hospitalId, action) =>
+    platformRequest(
+      `/hospitals/${encodeURIComponent(hospitalId)}/review`,
+      {
+        method: "POST",
+        body: JSON.stringify({ action })
+      }
+    ),
+
+  administrators: ({ limit = 50, offset = 0 } = {}) =>
+    platformRequest(
+      `/administrators?limit=${limit}&offset=${offset}`
+    ),
+
+  assignAdministrator: (profileId) =>
+    platformRequest("/administrators", {
+      method: "POST",
+      body: JSON.stringify({ profile_id: profileId })
+    }),
+
+  removeAdministrator: (profileId) =>
+    platformRequest(
+      `/administrators/${encodeURIComponent(profileId)}`,
+      { method: "DELETE" }
+    )
 };
