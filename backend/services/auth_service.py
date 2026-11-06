@@ -1,134 +1,106 @@
-import requests
-from supabase import create_client
+from flask import g, has_request_context, request, current_app
 
-from ..config import Config
+from ..extensions import get_supabase_admin
 
 
-class AuthService:
-
-    @staticmethod
-    def get_client():
-        if not Config.SUPABASE_URL or not Config.SUPABASE_ANON_KEY:
-            raise ValueError("Supabase authentication configuration is missing.")
-
-        return create_client(
-            Config.SUPABASE_URL,
-            Config.SUPABASE_ANON_KEY
-        )
+class AuditService:
 
     @staticmethod
-    def normalize_email(email):
-        if not email:
-            raise ValueError("Email address is required.")
-
-        normalized = email.strip().lower()
-
-        if "@" not in normalized:
-            raise ValueError("Enter a valid email address.")
-
-        return normalized
-
-    @staticmethod
-    def validate_registration(email, password, full_name):
-        AuthService.normalize_email(email)
-
-        if not password or len(password) < 8:
+    def log(
+        action,
+        entity_type,
+        entity_id=None,
+        hospital_id=None,
+        actor_id=None,
+        metadata=None
+    ):
+        if not action or not entity_type:
             raise ValueError(
-                "Password must contain at least 8 characters."
+                "Audit action and entity type are required."
             )
 
-        if not full_name or len(full_name.strip()) < 2:
-            raise ValueError("A valid full name is required.")
+        if not isinstance(metadata, dict) and metadata is not None:
+            raise ValueError(
+                "Audit metadata must be a dictionary."
+            )
+
+        database = get_supabase_admin()
+
+        if database is None:
+            raise RuntimeError(
+                "Audit database connection is unavailable."
+            )
+
+        if has_request_context():
+            actor_id = actor_id or getattr(
+                g,
+                "current_user_id",
+                None
+            )
+
+            hospital_id = hospital_id or getattr(
+                g,
+                "current_hospital_id",
+                None
+            )
+
+            ip_address = request.headers.get(
+                "X-Forwarded-For",
+                request.remote_addr
+            )
+
+            if ip_address and "," in ip_address:
+                ip_address = ip_address.split(",")[0].strip()
+
+            user_agent = request.headers.get(
+                "User-Agent",
+                ""
+            )
+        else:
+            ip_address = None
+            user_agent = None
+
+        record = {
+            "actor_id": actor_id,
+            "hospital_id": hospital_id,
+            "action": action.strip(),
+            "entity_type": entity_type.strip(),
+            "entity_id": str(entity_id) if entity_id else None,
+            "metadata": metadata or {},
+            "ip_address": ip_address,
+            "user_agent": user_agent
+        }
+
+        response = (
+            database
+            .table("audit_logs")
+            .insert(record)
+            .execute()
+        )
+
+        return response.data or record
 
     @staticmethod
-    def register_patient(
-        email,
-        password,
-        full_name,
-        phone=None
+    def log_or_raise(
+        action,
+        entity_type,
+        entity_id=None,
+        hospital_id=None,
+        actor_id=None,
+        metadata=None
     ):
-        AuthService.validate_registration(
-            email,
-            password,
-            full_name
-        )
+        try:
+            return AuditService.log(
+                action=action,
+                entity_type=entity_type,
+                entity_id=entity_id,
+                hospital_id=hospital_id,
+                actor_id=actor_id,
+                metadata=metadata
+            )
 
-        client = AuthService.get_client()
-
-        return client.auth.sign_up({
-            "email": AuthService.normalize_email(email),
-            "password": password,
-            "options": {
-                "data": {
-                    "full_name": full_name.strip(),
-                    "phone": phone.strip() if phone else None,
-                    "account_type": "patient"
-                }
-            }
-        })
-
-    @staticmethod
-    def register_staff(
-        email,
-        password,
-        full_name,
-        phone=None
-    ):
-        AuthService.validate_registration(
-            email,
-            password,
-            full_name
-        )
-
-        client = AuthService.get_client()
-
-        return client.auth.sign_up({
-            "email": AuthService.normalize_email(email),
-            "password": password,
-            "options": {
-                "data": {
-                    "full_name": full_name.strip(),
-                    "phone": phone.strip() if phone else None,
-                    "account_type": "staff"
-                }
-            }
-        })
-
-    @staticmethod
-    def login(email, password):
-        if not password:
-            raise ValueError("Password is required.")
-
-        client = AuthService.get_client()
-
-        return client.auth.sign_in_with_password({
-            "email": AuthService.normalize_email(email),
-            "password": password
-        })
-
-    @staticmethod
-    def recover_password(email):
-        client = AuthService.get_client()
-
-        return client.auth.reset_password_for_email(
-            AuthService.normalize_email(email)
-        )
-
-    @staticmethod
-    def logout(access_token):
-        if not access_token:
-            raise ValueError("Access token is required.")
-
-        response = requests.post(
-            f"{Config.SUPABASE_URL.rstrip('/')}/auth/v1/logout",
-            params={"scope": "local"},
-            headers={
-                "apikey": Config.SUPABASE_ANON_KEY,
-                "Authorization": f"Bearer {access_token}"
-            },
-            timeout=15
-        )
-
-        response.raise_for_status()
-
-        return True
+        except Exception:
+            current_app.logger.exception(
+                "Critical audit logging operation failed."
+            )
+            raise
