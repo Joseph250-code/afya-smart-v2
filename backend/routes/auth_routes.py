@@ -1,5 +1,4 @@
 from flask import Blueprint, request, jsonify, g, current_app
-from postgrest.exceptions import APIError
 
 from ..services.auth_service import AuthService
 from ..middleware.authentication import authentication_required
@@ -28,6 +27,18 @@ def get_current_user_id():
         return user.get("id") or user.get("sub")
 
     return getattr(user, "id", None)
+
+
+def get_current_user_email():
+    user = getattr(g, "current_user", None)
+
+    if not user:
+        return None
+
+    if isinstance(user, dict):
+        return user.get("email")
+
+    return getattr(user, "email", None)
 
 
 def get_user_profile(user_id):
@@ -123,11 +134,8 @@ def build_user_response(user):
     user_id = user.id
 
     profile = get_user_profile(user_id)
-
     memberships = get_user_memberships(user_id)
-
     current_membership = get_primary_membership(memberships)
-
     platform_admin = is_platform_admin(user_id)
 
     return {
@@ -152,6 +160,35 @@ def error_response(message, status_code):
     }), status_code
 
 
+def registration_response(result, account_type):
+    user = getattr(result, "user", None)
+
+    response = {
+        "success": True,
+        "message": (
+            "Registration successful. Check your email "
+            "for confirmation instructions."
+        ),
+        "email_confirmation_required": True,
+        "account_type": account_type
+    }
+
+    if account_type == "staff":
+        response["approval_required"] = True
+        response["message"] = (
+            "Staff account created. Confirm your email. "
+            "Hospital access requires administrator approval."
+        )
+
+    if user:
+        response["user"] = {
+            "id": user.id,
+            "email": user.email
+        }
+
+    return jsonify(response), 201
+
+
 @auth_bp.route("/register/patient", methods=["POST"])
 def register_patient():
     data = request.get_json(silent=True) or {}
@@ -164,40 +201,22 @@ def register_patient():
             phone=data.get("phone")
         )
 
-        user = getattr(result, "user", None)
-
-        if not user:
-            return jsonify({
-                "success": True,
-                "message": (
-                    "Registration received. Check your email "
-                    "for confirmation instructions."
-                ),
-                "email_confirmation_required": True
-            }), 201
-
-        return jsonify({
-            "success": True,
-            "message": (
-                "Patient account created. Check your email "
-                "for confirmation instructions."
-            ),
-            "user": {
-                "id": user.id,
-                "email": user.email
-            },
-            "email_confirmation_required": True
-        }), 201
+        return registration_response(result, "patient")
 
     except ValueError as error:
         return error_response(str(error), 400)
 
     except Exception as error:
-        current_app.logger.exception("Patient registration failed")
+        current_app.logger.exception(
+            "Patient registration failed"
+        )
 
         message = str(error).lower()
 
-        if "already registered" in message or "already exists" in message:
+        if (
+            "already registered" in message
+            or "already exists" in message
+        ):
             return error_response(
                 "An account with this email address already exists.",
                 409
@@ -221,35 +240,22 @@ def register_staff():
             phone=data.get("phone")
         )
 
-        user = getattr(result, "user", None)
-
-        response = {
-            "success": True,
-            "message": (
-                "Staff account created. Email confirmation is required. "
-                "Hospital access requires administrator approval."
-            ),
-            "email_confirmation_required": True,
-            "approval_required": True
-        }
-
-        if user:
-            response["user"] = {
-                "id": user.id,
-                "email": user.email
-            }
-
-        return jsonify(response), 201
+        return registration_response(result, "staff")
 
     except ValueError as error:
         return error_response(str(error), 400)
 
     except Exception as error:
-        current_app.logger.exception("Staff registration failed")
+        current_app.logger.exception(
+            "Staff registration failed"
+        )
 
         message = str(error).lower()
 
-        if "already registered" in message or "already exists" in message:
+        if (
+            "already registered" in message
+            or "already exists" in message
+        ):
             return error_response(
                 "An account with this email address already exists.",
                 409
@@ -345,13 +351,6 @@ def current_user():
                 401
             )
 
-        auth_user = getattr(g, "current_user", None)
-
-        if isinstance(auth_user, dict):
-            email = auth_user.get("email")
-        else:
-            email = getattr(auth_user, "email", None)
-
         profile = get_user_profile(user_id)
         memberships = get_user_memberships(user_id)
         current_membership = get_primary_membership(memberships)
@@ -359,7 +358,7 @@ def current_user():
 
         user_data = {
             "id": user_id,
-            "email": email,
+            "email": get_current_user_email(),
             **profile,
             "is_platform_admin": platform_admin
         }
@@ -377,7 +376,9 @@ def current_user():
         }), 200
 
     except Exception:
-        current_app.logger.exception("Unable to retrieve user profile")
+        current_app.logger.exception(
+            "Unable to retrieve user profile"
+        )
 
         return error_response(
             "Unable to retrieve your account information.",
@@ -402,11 +403,15 @@ def user_memberships():
         return jsonify({
             "success": True,
             "memberships": memberships,
-            "current_membership": get_primary_membership(memberships)
+            "current_membership": get_primary_membership(
+                memberships
+            )
         }), 200
 
     except Exception:
-        current_app.logger.exception("Unable to retrieve memberships")
+        current_app.logger.exception(
+            "Unable to retrieve memberships"
+        )
 
         return error_response(
             "Unable to retrieve hospital memberships.",
@@ -419,7 +424,9 @@ def forgot_password():
     data = request.get_json(silent=True) or {}
 
     try:
-        AuthService.recover_password(data.get("email"))
+        AuthService.recover_password(
+            data.get("email")
+        )
 
         return jsonify({
             "success": True,
@@ -433,7 +440,9 @@ def forgot_password():
         return error_response(str(error), 400)
 
     except Exception:
-        current_app.logger.exception("Password recovery failed")
+        current_app.logger.exception(
+            "Password recovery failed"
+        )
 
         return error_response(
             "Unable to process your password recovery request.",
