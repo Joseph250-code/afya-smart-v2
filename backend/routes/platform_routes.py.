@@ -1,40 +1,24 @@
 
-from flask import Blueprint, jsonify, request, g
+from flask import Blueprint, request, jsonify, g
 
+from ..middleware.authentication import authentication_required
+from ..middleware.platform_admin_middleware import (
+    platform_admin_required
+)
 from ..services.platform_service import PlatformService
-from ..middleware.auth_middleware import authentication_required
 
 
 platform_bp = Blueprint(
     "platform",
-    __name__,
-    url_prefix="/api/platform"
+    __name__
 )
 
 
-def _user_id():
-    value = getattr(g, "current_user_id", None)
-
-    if value:
-        return value
-
-    value = getattr(g, "user_id", None)
-
-    if value:
-        return value
-
-    current_user = getattr(g, "current_user", None)
-
-    if isinstance(current_user, dict):
-        return current_user.get("id") or current_user.get("user_id")
-
-    if current_user:
-        return (
-            getattr(current_user, "id", None)
-            or getattr(current_user, "user_id", None)
-        )
-
-    return None
+def _success(data, status=200):
+    return jsonify({
+        "success": True,
+        "data": data
+    }), status
 
 
 def _error(message, status=400):
@@ -44,155 +28,121 @@ def _error(message, status=400):
     }), status
 
 
-def _success(data=None, message="Operation completed successfully", status=200):
-    return jsonify({
-        "success": True,
-        "message": message,
-        "data": data
-    }), status
-
-
-def _handle_error(error):
-    if isinstance(error, PermissionError):
-        return _error(str(error), 403)
-
-    if isinstance(error, ValueError):
-        return _error(str(error), 400)
-
-    return _error("An unexpected error occurred", 500)
-
-
-def _request_data():
-    data = request.get_json(silent=True)
-
-    if data is None:
-        return {}
-
-    if not isinstance(data, dict):
-        raise ValueError("Request body must be a JSON object")
-
-    return data
-
-
-def _pagination():
-    try:
-        limit = int(request.args.get("limit", 20))
-        offset = int(request.args.get("offset", 0))
-    except (TypeError, ValueError):
-        raise ValueError("Invalid pagination parameters")
-
-    if limit < 1 or limit > 100 or offset < 0:
-        raise ValueError("Pagination values are outside the allowed range")
-
-    return limit, offset
-
-
 @platform_bp.route("/hospitals", methods=["GET"])
 @authentication_required
+@platform_admin_required
 def list_hospitals():
     try:
-        limit, offset = _pagination()
+        status = request.args.get("status")
 
         hospitals = PlatformService.list_hospitals(
-            requester_id=_user_id(),
-            status=request.args.get("status"),
-            county=request.args.get("county"),
-            search=request.args.get("search"),
-            limit=limit,
-            offset=offset
+            status=status
         )
 
-        return _success(
-            hospitals,
-            "Platform hospitals retrieved successfully"
+        return _success(hospitals)
+
+    except ValueError as error:
+        return _error(str(error), 400)
+
+    except Exception:
+        return _error(
+            "Unable to retrieve hospitals.",
+            500
         )
-
-    except Exception as error:
-        return _handle_error(error)
-
-
-@platform_bp.route("/hospitals/<hospital_id>", methods=["GET"])
-@authentication_required
-def get_hospital_overview(hospital_id):
-    try:
-        overview = PlatformService.get_hospital_overview(
-            hospital_id,
-            _user_id()
-        )
-
-        return _success(
-            overview,
-            "Hospital overview retrieved successfully"
-        )
-
-    except Exception as error:
-        return _handle_error(error)
 
 
 @platform_bp.route(
-    "/hospitals/<hospital_id>/review",
-    methods=["POST"]
+    "/hospitals/<hospital_id>/status",
+    methods=["PATCH"]
 )
 @authentication_required
-def review_hospital(hospital_id):
+@platform_admin_required
+def update_hospital_status(hospital_id):
+    data = request.get_json(silent=True) or {}
+
+    status = data.get("status")
+
+    if not status:
+        return _error(
+            "Hospital status is required.",
+            400
+        )
+
     try:
-        data = _request_data()
-
-        hospital = PlatformService.review_hospital(
-            hospital_id,
-            data.get("action"),
-            _user_id()
+        hospital = PlatformService.update_hospital_status(
+            hospital_id=hospital_id,
+            status=status,
+            actor_id=g.current_user_id
         )
 
-        return _success(
-            hospital,
-            "Hospital status updated successfully"
-        )
+        return _success(hospital)
 
-    except Exception as error:
-        return _handle_error(error)
+    except ValueError as error:
+        return _error(str(error), 400)
+
+    except Exception:
+        return _error(
+            "Unable to update hospital status.",
+            500
+        )
 
 
 @platform_bp.route("/administrators", methods=["GET"])
 @authentication_required
-def list_administrators():
+@platform_admin_required
+def list_platform_administrators():
     try:
-        limit, offset = _pagination()
-
-        administrators = PlatformService.list_administrators(
-            requester_id=_user_id(),
-            limit=limit,
-            offset=offset
+        administrators = (
+            PlatformService.list_platform_admins()
         )
 
-        return _success(
-            administrators,
-            "Platform administrators retrieved successfully"
+        return _success(administrators)
+
+    except Exception:
+        return _error(
+            "Unable to retrieve platform administrators.",
+            500
         )
 
-    except Exception as error:
-        return _handle_error(error)
 
-
-@platform_bp.route("/administrators", methods=["POST"])
+@platform_bp.route(
+    "/administrators",
+    methods=["POST"]
+)
 @authentication_required
-def assign_administrator():
-    try:
-        data = _request_data()
+@platform_admin_required
+def assign_platform_administrator():
+    data = request.get_json(silent=True) or {}
 
-        assignment = PlatformService.assign_administrator(
-            data.get("profile_id"),
-            _user_id()
+    profile_id = data.get("profile_id")
+
+    if not profile_id:
+        return _error(
+            "Target profile ID is required.",
+            400
+        )
+
+    try:
+        assignment = (
+            PlatformService.assign_platform_admin(
+                profile_id=profile_id,
+                actor_id=g.current_user_id
+            )
         )
 
         return _success(
             assignment,
-            "Platform administrator assigned successfully",
             201
         )
 
-    except Exception as error:
-        return _handle_error(error)
+    except ValueError as error:
+        return _error(str(error), 400)
+
+    except Exception:
+        return _error(
+            "Unable to assign platform administrator access.",
+            500
+        )
 
 
 @platform_bp.route(
@@ -200,17 +150,21 @@ def assign_administrator():
     methods=["DELETE"]
 )
 @authentication_required
-def remove_administrator(profile_id):
+@platform_admin_required
+def revoke_platform_administrator(profile_id):
     try:
-        removed = PlatformService.remove_administrator(
-            profile_id,
-            _user_id()
+        result = PlatformService.revoke_platform_admin(
+            profile_id=profile_id,
+            actor_id=g.current_user_id
         )
 
-        return _success(
-            {"removed": removed},
-            "Platform administrator access removed successfully"
-        )
+        return _success(result)
 
-    except Exception as error:
-        return _handle_error(error)
+    except ValueError as error:
+        return _error(str(error), 400)
+
+    except Exception:
+        return _error(
+            "Unable to revoke platform administrator access.",
+            500
+        )
