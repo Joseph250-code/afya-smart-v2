@@ -55,9 +55,7 @@ function PendingApprovalPage() {
       </p>
 
       {user?.email && (
-        <p>
-          Registered account: {user.email}
-        </p>
+        <p>Registered account: {user.email}</p>
       )}
 
       <button
