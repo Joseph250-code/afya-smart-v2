@@ -1,3 +1,4 @@
+
 from flask import Flask
 from flask_cors import CORS
 
@@ -14,6 +15,7 @@ from .routes import (
     billing_bp
 )
 from .routes.hospital_routes import hospital_bp
+from .routes.platform_routes import platform_bp
 
 
 def create_app():
@@ -33,7 +35,8 @@ def create_app():
         pharmacy_bp,
         payment_bp,
         billing_bp,
-        hospital_bp
+        hospital_bp,
+        platform_bp
     ]
 
     for blueprint in blueprints:
