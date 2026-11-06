@@ -9,8 +9,8 @@
 -- additional security migrations.
 --
 -- IMPORTANT:
--- This script is READ-ONLY.
--- It does not create, update, or delete database objects.
+-- READ-ONLY SCRIPT.
+-- Does not create, update, or delete database objects.
 --
 -- Run using Supabase SQL Editor.
 -- ============================================================
@@ -71,14 +71,29 @@ ORDER BY
 -- 3. CHECK ROW LEVEL SECURITY STATUS
 -- ============================================================
 
+-- Check whether RLS is enabled.
+
 SELECT
     schemaname,
     tablename,
-    rowsecurity,
-    forcerowsecurity
+    rowsecurity
 FROM pg_tables
 WHERE schemaname = 'public'
 ORDER BY tablename;
+
+
+-- Check whether RLS is forced.
+
+SELECT
+    n.nspname AS schema_name,
+    c.relname AS table_name,
+    c.relforcerowsecurity AS force_row_level_security
+FROM pg_class AS c
+JOIN pg_namespace AS n
+    ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+AND c.relkind IN ('r', 'p')
+ORDER BY c.relname;
 
 
 -- ============================================================
@@ -254,5 +269,5 @@ ORDER BY
 
 
 -- ============================================================
--- END OF SECURITY AUDIT
+-- END OF AFYA SMART V2 SECURITY AUDIT
 -- ============================================================
