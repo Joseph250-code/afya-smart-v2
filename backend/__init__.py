@@ -1,8 +1,10 @@
-from flask import Flask
+
+from flask import Flask, jsonify
 from flask_cors import CORS
 
 from .config import Config
 from .extensions import init_extensions
+
 from .routes import (
     auth_bp,
     patient_bp,
@@ -12,33 +14,34 @@ from .routes import (
     pharmacy_bp,
     payment_bp,
     billing_bp,
-    hospital_bp,
-    platform_bp
 )
+
+from .routes.hospital_routes import hospital_bp
+from .routes.platform_routes import platform_bp
 
 
 def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
 
-    frontend_urls = getattr(
+    frontend_origins = getattr(
         Config,
         "FRONTEND_URL",
-        "https://afya-smart-frontend-v2.onrender.com"
+        "http://localhost:5173"
     )
 
-    if isinstance(frontend_urls, str):
-        frontend_urls = [
-            url.strip()
-            for url in frontend_urls.split(",")
-            if url.strip()
+    if isinstance(frontend_origins, str):
+        frontend_origins = [
+            origin.strip()
+            for origin in frontend_origins.split(",")
+            if origin.strip()
         ]
 
     CORS(
         app,
         resources={
             r"/api/*": {
-                "origins": frontend_urls,
+                "origins": frontend_origins,
                 "allow_headers": [
                     "Content-Type",
                     "Authorization"
@@ -67,7 +70,7 @@ def create_app():
         (payment_bp, "/api/payments"),
         (billing_bp, "/api/billing"),
         (hospital_bp, "/api/hospitals"),
-        (platform_bp, "/api/platform")
+        (platform_bp, "/api/platform"),
     ]
 
     for blueprint, prefix in blueprints:
@@ -75,5 +78,35 @@ def create_app():
             blueprint,
             url_prefix=prefix
         )
+
+    @app.get("/")
+    def index():
+        return jsonify({
+            "success": True,
+            "application": "Afya Smart API",
+            "status": "running"
+        })
+
+    @app.get("/health")
+    def health():
+        return jsonify({
+            "success": True,
+            "status": "healthy"
+        }), 200
+
+    @app.errorhandler(404)
+    def not_found(_error):
+        return jsonify({
+            "success": False,
+            "message": "The requested resource was not found."
+        }), 404
+
+    @app.errorhandler(500)
+    def internal_error(_error):
+        app.logger.exception("Unhandled application error.")
+        return jsonify({
+            "success": False,
+            "message": "An internal server error occurred."
+        }), 500
 
     return app
