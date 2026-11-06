@@ -3,10 +3,10 @@ import ipaddress
 
 from flask import (
     g,
-    has_app_context,
     has_request_context,
     request,
-    current_app
+    current_app,
+    has_app_context
 )
 
 from ..extensions import get_supabase_admin
@@ -16,18 +16,25 @@ class AuditService:
 
     @staticmethod
     def _get_client_ip():
+        """
+        Use Flask's remote_addr.
+
+        Do not trust X-Forwarded-For unless the application is
+        configured to accept forwarded headers from trusted proxies.
+        """
+
         if not has_request_context():
             return None
 
-        # remote_addr is safer than trusting an arbitrary
-        # X-Forwarded-For header from the client.
         candidate = request.remote_addr
 
         if not candidate:
             return None
 
         try:
-            return str(ipaddress.ip_address(candidate))
+            return str(
+                ipaddress.ip_address(candidate)
+            )
         except ValueError:
             return None
 
@@ -40,7 +47,10 @@ class AuditService:
         actor_id=None,
         metadata=None
     ):
-        if not isinstance(action, str) or not action.strip():
+        if (
+            not isinstance(action, str)
+            or not action.strip()
+        ):
             raise ValueError(
                 "A valid audit action is required."
             )
@@ -58,6 +68,13 @@ class AuditService:
                 "Audit metadata must be a dictionary."
             )
 
+        database = get_supabase_admin()
+
+        if database is None:
+            raise RuntimeError(
+                "Audit database connection is unavailable."
+            )
+
         if has_request_context():
             actor_id = actor_id or getattr(
                 g,
@@ -71,23 +88,16 @@ class AuditService:
                 None
             )
 
+            ip_address = AuditService._get_client_ip()
+
             user_agent = request.headers.get(
                 "User-Agent",
                 ""
-            )
-
-            ip_address = AuditService._get_client_ip()
+            )[:1000]
 
         else:
-            user_agent = None
             ip_address = None
-
-        database = get_supabase_admin()
-
-        if database is None:
-            raise RuntimeError(
-                "Audit database connection is unavailable."
-            )
+            user_agent = None
 
         record = {
             "actor_id": actor_id,
