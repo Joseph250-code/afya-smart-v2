@@ -39,32 +39,32 @@ def permission_required(permission_code):
                 []
             )
 
-            if not isinstance(memberships, list) or not memberships:
+            if not isinstance(memberships, list):
                 return jsonify({
                     "success": False,
-                    "message": "No active hospital membership"
+                    "message": "Invalid hospital membership context"
+                }), 403
+
+            active_memberships = [
+                membership
+                for membership in memberships
+                if (
+                    str(membership.get("user_id")) == str(user_id)
+                    and str(membership.get("hospital_id")) == str(hospital_id)
+                    and membership.get("membership_status") == "active"
+                    and membership.get("role_id")
+                )
+            ]
+
+            if not active_memberships:
+                return jsonify({
+                    "success": False,
+                    "message": (
+                        "No active membership for this hospital"
+                    )
                 }), 403
 
             try:
-                active_memberships = [
-                    membership
-                    for membership in memberships
-                    if (
-                        str(membership.get("hospital_id")) == str(hospital_id)
-                        and str(membership.get("profile_id")) == str(user_id)
-                        and membership.get("status") == "active"
-                        and membership.get("role_id")
-                    )
-                ]
-
-                if not active_memberships:
-                    return jsonify({
-                        "success": False,
-                        "message": (
-                            "No active membership for this hospital"
-                        )
-                    }), 403
-
                 role_ids = list({
                     membership["role_id"]
                     for membership in active_memberships
