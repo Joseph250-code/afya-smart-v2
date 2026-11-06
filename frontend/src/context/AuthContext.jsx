@@ -8,183 +8,234 @@ import {
   useState
 } from "react";
 
+import { supabase } from "../services/supabase";
 import {
   authApi,
-  clearToken,
-  getToken,
-  saveToken
+  hospitalApi
 } from "../services/api";
 
 const AuthContext = createContext(null);
 
-function extractUser(result) {
-  return result?.user || result?.profile || result?.data?.user || result?.data?.profile || result?.data || result;
+function extractPayload(result) {
+  return result?.data || result || {};
 }
 
-function extractMembership(userData) {
+function extractUser(result) {
+  const payload = extractPayload(result);
+
   return (
+    payload.user ||
+    payload.profile ||
+    payload
+  );
+}
+
+function extractMemberships(result, userData) {
+  const payload = extractPayload(result);
+
+  const memberships =
+    payload.memberships ||
+    userData?.memberships ||
+    [];
+
+  return Array.isArray(memberships) ? memberships : [];
+}
+
+function extractMembership(result, userData, memberships) {
+  const payload = extractPayload(result);
+
+  return (
+    payload.current_membership ||
+    payload.membership ||
     userData?.current_membership ||
     userData?.membership ||
-    userData?.currentMembership ||
-    userData?.memberships?.find(
-      (item) => item.membership_status === "active" && item.is_primary
+    memberships.find(
+      (membership) =>
+        membership.membership_status === "active" &&
+        membership.is_primary
     ) ||
-    userData?.memberships?.find(
-      (item) => item.membership_status === "active"
+    memberships.find(
+      (membership) =>
+        membership.membership_status === "active"
     ) ||
     null
   );
 }
 
-function extractRole(userData, membership) {
-  if (
-    userData?.is_platform_admin === true ||
-    userData?.platform_admin === true
-  ) {
-    return "platform_admin";
-  }
+function extractHospital(result, userData, membership) {
+  const payload = extractPayload(result);
 
   return (
+    payload.hospital ||
+    membership?.hospital ||
+    userData?.hospital ||
+    null
+  );
+}
+
+function extractRole(membership, userData) {
+  const role =
     membership?.role?.code ||
     membership?.role_code ||
     userData?.role?.code ||
     userData?.role_code ||
-    ""
-  ).toLowerCase();
+    "";
+
+  return String(role).toLowerCase();
 }
 
 export function AuthProvider({ children }) {
+  const [session, setSession] = useState(null);
   const [user, setUser] = useState(null);
   const [membership, setMembership] = useState(null);
+  const [memberships, setMemberships] = useState([]);
   const [hospital, setHospital] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const applyUser = useCallback((userData) => {
-    const normalizedUser = userData || null;
-
-    const activeMembership = extractMembership(normalizedUser);
-
-    const currentHospital =
-      normalizedUser?.current_hospital ||
-      normalizedUser?.hospital ||
-      activeMembership?.hospital ||
-      null;
-
-    setUser(normalizedUser);
-    setMembership(activeMembership);
-    setHospital(currentHospital);
+  const clearUser = useCallback(() => {
+    setUser(null);
+    setMembership(null);
+    setMemberships([]);
+    setHospital(null);
   }, []);
+
+  const applyUser = useCallback((result) => {
+    const userData = extractUser(result);
+    const userMemberships = extractMemberships(
+      result,
+      userData
+    );
+
+    const activeMembership = extractMembership(
+      result,
+      userData,
+      userMemberships
+    );
+
+    const userHospital = extractHospital(
+      result,
+      userData,
+      activeMembership
+    );
+
+    setUser(userData);
+    setMemberships(userMemberships);
+    setMembership(activeMembership);
+    setHospital(userHospital);
+
+    return userData;
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    const {
+      data: { session: currentSession },
+      error
+    } = await supabase.auth.getSession();
+
+    if (error) {
+      throw error;
+    }
+
+    if (!currentSession) {
+      setSession(null);
+      clearUser();
+      return null;
+    }
+
+    setSession(currentSession);
+
+    const result = await authApi.me();
+    const userData = applyUser(result);
+
+    return userData;
+  }, [applyUser, clearUser]);
 
   const login = useCallback(async (credentials) => {
     const result = await authApi.login(credentials);
 
-    const token =
-      result?.access_token ||
-      result?.access ||
-      result?.token;
+    setSession(result.session);
 
-    if (!token) {
-      throw new Error("The server did not return an access token.");
-    }
+    const profile = await authApi.me();
 
-    saveToken(token);
-
-    try {
-      let userData = extractUser(result);
-
-      if (
-        !userData ||
-        (!userData.id && !userData.profile_id)
-      ) {
-        const profileResult = await authApi.me();
-        userData = extractUser(profileResult);
-      }
-
-      if (!userData) {
-        throw new Error("Unable to load your account profile.");
-      }
-
-      applyUser(userData);
-
-      return userData;
-    } catch (error) {
-      clearToken();
-      setUser(null);
-      setMembership(null);
-      setHospital(null);
-      throw error;
-    }
+    return applyUser(profile);
   }, [applyUser]);
 
   const register = useCallback(async (details) => {
-    return authApi.register(details);
-  }, []);
+    const result = await authApi.register(details);
+
+    if (result.session) {
+      setSession(result.session);
+
+      try {
+        const profile = await authApi.me();
+        applyUser(profile);
+      } catch (error) {
+        clearUser();
+        throw error;
+      }
+    }
+
+    return result;
+  }, [applyUser, clearUser]);
 
   const logout = useCallback(async () => {
     try {
       await authApi.logout();
-    } catch (error) {
-      console.error("Server logout failed:", error);
     } finally {
-      clearToken();
-      setUser(null);
-      setMembership(null);
-      setHospital(null);
+      setSession(null);
+      clearUser();
     }
-  }, []);
-
-  const refreshUser = useCallback(async () => {
-    if (!getToken()) {
-      setUser(null);
-      setMembership(null);
-      setHospital(null);
-      return null;
-    }
-
-    try {
-      const result = await authApi.me();
-      const userData = extractUser(result);
-
-      if (!userData) {
-        throw new Error("Unable to load your account profile.");
-      }
-
-      applyUser(userData);
-
-      return userData;
-    } catch (error) {
-      clearToken();
-      setUser(null);
-      setMembership(null);
-      setHospital(null);
-      throw error;
-    }
-  }, [applyUser]);
+  }, [clearUser]);
 
   useEffect(() => {
     let active = true;
 
+    const loadProfile = async (currentSession) => {
+      if (!currentSession) {
+        if (active) {
+          clearUser();
+        }
+
+        return;
+      }
+
+      try {
+        const result = await authApi.me();
+
+        if (active) {
+          applyUser(result);
+        }
+      } catch (error) {
+        if (active) {
+          clearUser();
+        }
+      }
+    };
+
     const initialize = async () => {
       try {
-        if (!getToken()) {
+        const {
+          data: { session: currentSession },
+          error
+        } = await supabase.auth.getSession();
+
+        if (error) {
+          throw error;
+        }
+
+        if (!active) {
           return;
         }
 
-        const result = await authApi.me();
-        const userData = extractUser(result);
+        setSession(currentSession);
 
-        if (active && userData) {
-          applyUser(userData);
-        } else if (active) {
-          clearToken();
+        if (currentSession) {
+          await loadProfile(currentSession);
         }
       } catch (error) {
-        clearToken();
-
         if (active) {
-          setUser(null);
-          setMembership(null);
-          setHospital(null);
+          setSession(null);
+          clearUser();
         }
       } finally {
         if (active) {
@@ -193,46 +244,86 @@ export function AuthProvider({ children }) {
       }
     };
 
+    const {
+      data: { subscription }
+    } = supabase.auth.onAuthStateChange(
+      (event, currentSession) => {
+        if (!active) {
+          return;
+        }
+
+        setSession(currentSession);
+
+        if (event === "SIGNED_OUT" || !currentSession) {
+          clearUser();
+          setLoading(false);
+          return;
+        }
+
+        if (
+          event === "SIGNED_IN" ||
+          event === "TOKEN_REFRESHED" ||
+          event === "USER_UPDATED"
+        ) {
+          Promise.resolve().then(() =>
+            loadProfile(currentSession)
+          );
+        }
+      }
+    );
+
     initialize();
 
     return () => {
       active = false;
+      subscription.unsubscribe();
     };
-  }, [applyUser]);
+  }, [applyUser, clearUser]);
 
-  const role = extractRole(user, membership);
-
-  const memberships = useMemo(
-    () => user?.memberships || (membership ? [membership] : []),
-    [user, membership]
-  );
+  const role = extractRole(membership, user);
 
   const isPlatformAdmin =
-    role === "platform_admin";
+    role === "platform_admin" ||
+    user?.is_platform_admin === true ||
+    user?.platform_admin === true;
 
-  const isAuthenticated =
-    Boolean(user && getToken());
+  const isAuthenticated = Boolean(
+    session?.access_token
+  );
 
-  const value = {
-    user,
-    membership,
-    memberships,
-    hospital,
-    role,
-    loading,
-    isAuthenticated,
-    isPlatformAdmin,
-    login,
-    register,
-    logout,
-    refreshUser,
-    setMembership: (nextMembership) => {
-      setMembership(nextMembership);
-      setHospital(
-        nextMembership?.hospital || null
-      );
-    }
-  };
+  const value = useMemo(
+    () => ({
+      session,
+      user,
+      membership,
+      memberships,
+      hospital,
+      role,
+      isPlatformAdmin,
+      isAuthenticated,
+      loading,
+      login,
+      register,
+      logout,
+      refreshUser,
+      setMembership
+    }),
+    [
+      session,
+      user,
+      membership,
+      memberships,
+      hospital,
+      role,
+      isPlatformAdmin,
+      isAuthenticated,
+      loading,
+      login,
+      register,
+      logout,
+      refreshUser
+    ]
+  );
 
   return (
     <AuthContext.Provider value={value}>
@@ -246,7 +337,7 @@ export function useAuth() {
 
   if (!context) {
     throw new Error(
-      "useAuth must be used inside AuthProvider"
+      "useAuth must be used inside AuthProvider."
     );
   }
 
