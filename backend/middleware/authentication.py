@@ -16,7 +16,7 @@ def authentication_required(function):
         if not authorization:
             return jsonify({
                 "success": False,
-                "error": "Authentication token is required"
+                "message": "Authentication token is required."
             }), 401
 
         scheme, separator, token = authorization.partition(" ")
@@ -24,23 +24,22 @@ def authentication_required(function):
         if (
             not separator
             or scheme.lower() != "bearer"
-            or not token
+            or not token.strip()
         ):
             return jsonify({
                 "success": False,
-                "error": "Invalid authorization header"
+                "message": "Invalid authorization header."
             }), 401
 
         token = token.strip()
 
         if (
-            not token
-            or len(token) > MAX_TOKEN_LENGTH
+            len(token) > MAX_TOKEN_LENGTH
             or any(character.isspace() for character in token)
         ):
             return jsonify({
                 "success": False,
-                "error": "Invalid authentication token"
+                "message": "Invalid authentication token."
             }), 401
 
         try:
@@ -48,12 +47,12 @@ def authentication_required(function):
 
             if client is None:
                 current_app.logger.error(
-                    "Supabase authentication client is unavailable"
+                    "Supabase authentication client is unavailable."
                 )
 
                 return jsonify({
                     "success": False,
-                    "error": "Authentication service is unavailable"
+                    "message": "Authentication service is unavailable."
                 }), 503
 
             response = client.auth.get_user(token)
@@ -73,7 +72,7 @@ def authentication_required(function):
             if not authenticated_user or not user_id:
                 return jsonify({
                     "success": False,
-                    "error": "Invalid or expired authentication token"
+                    "message": "Invalid or expired authentication token."
                 }), 401
 
             g.current_user = authenticated_user
@@ -82,12 +81,12 @@ def authentication_required(function):
 
         except Exception:
             current_app.logger.exception(
-                "Supabase authentication verification failed"
+                "Supabase authentication verification failed."
             )
 
             return jsonify({
                 "success": False,
-                "error": "Authentication verification failed"
+                "message": "Authentication verification failed."
             }), 401
 
         return function(*args, **kwargs)
