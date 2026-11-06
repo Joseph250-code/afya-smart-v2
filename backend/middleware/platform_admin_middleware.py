@@ -1,3 +1,4 @@
+
 from functools import wraps
 
 from flask import jsonify, g, current_app
@@ -15,6 +16,8 @@ def _error(message, status):
 def platform_admin_required(function):
     @wraps(function)
     def decorated(*args, **kwargs):
+
+        # Ensure the user has already been authenticated.
         user_id = getattr(
             g,
             "current_user_id",
@@ -40,6 +43,7 @@ def platform_admin_required(function):
                     503
                 )
 
+            # Check for an explicit platform administrator assignment.
             response = (
                 database
                 .table("platform_admin_assignments")
@@ -57,6 +61,8 @@ def platform_admin_required(function):
                     403
                 )
 
+            # Store verified platform administrator status
+            # in the current request context.
             g.is_platform_admin = True
 
             return function(*args, **kwargs)
