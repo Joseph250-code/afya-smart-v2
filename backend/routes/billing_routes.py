@@ -1,3 +1,4 @@
+from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, jsonify, request, g
 
@@ -15,11 +16,11 @@ billing_bp = Blueprint(
 
 
 def _user_id():
-    if getattr(g, "current_user_id", None):
-        return g.current_user_id
+    for attribute in ("current_user_id", "user_id"):
+        value = getattr(g, attribute, None)
 
-    if getattr(g, "user_id", None):
-        return g.user_id
+        if value:
+            return value
 
     user = getattr(g, "current_user", None)
 
@@ -27,7 +28,7 @@ def _user_id():
         return user.get("id") or user.get("profile_id")
 
     if user:
-        return getattr(user, "id", None)
+        return getattr(user, "id", None) or getattr(user, "profile_id", None)
 
     return None
 
@@ -38,13 +39,16 @@ def _role_code():
     if isinstance(membership, dict):
         role = membership.get("role")
 
-        if isinstance(role, dict):
-            return role.get("code")
+    else:
+        role = getattr(membership, "role", None)
 
-        if isinstance(role, str):
-            return role
+    if isinstance(role, dict):
+        return role.get("code")
 
-    return None
+    if isinstance(role, str):
+        return role
+
+    return getattr(role, "code", None)
 
 
 def _error(message, status=400):
@@ -71,20 +75,74 @@ def _request_data():
     return data
 
 
+def _require_user():
+    user_id = _user_id()
+
+    if not user_id:
+        raise PermissionError("Authenticated user could not be identified")
+
+    return user_id
+
+
+def _limit(default=100, maximum=500):
+    try:
+        value = int(request.args.get("limit", default))
+
+    except (TypeError, ValueError):
+        raise ValueError("Limit must be a valid integer")
+
+    if value < 1 or value > maximum:
+        raise ValueError(f"Limit must be between 1 and {maximum}")
+
+    return value
+
+
+def _patient_invoices():
+    return BillingService.get_patient_invoices(
+        g.current_hospital_id,
+        _require_user(),
+        _limit()
+    )
+
+
+def _outstanding_patient_invoices():
+    invoices = _patient_invoices()
+
+    outstanding = [
+        invoice
+        for invoice in invoices
+        if invoice.get("invoice_status") in {
+            "issued",
+            "partially_paid",
+            "overdue"
+        }
+    ]
+
+    total = sum(
+        (
+            Decimal(str(invoice.get("balance_due", 0)))
+            for invoice in outstanding
+        ),
+        Decimal("0.00")
+    )
+
+    return {
+        "invoices": outstanding,
+        "count": len(outstanding),
+        "total_outstanding": float(total),
+        "currency": "KES"
+    }
+
+
 @billing_bp.route("/invoices", methods=["POST"])
 @authentication_required
 @hospital_access_required
 @permission_required("payments.manage")
 def create_invoice():
     try:
-        user_id = _user_id()
-
-        if not user_id:
-            return _error("Authenticated user could not be identified", 401)
-
         invoice = BillingService.create_invoice(
             g.current_hospital_id,
-            user_id,
+            _require_user(),
             _request_data()
         )
 
@@ -93,6 +151,9 @@ def create_invoice():
             "Invoice created and issued successfully",
             201
         )
+
+    except PermissionError as error:
+        return _error(error, 401)
 
     except ValueError as error:
         return _error(error)
@@ -107,26 +168,24 @@ def create_invoice():
 @permission_required("payments.view")
 def list_invoices():
     try:
-        role_code = _role_code()
+        if _role_code() == "patient":
+            invoices = _patient_invoices()
 
-        if role_code == "patient":
-            invoices = BillingService.get_patient_invoices(
-                g.current_hospital_id,
-                _user_id(),
-                request.args.get("limit", 100)
-            )
         else:
             invoices = BillingService.list_invoices(
                 g.current_hospital_id,
                 patient_id=request.args.get("patient_id"),
                 invoice_status=request.args.get("status"),
-                limit=request.args.get("limit", 100)
+                limit=_limit()
             )
 
         return _success({
             "invoices": invoices,
             "count": len(invoices)
         }, "Invoices retrieved successfully")
+
+    except PermissionError as error:
+        return _error(error, 401)
 
     except ValueError as error:
         return _error(error)
@@ -141,16 +200,15 @@ def list_invoices():
 @permission_required("payments.view")
 def my_invoices():
     try:
-        invoices = BillingService.get_patient_invoices(
-            g.current_hospital_id,
-            _user_id(),
-            request.args.get("limit", 100)
-        )
+        invoices = _patient_invoices()
 
         return _success({
             "invoices": invoices,
             "count": len(invoices)
         }, "Your invoices retrieved successfully")
+
+    except PermissionError as error:
+        return _error(error, 401)
 
     except ValueError as error:
         return _error(error)
@@ -170,10 +228,14 @@ def get_invoice(invoice_id):
             invoice_id
         )
 
+        if not invoice:
+            return _error("Invoice not found", 404)
+
         if _role_code() == "patient":
+            user_id = _require_user()
             patient = invoice.get("patients") or {}
 
-            if str(patient.get("profile_id")) != str(_user_id()):
+            if str(patient.get("profile_id")) != str(user_id):
                 return _error("Invoice not found", 404)
 
         return _success(
@@ -181,8 +243,12 @@ def get_invoice(invoice_id):
             "Invoice retrieved successfully"
         )
 
+    except PermissionError as error:
+        return _error(error, 401)
+
     except ValueError as error:
-        return _error(error, 404 if str(error) == "Invoice not found" else 400)
+        status = 404 if str(error) == "Invoice not found" else 400
+        return _error(error, status)
 
     except Exception:
         return _error("Unable to retrieve invoice", 500)
@@ -195,36 +261,7 @@ def get_invoice(invoice_id):
 def outstanding_balances():
     try:
         if _role_code() == "patient":
-            patient_invoices = BillingService.get_patient_invoices(
-                g.current_hospital_id,
-                _user_id(),
-                500
-            )
-
-            result = {
-                "invoices": [
-                    invoice for invoice in patient_invoices
-                    if invoice.get("invoice_status") in {
-                        "issued",
-                        "partially_paid",
-                        "overdue"
-                    }
-                ]
-            }
-
-            from decimal import Decimal
-
-            result["count"] = len(result["invoices"])
-            result["total_outstanding"] = float(
-                sum(
-                    (
-                        Decimal(str(invoice.get("balance_due", 0)))
-                        for invoice in result["invoices"]
-                    ),
-                    Decimal("0.00")
-                )
-            )
-            result["currency"] = "KES"
+            result = _outstanding_patient_invoices()
 
         else:
             result = BillingService.outstanding_balances(
@@ -237,7 +274,10 @@ def outstanding_balances():
             "Outstanding balances retrieved successfully"
         )
 
-    except ValueError as error:
+    except PermissionError as error:
+        return _error(error, 401)
+
+    except (ValueError, InvalidOperation) as error:
         return _error(error)
 
     except Exception:
@@ -261,7 +301,8 @@ def cancel_invoice(invoice_id):
         )
 
     except ValueError as error:
-        return _error(error)
+        status = 404 if str(error) == "Invoice not found" else 400
+        return _error(error, status)
 
     except Exception:
         return _error("Unable to cancel invoice", 500)
