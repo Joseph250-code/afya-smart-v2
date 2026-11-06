@@ -1,4 +1,3 @@
-
 from functools import wraps
 
 from flask import request, jsonify, g, current_app
@@ -6,20 +5,39 @@ from flask import request, jsonify, g, current_app
 from ..extensions import get_supabase_public
 
 
+MAX_TOKEN_LENGTH = 8192
+
+
 def authentication_required(function):
     @wraps(function)
     def decorated(*args, **kwargs):
         authorization = request.headers.get("Authorization", "")
 
-        if not authorization.startswith("Bearer "):
+        if not authorization:
             return jsonify({
                 "success": False,
                 "error": "Authentication token is required"
             }), 401
 
-        token = authorization.split(" ", 1)[1].strip()
+        scheme, separator, token = authorization.partition(" ")
 
-        if not token:
+        if (
+            not separator
+            or scheme.lower() != "bearer"
+            or not token
+        ):
+            return jsonify({
+                "success": False,
+                "error": "Invalid authorization header"
+            }), 401
+
+        token = token.strip()
+
+        if (
+            not token
+            or len(token) > MAX_TOKEN_LENGTH
+            or any(character.isspace() for character in token)
+        ):
             return jsonify({
                 "success": False,
                 "error": "Invalid authentication token"
@@ -27,26 +45,49 @@ def authentication_required(function):
 
         try:
             client = get_supabase_public()
+
+            if client is None:
+                current_app.logger.error(
+                    "Supabase authentication client is unavailable"
+                )
+
+                return jsonify({
+                    "success": False,
+                    "error": "Authentication service is unavailable"
+                }), 503
+
             response = client.auth.get_user(token)
 
-            if not response or not response.user:
+            authenticated_user = getattr(
+                response,
+                "user",
+                None
+            )
+
+            user_id = getattr(
+                authenticated_user,
+                "id",
+                None
+            )
+
+            if not authenticated_user or not user_id:
                 return jsonify({
                     "success": False,
                     "error": "Invalid or expired authentication token"
                 }), 401
 
-            g.current_user = response.user
-            g.current_user_id = response.user.id
+            g.current_user = authenticated_user
+            g.current_user_id = str(user_id)
             g.access_token = token
 
         except Exception:
             current_app.logger.exception(
-                "Authentication verification failed"
+                "Supabase authentication verification failed"
             )
 
             return jsonify({
                 "success": False,
-                "error": "Authentication failed"
+                "error": "Authentication verification failed"
             }), 401
 
         return function(*args, **kwargs)
