@@ -45,33 +45,26 @@ export default function DashboardPage() {
     .replaceAll("-", "_")
     .replaceAll(" ", "_");
 
-  const Dashboard = dashboardComponents[normalizedRole];
-
-  if (!Dashboard) {
-    return (
-      <main className="dashboard-content">
-        <section className="dashboard-page-heading">
-          <div>
-            <h1>Workspace unavailable</h1>
-            <p>
-              Your account does not currently have a supported dashboard role.
-              Contact your hospital administrator for assistance.
-            </p>
-          </div>
-        </section>
-        <p>
-          Account role: {normalizedRole || "Not assigned"}
-        </p>
-      </main>
-    );
-  }
-
   if (
     normalizedRole !== "platform_admin" &&
     membership?.membership_status &&
     membership.membership_status !== "active"
   ) {
     return <Navigate to="/pending-approval" replace />;
+  }
+
+  const Dashboard = dashboardComponents[normalizedRole];
+
+  if (!Dashboard) {
+    return (
+      <div className="loading-screen">
+        <h2>Dashboard unavailable</h2>
+        <p>
+          Your account does not have a supported dashboard role.
+          Contact your administrator.
+        </p>
+      </div>
+    );
   }
 
   return <Dashboard />;
