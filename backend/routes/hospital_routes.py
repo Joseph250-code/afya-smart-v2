@@ -7,7 +7,11 @@ from ..middleware.hospital_middleware import hospital_access_required
 from ..middleware.permission_middleware import permission_required
 
 
-hospital_bp = Blueprint("hospitals", __name__, url_prefix="/api/hospitals")
+hospital_bp = Blueprint(
+    "hospitals",
+    __name__,
+    url_prefix="/api/hospitals"
+)
 
 
 def _user_id():
@@ -27,8 +31,9 @@ def _user_id():
         return current_user.get("id") or current_user.get("user_id")
 
     if current_user:
-        return getattr(current_user, "id", None) or getattr(
-            current_user, "user_id", None
+        return (
+            getattr(current_user, "id", None)
+            or getattr(current_user, "user_id", None)
         )
 
     return None
@@ -117,7 +122,10 @@ def list_hospitals():
             offset=offset
         )
 
-        return _success(hospitals, "Hospitals retrieved successfully")
+        return _success(
+            hospitals,
+            "Hospitals retrieved successfully"
+        )
 
     except Exception as error:
         return _handle_error(error)
@@ -132,7 +140,10 @@ def get_hospital(hospital_id):
             _user_id()
         )
 
-        return _success(hospital, "Hospital retrieved successfully")
+        return _success(
+            hospital,
+            "Hospital retrieved successfully"
+        )
 
     except Exception as error:
         return _handle_error(error)
@@ -150,27 +161,9 @@ def update_hospital(hospital_id):
             _user_id()
         )
 
-        return _success(hospital, "Hospital updated successfully")
-
-    except Exception as error:
-        return _handle_error(error)
-
-
-@hospital_bp.route("/<hospital_id>/review", methods=["POST"])
-@authentication_required
-def review_hospital(hospital_id):
-    try:
-        data = _request_data()
-
-        hospital = HospitalService.review_hospital(
-            hospital_id,
-            data.get("action"),
-            _user_id()
-        )
-
         return _success(
             hospital,
-            "Hospital status updated successfully"
+            "Hospital updated successfully"
         )
 
     except Exception as error:
@@ -225,7 +218,10 @@ def list_memberships(hospital_id):
         return _handle_error(error)
 
 
-@hospital_bp.route("/memberships/<membership_id>/review", methods=["POST"])
+@hospital_bp.route(
+    "/memberships/<membership_id>/review",
+    methods=["POST"]
+)
 @authentication_required
 def review_membership(membership_id):
     try:
@@ -246,7 +242,10 @@ def review_membership(membership_id):
         return _handle_error(error)
 
 
-@hospital_bp.route("/memberships/<membership_id>/primary", methods=["PATCH"])
+@hospital_bp.route(
+    "/memberships/<membership_id>/primary",
+    methods=["PATCH"]
+)
 @authentication_required
 def set_primary_membership(membership_id):
     try:
@@ -264,7 +263,10 @@ def set_primary_membership(membership_id):
         return _handle_error(error)
 
 
-@hospital_bp.route("/memberships/<membership_id>", methods=["DELETE"])
+@hospital_bp.route(
+    "/memberships/<membership_id>",
+    methods=["DELETE"]
+)
 @authentication_required
 def remove_membership(membership_id):
     try:
@@ -282,7 +284,10 @@ def remove_membership(membership_id):
         return _handle_error(error)
 
 
-@hospital_bp.route("/<hospital_id>/departments", methods=["POST"])
+@hospital_bp.route(
+    "/<hospital_id>/departments",
+    methods=["POST"]
+)
 @authentication_required
 @hospital_access_required
 @permission_required("hospital.departments.manage")
@@ -304,7 +309,10 @@ def create_department(hospital_id):
         return _handle_error(error)
 
 
-@hospital_bp.route("/<hospital_id>/departments", methods=["GET"])
+@hospital_bp.route(
+    "/<hospital_id>/departments",
+    methods=["GET"]
+)
 @authentication_required
 @hospital_access_required
 def list_departments(hospital_id):
@@ -328,7 +336,10 @@ def list_departments(hospital_id):
         return _handle_error(error)
 
 
-@hospital_bp.route("/departments/<department_id>", methods=["PATCH"])
+@hospital_bp.route(
+    "/departments/<department_id>",
+    methods=["PATCH"]
+)
 @authentication_required
 def update_department(department_id):
     try:
@@ -347,7 +358,10 @@ def update_department(department_id):
         return _handle_error(error)
 
 
-@hospital_bp.route("/departments/<department_id>", methods=["DELETE"])
+@hospital_bp.route(
+    "/departments/<department_id>",
+    methods=["DELETE"]
+)
 @authentication_required
 def delete_department(department_id):
     try:
@@ -363,43 +377,3 @@ def delete_department(department_id):
 
     except Exception as error:
         return _handle_error(error)
-
-
-@hospital_bp.route("/platform-admins", methods=["POST"])
-@authentication_required
-def assign_platform_admin():
-    try:
-        data = _request_data()
-
-        assignment = HospitalService.assign_platform_admin(
-            data.get("profile_id"),
-            _user_id()
-        )
-
-        return _success(
-            assignment,
-            "Platform administrator assigned successfully",
-            201
-        )
-
-    except Exception as error:
-        return _handle_error(error)
-
-
-@hospital_bp.route("/platform-admins/<profile_id>", methods=["DELETE"])
-@authentication_required
-def remove_platform_admin(profile_id):
-    try:
-        removed = HospitalService.remove_platform_admin(
-            profile_id,
-            _user_id()
-        )
-
-        return _success(
-            {"removed": removed},
-            "Platform administrator access removed successfully"
-        )
-
-    except Exception as error:
-        return _handle_error(error)
-
