@@ -1,3 +1,4 @@
+
 from flask import (
     Blueprint,
     jsonify,
@@ -43,7 +44,53 @@ def current_hospital():
 
 
 def current_user():
-    return g.current_user_id
+    user_id = getattr(g, "current_user_id", None)
+
+    if not user_id:
+        user = getattr(g, "current_user", None)
+
+        if user:
+            user_id = getattr(user, "id", None)
+
+            if not user_id and isinstance(user, dict):
+                user_id = user.get("id")
+
+    if not user_id:
+        raise ValueError(
+            "Authenticated user could not be identified"
+        )
+
+    return user_id
+
+
+def request_data():
+    data = request.get_json(silent=True)
+
+    if data is None:
+        return {}
+
+    if not isinstance(data, dict):
+        raise ValueError(
+            "Request body must be a JSON object"
+        )
+
+    return data
+
+
+def query_boolean(name, default=True):
+    value = request.args.get(name)
+
+    if value is None:
+        return default
+
+    value = value.lower()
+
+    if value not in {"true", "false"}:
+        raise ValueError(
+            f"{name} must be true or false"
+        )
+
+    return value == "true"
 
 
 @pharmacy_bp.get("/medicines")
@@ -55,13 +102,13 @@ def list_medicines():
         medicines = PharmacyService.list_medicines(
             current_hospital(),
             search=request.args.get("search"),
-            active_only=request.args.get(
-                "active_only",
-                "true"
-            ).lower() == "true"
+            active_only=query_boolean("active_only")
         )
 
         return success(medicines)
+
+    except ValueError as error:
+        return failure(error)
 
     except Exception:
         current_app.logger.exception(
@@ -82,7 +129,7 @@ def create_medicine():
         medicine = PharmacyService.create_medicine(
             current_hospital(),
             current_user(),
-            request.get_json(silent=True) or {}
+            request_data()
         )
 
         return success(
@@ -139,7 +186,7 @@ def update_medicine(medicine_id):
         medicine = PharmacyService.update_medicine(
             current_hospital(),
             medicine_id,
-            request.get_json(silent=True) or {}
+            request_data()
         )
 
         return success(
@@ -168,13 +215,13 @@ def list_suppliers():
     try:
         suppliers = PharmacyService.list_suppliers(
             current_hospital(),
-            active_only=request.args.get(
-                "active_only",
-                "true"
-            ).lower() == "true"
+            active_only=query_boolean("active_only")
         )
 
         return success(suppliers)
+
+    except ValueError as error:
+        return failure(error)
 
     except Exception:
         current_app.logger.exception(
@@ -194,7 +241,7 @@ def create_supplier():
     try:
         supplier = PharmacyService.create_supplier(
             current_hospital(),
-            request.get_json(silent=True) or {}
+            request_data()
         )
 
         return success(
@@ -225,7 +272,7 @@ def update_supplier(supplier_id):
         supplier = PharmacyService.update_supplier(
             current_hospital(),
             supplier_id,
-            request.get_json(silent=True) or {}
+            request_data()
         )
 
         return success(
@@ -255,7 +302,7 @@ def receive_stock():
         result = PharmacyService.receive_stock(
             current_hospital(),
             current_user(),
-            request.get_json(silent=True) or {}
+            request_data()
         )
 
         return success(
@@ -286,7 +333,7 @@ def adjust_stock():
         result = PharmacyService.adjust_stock(
             current_hospital(),
             current_user(),
-            request.get_json(silent=True) or {}
+            request_data()
         )
 
         return success(
@@ -315,13 +362,16 @@ def stock_levels():
     try:
         rows = PharmacyService.get_stock_levels(
             current_hospital(),
-            low_stock_only=request.args.get(
+            low_stock_only=query_boolean(
                 "low_stock",
-                "false"
-            ).lower() == "true"
+                False
+            )
         )
 
         return success(rows)
+
+    except ValueError as error:
+        return failure(error)
 
     except Exception:
         current_app.logger.exception(
@@ -342,13 +392,16 @@ def stock_batches():
         rows = PharmacyService.get_stock_batches(
             current_hospital(),
             medicine_id=request.args.get("medicine_id"),
-            include_expired=request.args.get(
+            include_expired=query_boolean(
                 "include_expired",
-                "false"
-            ).lower() == "true"
+                False
+            )
         )
 
         return success(rows)
+
+    except ValueError as error:
+        return failure(error)
 
     except Exception:
         current_app.logger.exception(
@@ -374,10 +427,8 @@ def stock_movements():
 
         return success(rows)
 
-    except (ValueError, TypeError):
-        return failure(
-            "Invalid movement limit"
-        )
+    except ValueError as error:
+        return failure(error)
 
     except Exception:
         current_app.logger.exception(
@@ -424,10 +475,8 @@ def expiry_alerts():
 
         return success(rows)
 
-    except (ValueError, TypeError):
-        return failure(
-            "Invalid expiry alert period"
-        )
+    except ValueError as error:
+        return failure(error)
 
     except Exception:
         current_app.logger.exception(
@@ -467,15 +516,22 @@ def expired_stock():
 @permission_required("prescriptions.dispense")
 def dispense_prescription():
     try:
+        data = request_data()
+
+        if not data.get("prescription_id"):
+            return failure(
+                "prescription_id is required"
+            )
+
         result = PharmacyService.dispense(
             current_hospital(),
             current_user(),
-            request.get_json(silent=True) or {}
+            data
         )
 
         return success(
             result,
-            "Prescription item dispensed"
+            "Prescription dispensed successfully"
         )
 
     except ValueError as error:
@@ -496,10 +552,10 @@ def dispense_prescription():
 )
 @authentication_required
 @hospital_access_required
-@permission_required("prescriptions.create")
+@permission_required("pharmacy.manage")
 def link_prescription_medicine(prescription_item_id):
     try:
-        data = request.get_json(silent=True) or {}
+        data = request_data()
 
         result = PharmacyService.link_prescription_item(
             current_hospital(),
