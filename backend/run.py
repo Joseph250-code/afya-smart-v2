@@ -1,14 +1,9 @@
-
 import os
 
 from . import create_app
-from .routes.hospital_routes import hospital_bp
 
 
 app = create_app()
-
-if hospital_bp.name not in app.blueprints:
-    app.register_blueprint(hospital_bp)
 
 
 if __name__ == "__main__":
