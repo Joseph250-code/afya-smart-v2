@@ -1,6 +1,12 @@
+
 from functools import wraps
 
-from flask import jsonify, g, current_app, request
+from flask import (
+    jsonify,
+    g,
+    current_app,
+    request
+)
 
 from ..extensions import get_supabase_admin
 
@@ -12,49 +18,62 @@ def _error(message, status):
     }), status
 
 
-def _user_id():
-    return getattr(g, "current_user_id", None)
+def _get_requested_hospital_id(kwargs):
+    hospital_id = kwargs.get("hospital_id")
 
+    if hospital_id:
+        return str(hospital_id)
 
-def _hospital_id(args, kwargs):
-    value = kwargs.get("hospital_id")
+    hospital_id = request.args.get("hospital_id")
 
-    if value:
-        return str(value)
-
-    value = request.args.get("hospital_id")
-
-    if value:
-        return str(value)
+    if hospital_id:
+        return str(hospital_id)
 
     data = request.get_json(silent=True)
 
     if isinstance(data, dict):
-        value = data.get("hospital_id")
+        hospital_id = data.get("hospital_id")
 
-        if value:
-            return str(value)
+        if hospital_id:
+            return str(hospital_id)
 
     return None
+
+
+def _resolve_department_hospital(database, department_id):
+    if not department_id:
+        return None
+
+    response = (
+        database
+        .table("departments")
+        .select("hospital_id")
+        .eq("id", str(department_id))
+        .maybe_single()
+        .execute()
+    )
+
+    department = response.data
+
+    if not department:
+        return None
+
+    return department.get("hospital_id")
 
 
 def hospital_access_required(function):
     @wraps(function)
     def decorated(*args, **kwargs):
-        user_id = _user_id()
+        user_id = getattr(
+            g,
+            "current_user_id",
+            None
+        )
 
         if not user_id:
             return _error(
                 "Authentication required.",
                 401
-            )
-
-        hospital_id = _hospital_id(args, kwargs)
-
-        if not hospital_id:
-            return _error(
-                "Hospital context is required.",
-                400
             )
 
         try:
@@ -68,6 +87,24 @@ def hospital_access_required(function):
                 return _error(
                     "Hospital access service unavailable.",
                     503
+                )
+
+            hospital_id = _get_requested_hospital_id(kwargs)
+
+            # Department-specific routes may not contain hospital_id.
+            if not hospital_id:
+                department_id = kwargs.get("department_id")
+
+                if department_id:
+                    hospital_id = _resolve_department_hospital(
+                        database,
+                        department_id
+                    )
+
+            if not hospital_id:
+                return _error(
+                    "Hospital context is required.",
+                    400
                 )
 
             hospital_response = (
@@ -114,9 +151,9 @@ def hospital_access_required(function):
                     403
                 )
 
-            g.current_hospital_id = hospital_id
-            g.current_memberships = memberships
+            g.current_hospital_id = str(hospital_id)
             g.current_hospital = hospital
+            g.current_memberships = memberships
 
             return function(*args, **kwargs)
 
