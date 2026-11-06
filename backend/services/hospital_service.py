@@ -28,7 +28,8 @@ class HospitalService:
     }
 
     PROTECTED_ROLES = {
-        "platform_admin"
+        "platform_admin",
+        "hospital_admin"
     }
 
     @staticmethod
@@ -79,7 +80,11 @@ class HospitalService:
 
     @staticmethod
     def _slugify(value):
-        slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+        slug = re.sub(
+            r"[^a-z0-9]+",
+            "-",
+            value.lower()
+        ).strip("-")
 
         if not slug:
             raise ValueError("A valid hospital name is required")
@@ -105,7 +110,15 @@ class HospitalService:
         if not response.data:
             raise ValueError("User profile was not found")
 
-        return response.data[0]
+        profile = response.data[0]
+
+        if profile.get("account_status") not in {
+            "active",
+            "verified"
+        }:
+            raise ValueError("This user account is not active")
+
+        return profile
 
     @staticmethod
     def _get_role(role_id=None, role_code=None):
@@ -118,7 +131,10 @@ class HospitalService:
         if role_id:
             query = query.eq(
                 "id",
-                HospitalService._validate_uuid(role_id, "role ID")
+                HospitalService._validate_uuid(
+                    role_id,
+                    "role ID"
+                )
             )
         elif role_code:
             query = query.eq("code", role_code)
@@ -163,12 +179,15 @@ class HospitalService:
             profile_id,
             "profile ID"
         )
+
         hospital_id = HospitalService._validate_uuid(
             hospital_id,
             "hospital ID"
         )
 
-        role = HospitalService._get_role(role_code="hospital_admin")
+        role = HospitalService._get_role(
+            role_code="hospital_admin"
+        )
 
         response = (
             HospitalService._db()
@@ -435,6 +454,10 @@ class HospitalService:
         limit = HospitalService._limit(limit)
         offset = max(0, int(offset))
 
+        if status:
+            if status not in HospitalService.VALID_HOSPITAL_STATUSES:
+                raise ValueError("Invalid hospital status")
+
         if HospitalService._is_platform_admin(requester_id):
             query = (
                 HospitalService._db()
@@ -443,22 +466,23 @@ class HospitalService:
             )
 
             if status:
-                if status not in HospitalService.VALID_HOSPITAL_STATUSES:
-                    raise ValueError("Invalid hospital status")
-
                 query = query.eq("status", status)
 
             if county:
-                query = query.ilike("county", f"%{county.strip()}%")
+                county = HospitalService._validate_text(
+                    county,
+                    "County",
+                    100
+                )
+                query = query.ilike("county", f"%{county}%")
 
-            response = (
+            return (
                 query
                 .order("created_at", desc=True)
                 .range(offset, offset + limit - 1)
                 .execute()
+                .data or []
             )
-
-            return response.data or []
 
         memberships = (
             HospitalService._db()
@@ -470,7 +494,8 @@ class HospitalService:
         )
 
         hospital_ids = list({
-            item["hospital_id"] for item in (memberships.data or [])
+            item["hospital_id"]
+            for item in (memberships.data or [])
         })
 
         if not hospital_ids:
@@ -485,6 +510,14 @@ class HospitalService:
 
         if status:
             query = query.eq("status", status)
+
+        if county:
+            county = HospitalService._validate_text(
+                county,
+                "County",
+                100
+            )
+            query = query.ilike("county", f"%{county}%")
 
         return (
             query
@@ -517,15 +550,13 @@ class HospitalService:
             .execute()
         )
 
-        if not membership.data and hospital["status"] != "active":
-            raise PermissionError(
-                "You cannot access this hospital"
-            )
-
-        if not membership.data and hospital["status"] == "active":
+        if membership.data:
             return hospital
 
-        return hospital
+        if hospital["status"] == "active":
+            return hospital
+
+        raise PermissionError("You cannot access this hospital")
 
     @staticmethod
     def update_hospital(hospital_id, data, requester_id):
@@ -642,13 +673,11 @@ class HospitalService:
         if action == "reactivate" and hospital["status"] != "suspended":
             raise ValueError("Only suspended hospitals can be reactivated")
 
-        new_status = actions[action]
-
         response = (
             HospitalService._db()
             .table("hospitals")
             .update({
-                "status": new_status,
+                "status": actions[action],
                 "updated_at": HospitalService._now()
             })
             .eq("id", hospital["id"])
@@ -659,9 +688,13 @@ class HospitalService:
         if not response.data:
             raise ValueError("Hospital status could not be changed")
 
-        if action == "approve":
+        if action in {"approve", "reject"}:
             admin_role = HospitalService._get_role(
                 role_code="hospital_admin"
+            )
+
+            new_membership_status = (
+                "active" if action == "approve" else "rejected"
             )
 
             membership = (
@@ -677,33 +710,26 @@ class HospitalService:
             )
 
             if membership.data:
+                now = HospitalService._now()
+
+                update_data = {
+                    "membership_status": new_membership_status,
+                    "approved_by": reviewer_id,
+                    "approved_at": now,
+                    "updated_at": now
+                }
+
+                if action == "approve":
+                    update_data["joined_at"] = now
+
                 (
                     HospitalService._db()
                     .table("hospital_memberships")
-                    .update({
-                        "membership_status": "active",
-                        "approved_by": reviewer_id,
-                        "approved_at": HospitalService._now(),
-                        "joined_at": HospitalService._now()
-                    })
+                    .update(update_data)
                     .eq("id", membership.data[0]["id"])
+                    .eq("membership_status", "pending")
                     .execute()
                 )
-
-        if action == "reject":
-            (
-                HospitalService._db()
-                .table("hospital_memberships")
-                .update({
-                    "membership_status": "rejected",
-                    "approved_by": reviewer_id,
-                    "approved_at": HospitalService._now()
-                })
-                .eq("hospital_id", hospital["id"])
-                .eq("user_id", hospital["created_by"])
-                .eq("membership_status", "pending")
-                .execute()
-            )
 
         return response.data[0]
 
@@ -725,10 +751,20 @@ class HospitalService:
                 "Membership requests are only allowed for active hospitals"
             )
 
-        role = HospitalService._get_role(role_code=role_code)
+        role_code = HospitalService._validate_text(
+            role_code,
+            "Role code",
+            100
+        )
+
+        role = HospitalService._get_role(
+            role_code=role_code
+        )
 
         if role["code"] in HospitalService.PROTECTED_ROLES:
-            raise ValueError("This role cannot be requested")
+            raise ValueError(
+                "This role requires direct administrative assignment"
+            )
 
         HospitalService._get_profile(requester_id)
 
@@ -809,7 +845,9 @@ class HospitalService:
             query = query.eq("membership_status", status)
 
         if role_code:
-            role = HospitalService._get_role(role_code=role_code)
+            role = HospitalService._get_role(
+                role_code=role_code
+            )
             query = query.eq("role_id", role["id"])
 
         return (
@@ -831,7 +869,9 @@ class HospitalService:
             "reviewer ID"
         )
 
-        membership = HospitalService._get_membership(membership_id)
+        membership = HospitalService._get_membership(
+            membership_id
+        )
 
         HospitalService._require_hospital_admin(
             reviewer_id,
@@ -849,7 +889,7 @@ class HospitalService:
 
         if role["code"] in HospitalService.PROTECTED_ROLES:
             raise PermissionError(
-                "Platform administrator memberships cannot be managed here"
+                "Protected administrator memberships cannot be managed here"
             )
 
         transitions = {
@@ -870,17 +910,19 @@ class HospitalService:
                 f"{membership['membership_status']}"
             )
 
+        now = HospitalService._now()
+
         update_data = {
             "membership_status": new_status,
-            "updated_at": HospitalService._now()
+            "updated_at": now
         }
 
         if action in {"approve", "reject"}:
             update_data["approved_by"] = reviewer_id
-            update_data["approved_at"] = HospitalService._now()
+            update_data["approved_at"] = now
 
         if action == "approve":
-            update_data["joined_at"] = HospitalService._now()
+            update_data["joined_at"] = now
 
         response = (
             HospitalService._db()
@@ -892,9 +934,7 @@ class HospitalService:
         )
 
         if not response.data:
-            raise ValueError(
-                "Membership status could not be changed"
-            )
+            raise ValueError("Membership status could not be changed")
 
         return response.data[0]
 
@@ -908,7 +948,9 @@ class HospitalService:
             "requester ID"
         )
 
-        membership = HospitalService._get_membership(membership_id)
+        membership = HospitalService._get_membership(
+            membership_id
+        )
 
         HospitalService._require_hospital_admin(
             requester_id,
@@ -923,6 +965,7 @@ class HospitalService:
             .table("hospital_memberships")
             .update({"is_primary": False})
             .eq("user_id", membership["user_id"])
+            .eq("hospital_id", membership["hospital_id"])
             .eq("is_primary", True)
             .execute()
         )
@@ -935,6 +978,7 @@ class HospitalService:
                 "updated_at": HospitalService._now()
             })
             .eq("id", membership["id"])
+            .eq("membership_status", "active")
             .execute()
         )
 
@@ -950,7 +994,9 @@ class HospitalService:
             "requester ID"
         )
 
-        membership = HospitalService._get_membership(membership_id)
+        membership = HospitalService._get_membership(
+            membership_id
+        )
 
         HospitalService._require_hospital_admin(
             requester_id,
@@ -968,7 +1014,7 @@ class HospitalService:
 
         if role["code"] in HospitalService.PROTECTED_ROLES:
             raise PermissionError(
-                "Platform administrator memberships cannot be removed here"
+                "Protected administrator memberships cannot be removed here"
             )
 
         response = (
@@ -1039,23 +1085,21 @@ class HospitalService:
                     "Department head must be an active hospital member"
                 )
 
-        department_data = {
-            "hospital_id": hospital["id"],
-            "name": name,
-            "code": code,
-            "description": description,
-            "status": "active",
-            "head_profile_id": head_profile_id,
-            "created_by": HospitalService._validate_uuid(
-                requester_id,
-                "requester ID"
-            )
-        }
-
         response = (
             HospitalService._db()
             .table("departments")
-            .insert(department_data)
+            .insert({
+                "hospital_id": hospital["id"],
+                "name": name,
+                "code": code,
+                "description": description,
+                "status": "active",
+                "head_profile_id": head_profile_id,
+                "created_by": HospitalService._validate_uuid(
+                    requester_id,
+                    "requester ID"
+                )
+            })
             .execute()
         )
 
@@ -1128,7 +1172,9 @@ class HospitalService:
         if not isinstance(data, dict):
             raise ValueError("Department information must be an object")
 
-        department = HospitalService._get_department(department_id)
+        department = HospitalService._get_department(
+            department_id
+        )
 
         HospitalService._require_hospital_admin(
             requester_id,
@@ -1220,7 +1266,9 @@ class HospitalService:
 
     @staticmethod
     def delete_department(department_id, requester_id):
-        department = HospitalService._get_department(department_id)
+        department = HospitalService._get_department(
+            department_id
+        )
 
         HospitalService._require_hospital_admin(
             requester_id,
@@ -1262,7 +1310,9 @@ class HospitalService:
         )
 
         if existing.data:
-            raise ValueError("This user is already a platform administrator")
+            raise ValueError(
+                "This user is already a platform administrator"
+            )
 
         response = (
             HospitalService._db()
