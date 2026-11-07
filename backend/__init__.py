@@ -3,8 +3,6 @@ from flask import Flask, jsonify
 from flask_cors import CORS
 
 from .config import Config
-from .extensions import init_extensions
-
 from .routes import (
     admin_bp,
     appointment_bp,
@@ -24,36 +22,20 @@ from .routes import (
 
 def create_app():
     app = Flask(__name__)
+
     app.config.from_object(Config)
 
-    if not app.config.get("SECRET_KEY"):
-        raise RuntimeError("FLASK_SECRET_KEY is required.")
-
     Config.validate()
-
-    # Explicitly permitted frontend origins.
-    allowed_origins = {
-        "https://afya-smart-cg0r.onrender.com",
-        "http://localhost:5173",
-    }
-
-    # Support one or multiple frontend URLs from Render.
-    configured_origins = app.config.get("FRONTEND_URL", "")
-
-    if isinstance(configured_origins, str):
-        configured_origins = configured_origins.split(",")
-
-    if configured_origins:
-        for origin in configured_origins:
-            origin = str(origin).strip().rstrip("/")
-            if origin:
-                allowed_origins.add(origin)
 
     CORS(
         app,
         resources={
             r"/api/*": {
-                "origins": sorted(allowed_origins),
+                "origins": [
+                    app.config["FRONTEND_URL"],
+                    "http://localhost:5173",
+                    "http://127.0.0.1:5173",
+                ],
                 "methods": [
                     "GET",
                     "POST",
@@ -65,18 +47,12 @@ def create_app():
                 "allow_headers": [
                     "Content-Type",
                     "Authorization",
-                    "Accept",
                 ],
-                "max_age": 600,
+                "supports_credentials": True,
             }
         },
-        supports_credentials=False,
-        vary_header=True,
     )
 
-    init_extensions(app)
-
-    # API blueprint registration.
     blueprints = (
         (auth_bp, "/api/auth"),
         (patient_bp, "/api/patients"),
@@ -103,8 +79,7 @@ def create_app():
     def index():
         return jsonify({
             "success": True,
-            "application": "Afya Smart API",
-            "status": "running",
+            "message": "Afya Smart API is running.",
         }), 200
 
     @app.get("/health")
@@ -112,41 +87,27 @@ def create_app():
         return jsonify({
             "success": True,
             "status": "healthy",
+            "service": "Afya Smart API",
         }), 200
 
-    @app.get("/health/ready")
-    def readiness():
-        try:
-            app.extensions["supabase_admin"].table(
-                "profiles"
-            ).select("id").limit(1).execute()
-
-            return jsonify({
-                "success": True,
-                "status": "ready",
-            }), 200
-
-        except Exception:
-            app.logger.exception(
-                "Readiness check failed."
-            )
-
-            return jsonify({
-                "success": False,
-                "status": "not_ready",
-            }), 503
-
     @app.errorhandler(404)
-    def not_found(_error):
+    def not_found(error):
         return jsonify({
             "success": False,
             "message": "The requested resource was not found.",
         }), 404
 
+    @app.errorhandler(405)
+    def method_not_allowed(error):
+        return jsonify({
+            "success": False,
+            "message": "The requested method is not allowed.",
+        }), 405
+
     @app.errorhandler(500)
-    def internal_error(_error):
+    def internal_server_error(error):
         app.logger.exception(
-            "Unhandled application error."
+            "An unexpected internal server error occurred."
         )
 
         return jsonify({
