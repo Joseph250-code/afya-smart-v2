@@ -1,8 +1,6 @@
 
 import secrets
-from datetime import date, datetime, timedelta, timezone
-
-from flask import current_app
+from datetime import date, datetime, timezone
 
 from ..extensions import get_supabase_admin
 
@@ -10,292 +8,143 @@ from ..extensions import get_supabase_admin
 class DemoPatientSeedService:
     HOSPITAL_ID = "fc037417-2a6e-4429-9364-ca3729d5cb05"
     PLATFORM_ADMIN_ID = "16d98d51-27f9-400a-a372-78d606b7f97a"
-    SEED_KEY = "AFYA-DEMO-PATIENTS-2026-01"
-
     PATIENT_ROLE_ID = "cd7238ab-db6c-4e3b-b2ce-4011b9b60e62"
 
+    SEED_KEY = "AFYA-DEMO-PATIENTS-2026-01"
+
     PATIENTS = [
-        {
-            "name": "James Kariuki",
-            "email": "james.kariuki@patients.demo.afyasmart.test",
-            "phone": "0701000001",
-            "dob": "1985-04-12",
-            "gender": "male",
-            "condition": "Hypertension",
-            "notes": "Routine blood pressure monitoring.",
-        },
-        {
-            "name": "Mary Wanjiru",
-            "email": "mary.wanjiru@patients.demo.afyasmart.test",
-            "phone": "0701000002",
-            "dob": "1992-08-21",
-            "gender": "female",
-            "condition": "Iron deficiency anaemia",
-            "notes": "Requires follow-up blood count.",
-        },
-        {
-            "name": "Peter Mwangi",
-            "email": "peter.mwangi@patients.demo.afyasmart.test",
-            "phone": "0701000003",
-            "dob": "1978-02-17",
-            "gender": "male",
-            "condition": "Type 2 diabetes",
-            "notes": "Routine glucose monitoring.",
-        },
-        {
-            "name": "Grace Akinyi",
-            "email": "grace.akinyi@patients.demo.afyasmart.test",
-            "phone": "0701000004",
-            "dob": "2001-11-03",
-            "gender": "female",
-            "condition": "Asthma",
-            "notes": "History of mild intermittent asthma.",
-        },
-        {
-            "name": "Daniel Otieno",
-            "email": "daniel.otieno@patients.demo.afyasmart.test",
-            "phone": "0701000005",
-            "dob": "1965-06-25",
-            "gender": "male",
-            "condition": "Osteoarthritis",
-            "notes": "Reports occasional knee pain.",
-        },
-        {
-            "name": "Esther Njeri",
-            "email": "esther.njeri@patients.demo.afyasmart.test",
-            "phone": "0701000006",
-            "dob": "1998-01-19",
-            "gender": "female",
-            "condition": "Migraine",
-            "notes": "Recurrent headaches.",
-        },
-        {
-            "name": "Samuel Kiptoo",
-            "email": "samuel.kiptoo@patients.demo.afyasmart.test",
-            "phone": "0701000007",
-            "dob": "1989-09-14",
-            "gender": "male",
-            "condition": "Gastro-oesophageal reflux",
-            "notes": "Reports occasional heartburn.",
-        },
-        {
-            "name": "Lucy Wairimu",
-            "email": "lucy.wairimu@patients.demo.afyasmart.test",
-            "phone": "0701000008",
-            "dob": "2003-03-08",
-            "gender": "female",
-            "condition": "Allergic rhinitis",
-            "notes": "Seasonal allergy symptoms.",
-        },
-        {
-            "name": "Brian Musyoka",
-            "email": "brian.musyoka@patients.demo.afyasmart.test",
-            "phone": "0701000009",
-            "dob": "1972-12-30",
-            "gender": "male",
-            "condition": "Hyperlipidaemia",
-            "notes": "Requires routine lipid monitoring.",
-        },
-        {
-            "name": "Faith Chebet",
-            "email": "faith.chebet@patients.demo.afyasmart.test",
-            "phone": "0701000010",
-            "dob": "1995-05-16",
-            "gender": "female",
-            "condition": "Hypothyroidism",
-            "notes": "Requires thyroid function monitoring.",
-        },
-        {
-            "name": "Kevin Ouma",
-            "email": "kevin.ouma@patients.demo.afyasmart.test",
-            "phone": "0701000011",
-            "dob": "1982-07-11",
-            "gender": "male",
-            "condition": "Lower back pain",
-            "notes": "Reports intermittent lower back discomfort.",
-        },
-        {
-            "name": "Alice Muthoni",
-            "email": "alice.muthoni@patients.demo.afyasmart.test",
-            "phone": "0701000012",
-            "dob": "1990-10-05",
-            "gender": "female",
-            "condition": "Polycystic ovary syndrome",
-            "notes": "Requires outpatient follow-up.",
-        },
-        {
-            "name": "Joseph Maina",
-            "email": "joseph.maina@patients.demo.afyasmart.test",
-            "phone": "0701000013",
-            "dob": "1958-03-22",
-            "gender": "male",
-            "condition": "Hypertension",
-            "notes": "Older adult requiring regular blood pressure monitoring.",
-        },
-        {
-            "name": "Mercy Atieno",
-            "email": "mercy.atieno@patients.demo.afyasmart.test",
-            "phone": "0701000014",
-            "dob": "1987-12-09",
-            "gender": "female",
-            "condition": "Peptic ulcer disease",
-            "notes": "Requires clinical review and follow-up.",
-        },
-        {
-            "name": "Patrick Njoroge",
-            "email": "patrick.njoroge@patients.demo.afyasmart.test",
-            "phone": "0701000015",
-            "dob": "1975-08-01",
-            "gender": "male",
-            "condition": "Type 2 diabetes",
-            "notes": "Routine diabetes follow-up.",
-        },
-        {
-            "name": "Sheila Nyambura",
-            "email": "sheila.nyambura@patients.demo.afyasmart.test",
-            "phone": "0701000016",
-            "dob": "2000-02-28",
-            "gender": "female",
-            "condition": "Iron deficiency anaemia",
-            "notes": "Requires follow-up assessment.",
-        },
-        {
-            "name": "Dennis Ochieng",
-            "email": "dennis.ochieng@patients.demo.afyasmart.test",
-            "phone": "0701000017",
-            "dob": "1960-11-13",
-            "gender": "male",
-            "condition": "Osteoarthritis",
-            "notes": "Requires mobility and pain assessment.",
-        },
-        {
-            "name": "Caroline Akinyi",
-            "email": "caroline.akinyi@patients.demo.afyasmart.test",
-            "phone": "0701000018",
-            "dob": "1997-06-18",
-            "gender": "female",
-            "condition": "Asthma",
-            "notes": "Requires respiratory assessment.",
-        },
-        {
-            "name": "Martin Kiplagat",
-            "email": "martin.kiplagat@patients.demo.afyasmart.test",
-            "phone": "0701000019",
-            "dob": "1984-01-27",
-            "gender": "male",
-            "condition": "Gastro-oesophageal reflux",
-            "notes": "Requires outpatient review.",
-        },
-        {
-            "name": "Rose Wanjiku",
-            "email": "rose.wanjiku@patients.demo.afyasmart.test",
-            "phone": "0701000020",
-            "dob": "1993-04-07",
-            "gender": "female",
-            "condition": "Migraine",
-            "notes": "Recurrent headaches requiring assessment.",
-        },
+        ("James Kariuki", "james.kariuki@patients.demo.afyasmart.test", "0701000001", "1985-04-12", "male", "Hypertension"),
+        ("Mary Wanjiru", "mary.wanjiru@patients.demo.afyasmart.test", "0701000002", "1992-08-21", "female", "Iron deficiency anaemia"),
+        ("Peter Mwangi", "peter.mwangi@patients.demo.afyasmart.test", "0701000003", "1978-02-17", "male", "Type 2 diabetes"),
+        ("Grace Akinyi", "grace.akinyi@patients.demo.afyasmart.test", "0701000004", "2001-11-03", "female", "Asthma"),
+        ("Daniel Otieno", "daniel.otieno@patients.demo.afyasmart.test", "0701000005", "1965-06-25", "male", "Osteoarthritis"),
+        ("Esther Njeri", "esther.njeri@patients.demo.afyasmart.test", "0701000006", "1998-01-19", "female", "Migraine"),
+        ("Samuel Kiptoo", "samuel.kiptoo@patients.demo.afyasmart.test", "0701000007", "1989-09-14", "male", "Gastro-oesophageal reflux"),
+        ("Lucy Wairimu", "lucy.wairimu@patients.demo.afyasmart.test", "0701000008", "2003-03-08", "female", "Allergic rhinitis"),
+        ("Brian Musyoka", "brian.musyoka@patients.demo.afyasmart.test", "0701000009", "1972-12-30", "male", "Hyperlipidaemia"),
+        ("Faith Chebet", "faith.chebet@patients.demo.afyasmart.test", "0701000010", "1995-05-16", "female", "Hypothyroidism"),
+        ("Kevin Ouma", "kevin.ouma@patients.demo.afyasmart.test", "0701000011", "1982-07-11", "male", "Lower back pain"),
+        ("Alice Muthoni", "alice.muthoni@patients.demo.afyasmart.test", "0701000012", "1990-10-05", "female", "PCOS"),
+        ("Joseph Maina", "joseph.maina@patients.demo.afyasmart.test", "0701000013", "1958-03-22", "male", "Hypertension"),
+        ("Mercy Atieno", "mercy.atieno@patients.demo.afyasmart.test", "0701000014", "1987-12-09", "female", "Peptic ulcer disease"),
+        ("Patrick Njoroge", "patrick.njoroge@patients.demo.afyasmart.test", "0701000015", "1975-08-01", "male", "Type 2 diabetes"),
+        ("Sheila Nyambura", "sheila.nyambura@patients.demo.afyasmart.test", "0701000016", "2000-02-28", "female", "Iron deficiency anaemia"),
+        ("Dennis Ochieng", "dennis.ochieng@patients.demo.afyasmart.test", "0701000017", "1960-11-13", "male", "Osteoarthritis"),
+        ("Caroline Akinyi", "caroline.akinyi@patients.demo.afyasmart.test", "0701000018", "1997-06-18", "female", "Asthma"),
+        ("Martin Kiplagat", "martin.kiplagat@patients.demo.afyasmart.test", "0701000019", "1984-01-27", "male", "Gastro-oesophageal reflux"),
+        ("Rose Wanjiku", "rose.wanjiku@patients.demo.afyasmart.test", "0701000020", "1993-04-07", "female", "Migraine"),
     ]
 
     CONTACT_NAMES = [
-        ("John Kamau", "Spouse"),
-        ("Mary Njeri", "Sibling"),
-        ("Peter Mwangi", "Parent"),
+        "John Kamau", "Mary Njeri", "Peter Mwangi", "Anne Wambui",
+        "David Kiptoo", "Grace Achieng", "Michael Otieno", "Jane Wairimu",
+        "Paul Mutua", "Sarah Chebet", "George Maina", "Lucy Atieno",
+        "Daniel Karanja", "Ruth Muthoni", "Samuel Ouma", "Esther Wanjiku",
+        "Brian Njoroge", "Faith Akinyi", "Joseph Kiptoo", "Mercy Wambui",
     ]
 
-    @classmethod
-    def _get_client(cls):
-        return get_supabase_admin()
+    RELATIONSHIPS = ["Spouse", "Sibling", "Parent"]
+
+    @staticmethod
+    def _now():
+        return datetime.now(timezone.utc).isoformat()
+
+    @staticmethod
+    def _data(response):
+        return getattr(response, "data", None) or []
 
     @classmethod
-    def _get_auth_user(cls, email):
-        client = cls._get_client()
-        response = client.auth.admin.list_users()
+    def _find_auth_user(cls, client, email):
+        page = 1
 
-        users = getattr(response, "users", response)
-        for user in users:
-            if getattr(user, "email", "").lower() == email.lower():
-                metadata = getattr(user, "user_metadata", {}) or {}
+        while True:
+            response = client.auth.admin.list_users(
+                page=page,
+                per_page=1000,
+            )
 
-                if metadata.get("demo_seed_key") != cls.SEED_KEY:
-                    raise RuntimeError(
-                        f"Email {email} belongs to an unrelated account."
-                    )
+            users = getattr(response, "users", response) or []
 
-                return user
+            for user in users:
+                if (getattr(user, "email", "") or "").lower() == email.lower():
+                    metadata = getattr(user, "user_metadata", {}) or {}
 
-        return None
+                    if metadata.get("demo_seed_key") != cls.SEED_KEY:
+                        raise ValueError(
+                            f"The email {email} already belongs to an account "
+                            "that was not created by the demo patient seeder."
+                        )
+
+                    return user
+
+            if len(users) < 1000:
+                return None
+
+            page += 1
 
     @classmethod
-    def _create_auth_user(cls, patient):
-        client = cls._get_client()
+    def _get_or_create_auth_user(cls, client, patient):
+        full_name, email, _, _, _, _ = patient
 
-        existing = cls._get_auth_user(patient["email"])
+        existing = cls._find_auth_user(client, email)
+
         if existing:
             return str(existing.id), False
 
         temporary_password = secrets.token_urlsafe(32)
 
         response = client.auth.admin.create_user({
-            "email": patient["email"],
+            "email": email,
             "password": temporary_password,
             "email_confirm": True,
             "user_metadata": {
-                "full_name": patient["name"],
+                "full_name": full_name,
                 "account_type": "patient",
                 "demo_seed_key": cls.SEED_KEY,
-                "demo_hospital_id": cls.HOSPITAL_ID,
+                "hospital_id": cls.HOSPITAL_ID,
             },
         })
 
         user = getattr(response, "user", None)
-        if not user:
+
+        if user is None:
             raise RuntimeError(
-                f"Could not create authentication account for {patient['email']}."
+                f"Supabase did not return the new account for {email}."
             )
 
         return str(user.id), True
 
     @classmethod
-    def _ensure_profile(cls, user_id, patient):
-        client = cls._get_client()
+    def _ensure_profile(cls, client, user_id, patient):
+        full_name, _, phone, dob, gender, _ = patient
 
-        existing = (
-            client.table("profiles")
-            .select("id")
-            .eq("id", user_id)
-            .maybe_single()
-            .execute()
-        )
-
-        if not existing.data:
-            raise RuntimeError(
-                f"Profile trigger did not create profile for {patient['email']}."
-            )
-
-        client.table("profiles").update({
-            "full_name": patient["name"],
-            "phone": patient["phone"],
-            "date_of_birth": patient["dob"],
-            "gender": patient["gender"],
+        profile_data = {
+            "id": user_id,
+            "full_name": full_name,
+            "phone": phone,
+            "date_of_birth": dob,
+            "gender": gender,
             "account_status": "active",
-        }).eq("id", user_id).execute()
+        }
+
+        client.table("profiles").upsert(
+            profile_data,
+            on_conflict="id",
+        ).execute()
 
     @classmethod
-    def _ensure_patient(cls, user_id, index, patient):
-        client = cls._get_client()
-
-        existing = (
+    def _ensure_patient(cls, client, user_id, patient, index):
+        existing = cls._data(
             client.table("patients")
             .select("id, patient_number")
             .eq("hospital_id", cls.HOSPITAL_ID)
             .eq("profile_id", user_id)
-            .maybe_single()
+            .limit(1)
             .execute()
         )
 
-        if existing.data:
-            return existing.data["id"], False
+        if existing:
+            return existing[0]["id"], False
 
         patient_number = f"AFY-PAT-{index:04d}"
 
@@ -305,35 +154,50 @@ class DemoPatientSeedService:
             "patient_number": patient_number,
             "registration_date": date.today().isoformat(),
             "patient_status": "active",
-            "notes": patient["notes"],
+            "notes": patient[5],
             "created_by": cls.PLATFORM_ADMIN_ID,
         }).execute()
 
-        if not result.data:
+        rows = cls._data(result)
+
+        if not rows:
             raise RuntimeError(
-                f"Patient registration failed for {patient['email']}."
+                f"Could not register patient {patient[0]}."
             )
 
-        return result.data[0]["id"], True
+        return rows[0]["id"], True
 
     @classmethod
-    def _ensure_membership(cls, user_id):
-        client = cls._get_client()
-
-        existing = (
+    def _ensure_membership(cls, client, user_id):
+        existing = cls._data(
             client.table("hospital_memberships")
-            .select("id, membership_status, role_id")
+            .select("id, role_id, membership_status")
             .eq("hospital_id", cls.HOSPITAL_ID)
             .eq("user_id", user_id)
-            .eq("role_id", cls.PATIENT_ROLE_ID)
-            .maybe_single()
+            .limit(1)
             .execute()
         )
 
-        if existing.data:
-            return False
+        now = cls._now()
 
-        now = datetime.now(timezone.utc).isoformat()
+        if existing:
+            membership = existing[0]
+
+            if membership["role_id"] != cls.PATIENT_ROLE_ID:
+                raise ValueError(
+                    "A demo patient account already has a different "
+                    "hospital role. Manual review is required."
+                )
+
+            if membership["membership_status"] != "active":
+                client.table("hospital_memberships").update({
+                    "membership_status": "active",
+                    "approved_by": cls.PLATFORM_ADMIN_ID,
+                    "approved_at": now,
+                    "joined_at": now,
+                }).eq("id", membership["id"]).execute()
+
+            return False
 
         client.table("hospital_memberships").insert({
             "hospital_id": cls.HOSPITAL_ID,
@@ -349,118 +213,139 @@ class DemoPatientSeedService:
         return True
 
     @classmethod
-    def _ensure_emergency_contacts(cls, patient_id):
-        client = cls._get_client()
-
-        existing = (
+    def _ensure_emergency_contacts(cls, client, patient_id, patient_index):
+        existing = cls._data(
             client.table("patient_emergency_contacts")
-            .select("id")
+            .select("priority")
             .eq("patient_id", patient_id)
             .execute()
         )
 
-        if existing.data and len(existing.data) >= 3:
-            return 0
+        existing_priorities = {
+            row["priority"] for row in existing
+        }
 
-        contacts = [
-            {
-                "patient_id": patient_id,
-                "contact_name": name,
-                "relationship": relationship,
-                "phone": f"07120000{patient_index:02d}{priority}",
-                "email": None,
-                "priority": priority,
-                "notes": "Fictional demonstration emergency contact.",
-            }
-            for patient_index, (name, relationship) in enumerate(
-                cls.CONTACT_NAMES, start=1
+        contacts_to_insert = []
+
+        for priority in range(1, 4):
+            if priority in existing_priorities:
+                continue
+
+            name_index = (patient_index + priority - 2) % len(
+                cls.CONTACT_NAMES
             )
-            for priority in [1]
-        ]
 
-        # Replace the placeholder contact phone numbers with deterministic,
-        # unique demo numbers based on the patient UUID.
-        for priority, contact in enumerate(contacts, start=1):
-            contact["phone"] = (
-                f"0712{str(patient_id).replace('-', '')[:6]}{priority}"
-            )[:12]
-            contact["priority"] = priority
+            contact_name = cls.CONTACT_NAMES[name_index]
 
-        if existing.data:
-            return 0
+            # Fictional demo-only number. It must never be used to contact
+            # a real person.
+            phone = f"070000{patient_index:02d}{priority:02d}"
 
-        client.table("patient_emergency_contacts").insert(contacts).execute()
-        return len(contacts)
+            contacts_to_insert.append({
+                "patient_id": patient_id,
+                "contact_name": contact_name,
+                "relationship": cls.RELATIONSHIPS[priority - 1],
+                "phone": phone,
+                "priority": priority,
+                "notes": "Fictional demonstration contact. Do not call.",
+            })
+
+        if contacts_to_insert:
+            client.table("patient_emergency_contacts").insert(
+                contacts_to_insert
+            ).execute()
+
+        return len(contacts_to_insert)
 
     @classmethod
     def seed_patients(cls):
-        client = cls._get_client()
+        client = get_supabase_admin()
 
-        hospital = (
+        hospital = cls._data(
             client.table("hospitals")
-            .select("id, name")
+            .select("id")
             .eq("id", cls.HOSPITAL_ID)
-            .maybe_single()
+            .limit(1)
             .execute()
         )
 
-        if not hospital.data:
-            raise RuntimeError("Demo hospital was not found.")
+        if not hospital:
+            raise ValueError(
+                "The Afya Smart Demo Hospital was not found."
+            )
 
-        role = (
+        role = cls._data(
             client.table("roles")
             .select("id")
             .eq("id", cls.PATIENT_ROLE_ID)
-            .maybe_single()
+            .limit(1)
             .execute()
         )
 
-        if not role.data:
-            raise RuntimeError("Patient role was not found.")
+        if not role:
+            raise ValueError("The patient role was not found.")
+
+        admin_profile = cls._data(
+            client.table("profiles")
+            .select("id")
+            .eq("id", cls.PLATFORM_ADMIN_ID)
+            .limit(1)
+            .execute()
+        )
+
+        if not admin_profile:
+            raise ValueError(
+                "The Platform Administrator profile was not found."
+            )
 
         summary = {
             "total_patients": len(cls.PATIENTS),
             "created_accounts": 0,
             "reused_accounts": 0,
             "created_patient_records": 0,
+            "reused_patient_records": 0,
             "created_memberships": 0,
             "created_emergency_contacts": 0,
+            "hospital": {
+                "id": cls.HOSPITAL_ID,
+                "name": "Afya Smart Demo Hospital",
+            },
         }
 
         for index, patient in enumerate(cls.PATIENTS, start=1):
-            current_app.logger.info(
-                "Seeding demo patient %s of %s",
-                index,
-                len(cls.PATIENTS),
+            user_id, account_created = cls._get_or_create_auth_user(
+                client,
+                patient,
             )
 
-            user_id, created = cls._create_auth_user(patient)
-
-            if created:
+            if account_created:
                 summary["created_accounts"] += 1
             else:
                 summary["reused_accounts"] += 1
 
-            cls._ensure_profile(user_id, patient)
+            cls._ensure_profile(client, user_id, patient)
 
             patient_id, patient_created = cls._ensure_patient(
+                client,
                 user_id,
-                index,
                 patient,
+                index,
             )
 
             if patient_created:
                 summary["created_patient_records"] += 1
+            else:
+                summary["reused_patient_records"] += 1
 
-            if cls._ensure_membership(user_id):
+            if cls._ensure_membership(client, user_id):
                 summary["created_memberships"] += 1
 
             summary["created_emergency_contacts"] += (
-                cls._ensure_emergency_contacts(patient_id)
+                cls._ensure_emergency_contacts(
+                    client,
+                    patient_id,
+                    index,
+                )
             )
 
-        return {
-            "hospital": hospital.data,
-            "summary": summary,
-            "message": "Demo patient seeding completed successfully.",
-        }
+        return summary
