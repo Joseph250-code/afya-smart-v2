@@ -7,14 +7,11 @@ from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
 
 
-appointment_bp = Blueprint(
-    "appointments",
-    __name__,
-    url_prefix="/api/appointments"
-)
+# URL prefix is registered centrally in backend/__init__.py
+appointment_bp = Blueprint("appointments", __name__)
 
 
-@appointment_bp.get("/")
+@appointment_bp.get("")
 @authentication_required
 @hospital_access_required
 @permission_required("appointments.view")
@@ -24,9 +21,7 @@ def list_appointments():
         offset = request.args.get("offset", 0, type=int)
 
         if limit < 1 or limit > 100 or offset < 0:
-            return jsonify({
-                "error": "Invalid pagination values"
-            }), 400
+            return jsonify({"error": "Invalid pagination values"}), 400
 
         appointments = AppointmentService.list_appointments(
             hospital_id=g.current_hospital_id,
@@ -46,15 +41,10 @@ def list_appointments():
         }), 200
 
     except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+        return jsonify({"error": str(error)}), 400
 
     except Exception:
-        current_app.logger.exception(
-            "Appointment listing failed"
-        )
-
+        current_app.logger.exception("Appointment listing failed")
         return jsonify({
             "error": "Unable to retrieve appointments"
         }), 500
@@ -72,25 +62,18 @@ def get_appointment(appointment_id):
         )
 
         if not appointment:
-            return jsonify({
-                "error": "Appointment not found"
-            }), 404
+            return jsonify({"error": "Appointment not found"}), 404
 
-        return jsonify({
-            "appointment": appointment
-        }), 200
+        return jsonify({"appointment": appointment}), 200
 
     except Exception:
-        current_app.logger.exception(
-            "Appointment retrieval failed"
-        )
-
+        current_app.logger.exception("Appointment retrieval failed")
         return jsonify({
             "error": "Unable to retrieve appointment"
         }), 500
 
 
-@appointment_bp.post("/")
+@appointment_bp.post("")
 @authentication_required
 @hospital_access_required
 @permission_required("appointments.manage")
@@ -106,9 +89,7 @@ def create_appointment():
     ]
 
     missing_fields = [
-        field
-        for field in required_fields
-        if not data.get(field)
+        field for field in required_fields if not data.get(field)
     ]
 
     if missing_fields:
@@ -126,8 +107,7 @@ def create_appointment():
             start_time=data["start_time"],
             end_time=data["end_time"],
             appointment_type=data.get(
-                "appointment_type",
-                "consultation"
+                "appointment_type", "consultation"
             ),
             reason=data.get("reason"),
             payment_method=data.get("payment_method"),
@@ -141,15 +121,10 @@ def create_appointment():
         }), 201
 
     except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+        return jsonify({"error": str(error)}), 400
 
     except Exception:
-        current_app.logger.exception(
-            "Appointment creation failed"
-        )
-
+        current_app.logger.exception("Appointment creation failed")
         return jsonify({
             "error": "Unable to create appointment"
         }), 500
@@ -161,7 +136,6 @@ def create_appointment():
 @permission_required("appointments.manage")
 def update_appointment_status(appointment_id):
     data = request.get_json(silent=True) or {}
-
     new_status = data.get("status")
 
     if not new_status:
@@ -178,9 +152,7 @@ def update_appointment_status(appointment_id):
         )
 
         if not appointment:
-            return jsonify({
-                "error": "Appointment not found"
-            }), 404
+            return jsonify({"error": "Appointment not found"}), 404
 
         return jsonify({
             "message": "Appointment status updated successfully",
@@ -188,15 +160,12 @@ def update_appointment_status(appointment_id):
         }), 200
 
     except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+        return jsonify({"error": str(error)}), 400
 
     except Exception:
         current_app.logger.exception(
             "Appointment status update failed"
         )
-
         return jsonify({
             "error": "Unable to update appointment status"
         }), 500
@@ -210,9 +179,7 @@ def update_appointment_notes(appointment_id):
     data = request.get_json(silent=True) or {}
 
     if "notes" not in data:
-        return jsonify({
-            "error": "Notes field is required"
-        }), 400
+        return jsonify({"error": "Notes field is required"}), 400
 
     try:
         appointment = AppointmentService.update_appointment_notes(
@@ -222,9 +189,7 @@ def update_appointment_notes(appointment_id):
         )
 
         if not appointment:
-            return jsonify({
-                "error": "Appointment not found"
-            }), 404
+            return jsonify({"error": "Appointment not found"}), 404
 
         return jsonify({
             "message": "Appointment notes updated successfully",
@@ -235,8 +200,6 @@ def update_appointment_notes(appointment_id):
         current_app.logger.exception(
             "Appointment notes update failed"
         )
-
         return jsonify({
             "error": "Unable to update appointment notes"
         }), 500
-
