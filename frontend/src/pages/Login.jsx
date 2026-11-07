@@ -53,7 +53,7 @@ export default function Login() {
         password: form.password
       });
 
-      navigate("/", { replace: true });
+      navigate("/dashboard", { replace: true });
     } catch (error) {
       setRequestError(
         error.message || "Unable to sign in. Please try again."
@@ -74,11 +74,11 @@ export default function Login() {
     >
       <form className="auth-form" onSubmit={handleSubmit}>
         <FormField
-          label="Email address or phone number"
+          label="Email address"
           name="identifier"
           value={form.identifier}
           onChange={updateField}
-          placeholder="Enter your email or phone number"
+          placeholder="you@example.com"
           autoComplete="username"
           required
         />
@@ -133,9 +133,7 @@ export default function Login() {
         </div>
 
         <div className="auth-secondary-links">
-          <Link to="/register/staff">
-            Healthcare professional registration
-          </Link>
+          <Link to="/register">View all account registration options</Link>
         </div>
       </form>
     </AuthLayout>
