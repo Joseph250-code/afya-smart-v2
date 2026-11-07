@@ -1,1 +1,286 @@
 
+from uuid import uuid4
+
+from flask import Blueprint, current_app, g, jsonify, request
+
+from ..extensions import get_supabase_admin
+from ..middleware.authentication import authentication_required
+
+
+staff_bp = Blueprint("staff", __name__)
+
+HOSPITAL_ADMIN_ROLE_ID = "b9e2661f-8cc9-47bf-ab7c-6ba708873b56"
+
+VALID_REVIEW_STATUSES = {"approved", "rejected"}
+
+
+def _error(message, status_code=400):
+    return jsonify({
+        "success": False,
+        "message": message,
+    }), status_code
+
+
+def _success(data=None, message="Request completed successfully"):
+    payload = {
+        "success": True,
+        "message": message,
+    }
+
+    if data is not None:
+        payload["data"] = data
+
+    return jsonify(payload), 200
+
+
+def _get_hospital_admin_membership(hospital_id):
+    """
+    Confirm that the current user is an active administrator
+    of the specified hospital.
+    """
+    supabase = get_supabase_admin()
+
+    result = (
+        supabase.table("hospital_memberships")
+        .select("id, hospital_id")
+        .eq("hospital_id", hospital_id)
+        .eq("user_id", g.current_user_id)
+        .eq("role_id", HOSPITAL_ADMIN_ROLE_ID)
+        .eq("membership_status", "active")
+        .limit(1)
+        .execute()
+    )
+
+    return result.data[0] if result.data else None
+
+
+@staff_bp.get("/applications")
+@authentication_required
+def list_staff_applications():
+    """
+    List staff applications belonging to a hospital
+    managed by the authenticated hospital administrator.
+    """
+    hospital_id = request.args.get("hospital_id")
+    status = request.args.get("status", "pending")
+
+    if not hospital_id:
+        return _error("hospital_id is required.", 422)
+
+    if status not in {
+        "pending",
+        "under_review",
+        "approved",
+        "rejected",
+        "all",
+    }:
+        return _error("Invalid application status filter.", 422)
+
+    try:
+        if not _get_hospital_admin_membership(hospital_id):
+            return _error(
+                "You are not an active administrator of this hospital.",
+                403,
+            )
+
+        supabase = get_supabase_admin()
+
+        query = (
+            supabase.table("staff_applications")
+            .select(
+                "id, membership_id, requested_department, "
+                "professional_registration_number, professional_body, "
+                "qualifications, application_status, reviewed_by, "
+                "reviewed_at, review_notes, created_at"
+            )
+            .eq("hospital_id", hospital_id)
+        )
+
+        if status != "all":
+            query = query.eq("application_status", status)
+
+        result = query.order("created_at", desc=True).execute()
+
+        return _success(
+            result.data,
+            "Staff applications retrieved successfully.",
+        )
+
+    except Exception:
+        current_app.logger.exception(
+            "Failed to retrieve staff applications."
+        )
+        return _error("Unable to retrieve staff applications.", 500)
+
+
+@staff_bp.patch("/applications/<string:membership_id>/review")
+@authentication_required
+def review_staff_application(membership_id):
+    """
+    Approve or reject a staff application.
+
+    Only an active hospital administrator belonging to the
+    same hospital can review the application.
+    """
+    data = request.get_json(silent=True) or {}
+
+    hospital_id = data.get("hospital_id")
+    decision = data.get("decision")
+    review_notes = data.get("review_notes")
+
+    if not hospital_id:
+        return _error("hospital_id is required.", 422)
+
+    if decision not in VALID_REVIEW_STATUSES:
+        return _error(
+            "decision must be either approved or rejected.",
+            422,
+        )
+
+    if review_notes is not None:
+        if not isinstance(review_notes, str):
+            return _error("review_notes must be text.", 422)
+
+        review_notes = review_notes.strip()
+
+        if len(review_notes) > 2000:
+            return _error("Review notes are too long.", 422)
+
+    try:
+        supabase = get_supabase_admin()
+
+        # Verify that the reviewer administers this hospital.
+        admin_membership = _get_hospital_admin_membership(hospital_id)
+
+        if not admin_membership:
+            return _error(
+                "You are not an active administrator of this hospital.",
+                403,
+            )
+
+        # Retrieve the application.
+        application_result = (
+            supabase.table("staff_applications")
+            .select("*")
+            .eq("membership_id", membership_id)
+            .limit(1)
+            .execute()
+        )
+
+        if not application_result.data:
+            return _error("Staff application not found.", 404)
+
+        application = application_result.data[0]
+
+        # Retrieve and verify the associated membership.
+        membership_result = (
+            supabase.table("hospital_memberships")
+            .select(
+                "id, hospital_id, user_id, role_id, membership_status"
+            )
+            .eq("id", membership_id)
+            .eq("hospital_id", hospital_id)
+            .limit(1)
+            .execute()
+        )
+
+        if not membership_result.data:
+            return _error(
+                "Staff membership does not belong to this hospital.",
+                404,
+            )
+
+        membership = membership_result.data[0]
+
+        if application.get("application_status") in {
+            "approved",
+            "rejected",
+        }:
+            return _error(
+                "This application has already been reviewed.",
+                409,
+            )
+
+        if membership.get("membership_status") != "pending":
+            return _error(
+                "This staff membership is no longer pending.",
+                409,
+            )
+
+        # Prepare the application review update.
+        application_update = {
+            "application_status": decision,
+            "reviewed_by": g.current_user_id,
+            "reviewed_at": "now()",
+            "review_notes": review_notes,
+        }
+
+        if decision == "approved":
+            # Create a staff profile before activating membership.
+            existing_profile = (
+                supabase.table("staff_profiles")
+                .select("id")
+                .eq("membership_id", membership_id)
+                .limit(1)
+                .execute()
+            )
+
+            if not existing_profile.data:
+                staff_profile = {
+                    "membership_id": membership_id,
+                    "staff_number": (
+                        "AS-" + uuid4().hex[:10].upper()
+                    ),
+                    "department": application.get(
+                        "requested_department"
+                    ),
+                    "employment_status": "active",
+                }
+
+                supabase.table("staff_profiles").insert(
+                    staff_profile
+                ).execute()
+
+        # Record the review.
+        supabase.table("staff_applications").update(
+            application_update
+        ).eq("membership_id", membership_id).execute()
+
+        # Activate or reject the hospital membership.
+        membership_update = {
+            "membership_status": decision,
+        }
+
+        if decision == "approved":
+            membership_update.update({
+                "approved_by": g.current_user_id,
+                "approved_at": "now()",
+                "joined_at": "now()",
+            })
+
+        supabase.table("hospital_memberships").update(
+            membership_update
+        ).eq("id", membership_id).execute()
+
+        return _success(
+            {
+                "membership_id": membership_id,
+                "application_status": decision,
+                "membership_status": decision,
+            },
+            (
+                "Staff application approved successfully."
+                if decision == "approved"
+                else "Staff application rejected successfully."
+            ),
+        )
+
+    except Exception:
+        current_app.logger.exception(
+            "Failed to review staff application."
+        )
+        return _error(
+            "Unable to review staff application. Check backend logs.",
+            500,
+        )
+
