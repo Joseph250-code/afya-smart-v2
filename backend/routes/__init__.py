@@ -1,3 +1,4 @@
+
 from .admin_routes import admin_bp
 from .appointment_routes import appointment_bp
 from .auth_routes import auth_bp
@@ -10,6 +11,8 @@ from .payment_routes import payment_bp
 from .pharmacy_routes import pharmacy_bp
 from .platform_routes import platform_bp
 from .prescription_routes import prescription_bp
+from .staff_routes import staff_bp
+
 
 __all__ = [
     "admin_bp",
@@ -24,4 +27,5 @@ __all__ = [
     "pharmacy_bp",
     "platform_bp",
     "prescription_bp",
+    "staff_bp",
 ]
