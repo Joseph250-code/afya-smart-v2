@@ -193,18 +193,22 @@ def revoke_platform_administrator(profile_id):
 @platform_admin_required
 def seed_demo_staff():
     """
-    Create the demonstration hospital staff accounts.
+    Seed the Afya Smart Demo Hospital with demonstration staff accounts.
 
-    Only an authenticated Platform Administrator can run this operation.
+    Restricted to authenticated Platform Administrators.
     """
 
     try:
         result = DemoSeedService.seed_staff()
 
-        return _success(
+        response = _success(
             result,
             "Demo staff seeding completed successfully",
         )
+
+        response[0].headers["Cache-Control"] = "no-store"
+
+        return response
 
     except ValueError as exc:
         return _error(str(exc), 400)
@@ -215,40 +219,6 @@ def seed_demo_staff():
         )
 
         return _error(
-            "Demo staff seeding failed. Check the backend logs.",
+            "Demo staff seeding failed. Check backend logs.",
             500,
         )
-@platform_bp.post("/demo/seed-staff")
-@authentication_required
-@platform_admin_required
-def seed_demo_staff():
-    """
-    Seed the Afya Smart Demo Hospital with demonstration staff accounts.
-
-    Restricted to the Platform Administrator.
-    """
-
-    try:
-        result = DemoSeedService.seed_staff()
-
-        return jsonify({
-            "success": True,
-            "message": "Demo staff seeding completed.",
-            "data": result,
-        }), 200
-
-    except ValueError as exc:
-        return jsonify({
-            "success": False,
-            "message": str(exc),
-        }), 400
-
-    except Exception:
-        current_app.logger.exception(
-            "Demo staff seeding failed."
-        )
-
-        return jsonify({
-            "success": False,
-            "message": "Demo staff seeding failed. Check the backend logs.",
-        }), 500
