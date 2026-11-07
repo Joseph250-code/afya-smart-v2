@@ -3,6 +3,8 @@ from flask import Flask, jsonify
 from flask_cors import CORS
 
 from .config import Config
+from .extensions import init_extensions
+
 from .routes import (
     admin_bp,
     appointment_bp,
@@ -23,10 +25,17 @@ from .routes import (
 def create_app():
     app = Flask(__name__)
 
+    # Load application configuration.
     app.config.from_object(Config)
 
+    # Validate required environment variables.
     Config.validate()
 
+    # IMPORTANT:
+    # Initialize Supabase clients before registering routes.
+    init_extensions(app)
+
+    # Configure frontend CORS access.
     CORS(
         app,
         resources={
@@ -53,6 +62,7 @@ def create_app():
         },
     )
 
+    # Register application blueprints exactly once.
     blueprints = (
         (auth_bp, "/api/auth"),
         (patient_bp, "/api/patients"),
