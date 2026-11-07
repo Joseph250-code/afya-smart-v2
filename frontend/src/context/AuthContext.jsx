@@ -1,3 +1,4 @@
+
 import {
   createContext,
   useCallback,
@@ -98,6 +99,7 @@ export function AuthProvider({ children }) {
     const payload = extractPayload(response);
     const profile = extractUser(payload);
     const userMemberships = extractMemberships(payload);
+
     const currentMembership = extractCurrentMembership(
       payload,
       userMemberships
@@ -186,6 +188,68 @@ export function AuthProvider({ children }) {
       : registerPatient(details);
   }, [registerPatient, registerStaff]);
 
+  const recoverPassword = useCallback(async (email) => {
+    const redirectTo = `${window.location.origin}/reset-password`;
+
+    const { data, error } =
+      await supabase.auth.resetPasswordForEmail(
+        email,
+        { redirectTo }
+      );
+
+    if (error) {
+      throw error;
+    }
+
+    return data;
+  }, []);
+
+  const resetPassword = useCallback(async ({ token, password }) => {
+    if (!token) {
+      throw new Error(
+        "The password recovery token is missing. Request a new link."
+      );
+    }
+
+    const {
+      data: { session: recoverySession },
+      error: sessionError
+    } = await supabase.auth.getSession();
+
+    if (sessionError) {
+      throw sessionError;
+    }
+
+    if (!recoverySession) {
+      throw new Error(
+        "Your recovery session is invalid or expired. Request a new link."
+      );
+    }
+
+    const { data, error } = await supabase.auth.updateUser({
+      password
+    });
+
+    if (error) {
+      throw error;
+    }
+
+    // End the recovery session so the patient signs in
+    // again using the newly created password.
+    const { error: signOutError } = await supabase.auth.signOut();
+
+    clearAuthState();
+
+    if (signOutError) {
+      console.error(
+        "Password was updated, but recovery session sign-out failed:",
+        signOutError
+      );
+    }
+
+    return data;
+  }, [clearAuthState]);
+
   const logout = useCallback(async () => {
     try {
       await authApi.logout();
@@ -227,7 +291,10 @@ export function AuthProvider({ children }) {
       } catch (error) {
         if (mounted) {
           clearAuthState();
-          console.error("Authentication initialization failed:", error);
+          console.error(
+            "Authentication initialization failed:",
+            error
+          );
         }
       } finally {
         if (mounted) {
@@ -240,39 +307,51 @@ export function AuthProvider({ children }) {
 
     const {
       data: { subscription }
-    } = supabase.auth.onAuthStateChange((event, newSession) => {
-      if (!mounted) {
-        return;
-      }
+    } = supabase.auth.onAuthStateChange(
+      (event, newSession) => {
+        if (!mounted) {
+          return;
+        }
 
-      if (event === "SIGNED_OUT" || !newSession) {
-        clearAuthState();
-        setLoading(false);
-        return;
-      }
+        if (event === "SIGNED_OUT" || !newSession) {
+          clearAuthState();
+          setLoading(false);
+          return;
+        }
 
-      setSession(newSession);
+        setSession(newSession);
 
-      if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
-        Promise.resolve().then(async () => {
-          try {
-            const response = await authApi.me();
+        if (
+          event === "SIGNED_IN" ||
+          event === "TOKEN_REFRESHED"
+        ) {
+          Promise.resolve().then(async () => {
+            try {
+              const response = await authApi.me();
 
-            if (mounted) {
-              applyProfile(response);
+              if (mounted) {
+                applyProfile(response);
+              }
+            } catch (error) {
+              if (mounted) {
+                console.error(
+                  "Unable to refresh user profile:",
+                  error
+                );
+              }
+            } finally {
+              if (mounted) {
+                setLoading(false);
+              }
             }
-          } catch (error) {
-            if (mounted) {
-              console.error("Unable to refresh user profile:", error);
-            }
-          } finally {
-            if (mounted) {
-              setLoading(false);
-            }
-          }
-        });
+          });
+        }
+
+        if (event === "PASSWORD_RECOVERY") {
+          setLoading(false);
+        }
       }
-    });
+    );
 
     return () => {
       mounted = false;
@@ -309,6 +388,8 @@ export function AuthProvider({ children }) {
     registerStaff,
     logout,
     refreshUser,
+    recoverPassword,
+    resetPassword,
     setMembership
   };
 
@@ -323,7 +404,9 @@ export function useAuth() {
   const context = useContext(AuthContext);
 
   if (!context) {
-    throw new Error("useAuth must be used inside an AuthProvider.");
+    throw new Error(
+      "useAuth must be used inside an AuthProvider."
+    );
   }
 
   return context;
