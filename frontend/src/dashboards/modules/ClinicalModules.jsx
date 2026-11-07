@@ -3,17 +3,44 @@ import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 
+/*
+ * Handles the different response formats returned by the backend.
+ * For example:
+ * { medical_records: [...], count: 20 }
+ * { patients: [...] }
+ * { appointments: [...] }
+ * { data: [...] }
+ */
 function getRows(response) {
   if (Array.isArray(response)) return response;
-  if (Array.isArray(response?.items)) return response.items;
-  if (Array.isArray(response?.data)) return response.data;
-  if (Array.isArray(response?.results)) return response.results;
+
+  const possibleRows = [
+    "medical_records",
+    "appointments",
+    "patients",
+    "doctors",
+    "prescriptions",
+    "prescription_items",
+    "requests",
+    "results",
+    "items",
+    "data"
+  ];
+
+  for (const key of possibleRows) {
+    if (Array.isArray(response?.[key])) {
+      return response[key];
+    }
+  }
+
   return [];
 }
 
 function formatDate(value) {
   if (!value) return "Not specified";
+
   const date = new Date(value);
+
   return Number.isNaN(date.getTime())
     ? value
     : date.toLocaleString();
@@ -37,7 +64,11 @@ function ModuleState({ loading, error, empty, onRetry }) {
     return (
       <div className="module-state module-error">
         <p>{error}</p>
-        <button type="button" className="secondary-button" onClick={onRetry}>
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={onRetry}
+        >
           Try again
         </button>
       </div>
@@ -66,6 +97,7 @@ function DataTable({ columns, rows, emptyMessage }) {
             ))}
           </tr>
         </thead>
+
         <tbody>
           {rows.map((row, index) => (
             <tr key={row.id || row.uuid || index}>
@@ -91,6 +123,7 @@ function ModuleHeader({ title, description, action, onAction }) {
         <h1>{title}</h1>
         <p>{description}</p>
       </div>
+
       {action && (
         <button
           type="button"
@@ -115,6 +148,7 @@ function FormActions({ onCancel, submitting, submitLabel }) {
       >
         Cancel
       </button>
+
       <button
         type="submit"
         className="primary-button"
@@ -126,16 +160,22 @@ function FormActions({ onCancel, submitting, submitLabel }) {
   );
 }
 
+/* APPOINTMENTS MODULE */
+
 export function AppointmentsModule() {
   const { role } = useAuth();
+
   const [appointments, setAppointments] = useState([]);
   const [patients, setPatients] = useState([]);
   const [doctors, setDoctors] = useState([]);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+
   const [form, setForm] = useState({
     patient_id: "",
     doctor_id: "",
@@ -214,13 +254,20 @@ export function AppointmentsModule() {
 
     try {
       const payload = {
-        appointment_date: new Date(form.appointment_date).toISOString(),
+        appointment_date: new Date(
+          form.appointment_date
+        ).toISOString(),
         reason: form.reason.trim(),
         priority: form.priority
       };
 
-      if (form.patient_id) payload.patient_id = form.patient_id;
-      if (form.doctor_id) payload.doctor_id = form.doctor_id;
+      if (form.patient_id) {
+        payload.patient_id = form.patient_id;
+      }
+
+      if (form.doctor_id) {
+        payload.doctor_id = form.doctor_id;
+      }
 
       await apiRequest("/api/appointments", {
         method: "POST",
@@ -234,10 +281,13 @@ export function AppointmentsModule() {
         reason: "",
         priority: "normal"
       });
+
       setFormOpen(false);
       await loadAppointments();
     } catch (err) {
-      setFormError(err.message || "Unable to create appointment.");
+      setFormError(
+        err.message || "Unable to create appointment."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -253,7 +303,10 @@ export function AppointmentsModule() {
       />
 
       {formOpen && (
-        <form className="module-form" onSubmit={submitAppointment}>
+        <form
+          className="module-form"
+          onSubmit={submitAppointment}
+        >
           <h2>Book an appointment</h2>
 
           {role !== "patient" && (
@@ -265,12 +318,15 @@ export function AppointmentsModule() {
                 required
               >
                 <option value="">Select patient</option>
+
                 {patients.map((patient) => (
                   <option
                     key={patient.id || patient.profile_id}
                     value={patient.id || patient.profile_id}
                   >
-                    {patient.full_name || patient.name || patient.email}
+                    {patient.full_name ||
+                      patient.name ||
+                      patient.email}
                   </option>
                 ))}
               </select>
@@ -284,12 +340,15 @@ export function AppointmentsModule() {
               onChange={updateForm}
             >
               <option value="">No preference</option>
+
               {doctors.map((doctor) => (
                 <option
                   key={doctor.id || doctor.profile_id}
                   value={doctor.id || doctor.profile_id}
                 >
-                  {doctor.full_name || doctor.name || doctor.email}
+                  {doctor.full_name ||
+                    doctor.name ||
+                    doctor.email}
                 </option>
               ))}
             </select>
@@ -328,7 +387,9 @@ export function AppointmentsModule() {
             </select>
           </Field>
 
-          {formError && <p className="form-error">{formError}</p>}
+          {formError && (
+            <p className="form-error">{formError}</p>
+          )}
 
           <FormActions
             onCancel={() => setFormOpen(false)}
@@ -341,6 +402,7 @@ export function AppointmentsModule() {
       <div className="module-panel">
         <div className="module-panel-heading">
           <h2>Appointment records</h2>
+
           <button
             type="button"
             className="secondary-button"
@@ -382,9 +444,10 @@ export function AppointmentsModule() {
               {
                 key: "appointment_date",
                 label: "Date",
-                render: (row) => formatDate(
-                  row.appointment_date || row.scheduled_at
-                )
+                render: (row) =>
+                  formatDate(
+                    row.appointment_date || row.scheduled_at
+                  )
               },
               {
                 key: "reason",
@@ -395,7 +458,10 @@ export function AppointmentsModule() {
                 label: "Status",
                 render: (row) => (
                   <span className="status-pill">
-                    {(row.status || "pending").replaceAll("_", " ")}
+                    {(row.status || "pending").replaceAll(
+                      "_",
+                      " "
+                    )}
                   </span>
                 )
               }
@@ -407,14 +473,20 @@ export function AppointmentsModule() {
   );
 }
 
+/* PATIENTS MODULE */
+
 export function PatientsModule() {
   const { role } = useAuth();
+
   const [patients, setPatients] = useState([]);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+
   const [form, setForm] = useState({
     full_name: "",
     email: "",
@@ -462,7 +534,9 @@ export function PatientsModule() {
     setFormError("");
 
     if (!form.full_name.trim() || !form.phone.trim()) {
-      setFormError("Patient name and phone number are required.");
+      setFormError(
+        "Patient name and phone number are required."
+      );
       return;
     }
 
@@ -474,11 +548,13 @@ export function PatientsModule() {
         full_name: form.full_name.trim(),
         phone: form.phone.trim(),
         emergency_contacts: form.emergency_contact_name
-          ? [{
-              name: form.emergency_contact_name.trim(),
-              phone: form.emergency_contact_phone.trim(),
-              relationship: "Emergency contact"
-            }]
+          ? [
+              {
+                name: form.emergency_contact_name.trim(),
+                phone: form.emergency_contact_phone.trim(),
+                relationship: "Emergency contact"
+              }
+            ]
           : []
       };
 
@@ -503,7 +579,9 @@ export function PatientsModule() {
       setFormOpen(false);
       await loadPatients();
     } catch (err) {
-      setFormError(err.message || "Unable to register patient.");
+      setFormError(
+        err.message || "Unable to register patient."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -519,7 +597,10 @@ export function PatientsModule() {
       />
 
       {formOpen && (
-        <form className="module-form" onSubmit={submitPatient}>
+        <form
+          className="module-form"
+          onSubmit={submitPatient}
+        >
           <h2>Register a patient</h2>
 
           <div className="module-form-grid">
@@ -570,7 +651,9 @@ export function PatientsModule() {
                 <option value="female">Female</option>
                 <option value="male">Male</option>
                 <option value="other">Other</option>
-                <option value="prefer_not_to_say">Prefer not to say</option>
+                <option value="prefer_not_to_say">
+                  Prefer not to say
+                </option>
               </select>
             </Field>
           </div>
@@ -596,7 +679,9 @@ export function PatientsModule() {
             </Field>
           </div>
 
-          {formError && <p className="form-error">{formError}</p>}
+          {formError && (
+            <p className="form-error">{formError}</p>
+          )}
 
           <FormActions
             onCancel={() => setFormOpen(false)}
@@ -609,6 +694,7 @@ export function PatientsModule() {
       <div className="module-panel">
         <div className="module-panel-heading">
           <h2>Registered patients</h2>
+
           <button
             type="button"
             className="secondary-button"
@@ -632,7 +718,8 @@ export function PatientsModule() {
               {
                 key: "full_name",
                 label: "Patient",
-                render: (row) => row.full_name || row.name || "—"
+                render: (row) =>
+                  row.full_name || row.name || "—"
               },
               {
                 key: "phone",
@@ -650,7 +737,8 @@ export function PatientsModule() {
               {
                 key: "account_status",
                 label: "Account status",
-                render: (row) => row.account_status || row.status || "Active"
+                render: (row) =>
+                  row.account_status || row.status || "Active"
               }
             ]}
           />
@@ -660,15 +748,21 @@ export function PatientsModule() {
   );
 }
 
+/* MEDICAL RECORDS MODULE */
+
 export function MedicalRecordsModule() {
   const { role } = useAuth();
+
   const [records, setRecords] = useState([]);
   const [patients, setPatients] = useState([]);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+
   const [form, setForm] = useState({
     patient_id: "",
     appointment_id: "",
@@ -689,10 +783,15 @@ export function MedicalRecordsModule() {
     setError("");
 
     try {
-      const response = await apiRequest("/api/medical-records");
+      const response = await apiRequest(
+        "/api/medical-records"
+      );
+
       setRecords(getRows(response));
     } catch (err) {
-      setError(err.message || "Unable to load medical records.");
+      setError(
+        err.message || "Unable to load medical records."
+      );
     } finally {
       setLoading(false);
     }
@@ -727,7 +826,9 @@ export function MedicalRecordsModule() {
     setFormError("");
 
     if (!form.patient_id || !form.diagnosis.trim()) {
-      setFormError("Select a patient and enter a diagnosis.");
+      setFormError(
+        "Select a patient and enter a diagnosis."
+      );
       return;
     }
 
@@ -757,7 +858,9 @@ export function MedicalRecordsModule() {
       setFormOpen(false);
       await loadRecords();
     } catch (err) {
-      setFormError(err.message || "Unable to save medical record.");
+      setFormError(
+        err.message || "Unable to save medical record."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -773,7 +876,10 @@ export function MedicalRecordsModule() {
       />
 
       {formOpen && (
-        <form className="module-form" onSubmit={submitRecord}>
+        <form
+          className="module-form"
+          onSubmit={submitRecord}
+        >
           <h2>Record a consultation</h2>
 
           <Field label="Patient">
@@ -784,12 +890,15 @@ export function MedicalRecordsModule() {
               required
             >
               <option value="">Select patient</option>
+
               {patients.map((patient) => (
                 <option
                   key={patient.id || patient.profile_id}
                   value={patient.id || patient.profile_id}
                 >
-                  {patient.full_name || patient.name || patient.email}
+                  {patient.full_name ||
+                    patient.name ||
+                    patient.email}
                 </option>
               ))}
             </select>
@@ -841,7 +950,9 @@ export function MedicalRecordsModule() {
             />
           </Field>
 
-          {formError && <p className="form-error">{formError}</p>}
+          {formError && (
+            <p className="form-error">{formError}</p>
+          )}
 
           <FormActions
             onCancel={() => setFormOpen(false)}
@@ -854,6 +965,7 @@ export function MedicalRecordsModule() {
       <div className="module-panel">
         <div className="module-panel-heading">
           <h2>Medical record history</h2>
+
           <button
             type="button"
             className="secondary-button"
@@ -894,7 +1006,8 @@ export function MedicalRecordsModule() {
               {
                 key: "created_at",
                 label: "Recorded",
-                render: (row) => formatDate(row.created_at)
+                render: (row) =>
+                  formatDate(row.created_at)
               },
               {
                 key: "doctor_name",
