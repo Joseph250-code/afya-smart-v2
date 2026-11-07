@@ -4,12 +4,7 @@ import { apiRequest } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 
 /*
- * Handles the different response formats returned by the backend.
- * For example:
- * { medical_records: [...], count: 20 }
- * { patients: [...] }
- * { appointments: [...] }
- * { data: [...] }
+ * Handles different response formats returned by the backend.
  */
 function getRows(response) {
   if (Array.isArray(response)) return response;
@@ -105,7 +100,7 @@ function DataTable({ columns, rows, emptyMessage }) {
                 <td key={column.key}>
                   {column.render
                     ? column.render(row)
-                    : row[column.key] ?? "—"}
+                    : row[column.key] ?? "Not available"}
                 </td>
               ))}
             </tr>
@@ -303,10 +298,7 @@ export function AppointmentsModule() {
       />
 
       {formOpen && (
-        <form
-          className="module-form"
-          onSubmit={submitAppointment}
-        >
+        <form className="module-form" onSubmit={submitAppointment}>
           <h2>Book an appointment</h2>
 
           {role !== "patient" && (
@@ -326,7 +318,8 @@ export function AppointmentsModule() {
                   >
                     {patient.full_name ||
                       patient.name ||
-                      patient.email}
+                      patient.profile?.full_name ||
+                      "Unnamed patient"}
                   </option>
                 ))}
               </select>
@@ -346,9 +339,7 @@ export function AppointmentsModule() {
                   key={doctor.id || doctor.profile_id}
                   value={doctor.id || doctor.profile_id}
                 >
-                  {doctor.full_name ||
-                    doctor.name ||
-                    doctor.email}
+                  {doctor.full_name || doctor.name || "Unnamed doctor"}
                 </option>
               ))}
             </select>
@@ -387,9 +378,7 @@ export function AppointmentsModule() {
             </select>
           </Field>
 
-          {formError && (
-            <p className="form-error">{formError}</p>
-          )}
+          {formError && <p className="form-error">{formError}</p>}
 
           <FormActions
             onCancel={() => setFormOpen(false)}
@@ -430,7 +419,7 @@ export function AppointmentsModule() {
                   row.patient?.full_name ||
                   row.patient_name ||
                   row.patient_id ||
-                  "—"
+                  "Not available"
               },
               {
                 key: "doctor_name",
@@ -445,9 +434,7 @@ export function AppointmentsModule() {
                 key: "appointment_date",
                 label: "Date",
                 render: (row) =>
-                  formatDate(
-                    row.appointment_date || row.scheduled_at
-                  )
+                  formatDate(row.appointment_date || row.scheduled_at)
               },
               {
                 key: "reason",
@@ -458,10 +445,7 @@ export function AppointmentsModule() {
                 label: "Status",
                 render: (row) => (
                   <span className="status-pill">
-                    {(row.status || "pending").replaceAll(
-                      "_",
-                      " "
-                    )}
+                    {(row.status || "pending").replaceAll("_", " ")}
                   </span>
                 )
               }
@@ -479,30 +463,8 @@ export function PatientsModule() {
   const { role } = useAuth();
 
   const [patients, setPatients] = useState([]);
-
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
-  const [formOpen, setFormOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState("");
-
-  const [form, setForm] = useState({
-    full_name: "",
-    email: "",
-    phone: "",
-    date_of_birth: "",
-    gender: "",
-    emergency_contact_name: "",
-    emergency_contact_phone: ""
-  });
-
-  const canCreate = [
-    "receptionist",
-    "nurse",
-    "doctor",
-    "hospital_admin"
-  ].includes(role);
 
   const loadPatients = useCallback(async () => {
     setLoading(true);
@@ -512,7 +474,7 @@ export function PatientsModule() {
       const response = await apiRequest("/api/patients");
       setPatients(getRows(response));
     } catch (err) {
-      setError(err.message || "Unable to load patients.");
+      setError(err.message || "Unable to load registered patients.");
     } finally {
       setLoading(false);
     }
@@ -522,185 +484,53 @@ export function PatientsModule() {
     loadPatients();
   }, [loadPatients]);
 
-  const updateForm = (event) => {
-    setForm((current) => ({
-      ...current,
-      [event.target.name]: event.target.value
-    }));
-  };
+  const canViewPatients = [
+    "doctor",
+    "nurse",
+    "receptionist",
+    "hospital_admin",
+    "hospital_administrator",
+    "admin"
+  ].includes(role);
 
-  const submitPatient = async (event) => {
-    event.preventDefault();
-    setFormError("");
-
-    if (!form.full_name.trim() || !form.phone.trim()) {
-      setFormError(
-        "Patient name and phone number are required."
-      );
-      return;
-    }
-
-    setSubmitting(true);
-
-    try {
-      const payload = {
-        ...form,
-        full_name: form.full_name.trim(),
-        phone: form.phone.trim(),
-        emergency_contacts: form.emergency_contact_name
-          ? [
-              {
-                name: form.emergency_contact_name.trim(),
-                phone: form.emergency_contact_phone.trim(),
-                relationship: "Emergency contact"
-              }
-            ]
-          : []
-      };
-
-      delete payload.emergency_contact_name;
-      delete payload.emergency_contact_phone;
-
-      await apiRequest("/api/patients", {
-        method: "POST",
-        body: JSON.stringify(payload)
-      });
-
-      setForm({
-        full_name: "",
-        email: "",
-        phone: "",
-        date_of_birth: "",
-        gender: "",
-        emergency_contact_name: "",
-        emergency_contact_phone: ""
-      });
-
-      setFormOpen(false);
-      await loadPatients();
-    } catch (err) {
-      setFormError(
-        err.message || "Unable to register patient."
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  if (!canViewPatients) {
+    return (
+      <section className="module-page">
+        <ModuleHeader
+          title="Patient management"
+          description="Access to the registered-patients directory is restricted."
+        />
+        <div className="module-state">
+          You do not have permission to view this directory.
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="module-page">
       <ModuleHeader
         title="Patient management"
-        description="Register patients and maintain hospital patient records."
-        action={canCreate ? "Register patient" : null}
-        onAction={() => setFormOpen((value) => !value)}
+        description="View registered patients and their basic information."
       />
-
-      {formOpen && (
-        <form
-          className="module-form"
-          onSubmit={submitPatient}
-        >
-          <h2>Register a patient</h2>
-
-          <div className="module-form-grid">
-            <Field label="Full name">
-              <input
-                name="full_name"
-                value={form.full_name}
-                onChange={updateForm}
-                required
-              />
-            </Field>
-
-            <Field label="Email address">
-              <input
-                type="email"
-                name="email"
-                value={form.email}
-                onChange={updateForm}
-              />
-            </Field>
-
-            <Field label="Phone number">
-              <input
-                type="tel"
-                name="phone"
-                value={form.phone}
-                onChange={updateForm}
-                required
-              />
-            </Field>
-
-            <Field label="Date of birth">
-              <input
-                type="date"
-                name="date_of_birth"
-                value={form.date_of_birth}
-                onChange={updateForm}
-              />
-            </Field>
-
-            <Field label="Gender">
-              <select
-                name="gender"
-                value={form.gender}
-                onChange={updateForm}
-              >
-                <option value="">Select gender</option>
-                <option value="female">Female</option>
-                <option value="male">Male</option>
-                <option value="other">Other</option>
-                <option value="prefer_not_to_say">
-                  Prefer not to say
-                </option>
-              </select>
-            </Field>
-          </div>
-
-          <h3>Emergency contact</h3>
-
-          <div className="module-form-grid">
-            <Field label="Contact name">
-              <input
-                name="emergency_contact_name"
-                value={form.emergency_contact_name}
-                onChange={updateForm}
-              />
-            </Field>
-
-            <Field label="Contact phone">
-              <input
-                type="tel"
-                name="emergency_contact_phone"
-                value={form.emergency_contact_phone}
-                onChange={updateForm}
-              />
-            </Field>
-          </div>
-
-          {formError && (
-            <p className="form-error">{formError}</p>
-          )}
-
-          <FormActions
-            onCancel={() => setFormOpen(false)}
-            submitting={submitting}
-            submitLabel="Register patient"
-          />
-        </form>
-      )}
 
       <div className="module-panel">
         <div className="module-panel-heading">
-          <h2>Registered patients</h2>
+          <div>
+            <h2>Registered patients</h2>
+            <p>
+              {patients.length} patient
+              {patients.length === 1 ? "" : "s"} found
+            </p>
+          </div>
 
           <button
             type="button"
             className="secondary-button"
             onClick={loadPatients}
+            disabled={loading}
           >
-            Refresh
+            {loading ? "Loading..." : "Refresh"}
           </button>
         </div>
 
@@ -716,29 +546,71 @@ export function PatientsModule() {
             emptyMessage="No patients have been registered."
             columns={[
               {
+                key: "patient_number",
+                label: "Patient number",
+                render: (row) =>
+                  row.patient_number || "Not available"
+              },
+              {
                 key: "full_name",
                 label: "Patient",
                 render: (row) =>
-                  row.full_name || row.name || "—"
+                  row.full_name ||
+                  row.patient_name ||
+                  row.name ||
+                  row.profile?.full_name ||
+                  "Name not available"
               },
               {
                 key: "phone",
-                label: "Phone"
+                label: "Phone",
+                render: (row) =>
+                  row.phone ||
+                  row.profile?.phone ||
+                  "Not available"
               },
               {
                 key: "email",
-                label: "Email"
+                label: "Email",
+                render: (row) =>
+                  row.email ||
+                  row.profile?.email ||
+                  "Not available"
               },
               {
                 key: "date_of_birth",
                 label: "Date of birth",
-                render: (row) => row.date_of_birth || "—"
+                render: (row) =>
+                  row.date_of_birth ||
+                  row.profile?.date_of_birth ||
+                  "Not available"
+              },
+              {
+                key: "gender",
+                label: "Gender",
+                render: (row) =>
+                  row.gender ||
+                  row.profile?.gender ||
+                  "Not available"
               },
               {
                 key: "account_status",
                 label: "Account status",
-                render: (row) =>
-                  row.account_status || row.status || "Active"
+                render: (row) => {
+                  const status =
+                    row.account_status ||
+                    row.profile?.account_status ||
+                    row.patient_status ||
+                    row.status;
+
+                  return (
+                    <span className="status-pill">
+                      {status
+                        ? String(status).replaceAll("_", " ")
+                        : "Not available"}
+                    </span>
+                  );
+                }
               }
             ]}
           />
@@ -783,15 +655,10 @@ export function MedicalRecordsModule() {
     setError("");
 
     try {
-      const response = await apiRequest(
-        "/api/medical-records"
-      );
-
+      const response = await apiRequest("/api/medical-records");
       setRecords(getRows(response));
     } catch (err) {
-      setError(
-        err.message || "Unable to load medical records."
-      );
+      setError(err.message || "Unable to load medical records.");
     } finally {
       setLoading(false);
     }
@@ -826,9 +693,7 @@ export function MedicalRecordsModule() {
     setFormError("");
 
     if (!form.patient_id || !form.diagnosis.trim()) {
-      setFormError(
-        "Select a patient and enter a diagnosis."
-      );
+      setFormError("Select a patient and enter a diagnosis.");
       return;
     }
 
@@ -858,9 +723,7 @@ export function MedicalRecordsModule() {
       setFormOpen(false);
       await loadRecords();
     } catch (err) {
-      setFormError(
-        err.message || "Unable to save medical record."
-      );
+      setFormError(err.message || "Unable to save medical record.");
     } finally {
       setSubmitting(false);
     }
@@ -876,10 +739,7 @@ export function MedicalRecordsModule() {
       />
 
       {formOpen && (
-        <form
-          className="module-form"
-          onSubmit={submitRecord}
-        >
+        <form className="module-form" onSubmit={submitRecord}>
           <h2>Record a consultation</h2>
 
           <Field label="Patient">
@@ -898,7 +758,8 @@ export function MedicalRecordsModule() {
                 >
                   {patient.full_name ||
                     patient.name ||
-                    patient.email}
+                    patient.profile?.full_name ||
+                    "Unnamed patient"}
                 </option>
               ))}
             </select>
@@ -950,9 +811,7 @@ export function MedicalRecordsModule() {
             />
           </Field>
 
-          {formError && (
-            <p className="form-error">{formError}</p>
-          )}
+          {formError && <p className="form-error">{formError}</p>}
 
           <FormActions
             onCancel={() => setFormOpen(false)}
@@ -993,7 +852,7 @@ export function MedicalRecordsModule() {
                   row.patient?.full_name ||
                   row.patient_name ||
                   row.patient_id ||
-                  "—"
+                  "Not available"
               },
               {
                 key: "diagnosis",
@@ -1001,13 +860,14 @@ export function MedicalRecordsModule() {
               },
               {
                 key: "treatment",
-                label: "Treatment"
+                label: "Treatment",
+                render: (row) =>
+                  row.treatment || row.treatment_plan || "Not available"
               },
               {
                 key: "created_at",
                 label: "Recorded",
-                render: (row) =>
-                  formatDate(row.created_at)
+                render: (row) => formatDate(row.created_at)
               },
               {
                 key: "doctor_name",
@@ -1016,7 +876,7 @@ export function MedicalRecordsModule() {
                   row.doctor?.full_name ||
                   row.doctor_name ||
                   row.recorded_by ||
-                  "—"
+                  "Not available"
               }
             ]}
           />
