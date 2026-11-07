@@ -1,5 +1,4 @@
 
-
 from flask import Blueprint, request, jsonify, g, current_app
 
 from ..services.prescription_service import PrescriptionService
@@ -8,14 +7,11 @@ from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
 
 
-prescription_bp = Blueprint(
-    "prescriptions",
-    __name__,
-    url_prefix="/api/prescriptions"
-)
+# URL prefix is registered centrally in backend/__init__.py
+prescription_bp = Blueprint("prescriptions", __name__)
 
 
-@prescription_bp.get("/")
+@prescription_bp.get("")
 @authentication_required
 @hospital_access_required
 @permission_required("prescriptions.view")
@@ -43,15 +39,12 @@ def list_prescriptions():
         }), 200
 
     except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+        return jsonify({"error": str(error)}), 400
 
     except Exception:
         current_app.logger.exception(
             "Prescription listing failed"
         )
-
         return jsonify({
             "error": "Unable to retrieve prescriptions"
         }), 500
@@ -81,13 +74,12 @@ def get_prescription(prescription_id):
         current_app.logger.exception(
             "Prescription retrieval failed"
         )
-
         return jsonify({
             "error": "Unable to retrieve prescription"
         }), 500
 
 
-@prescription_bp.post("/")
+@prescription_bp.post("")
 @authentication_required
 @hospital_access_required
 @permission_required("prescriptions.create")
@@ -102,9 +94,7 @@ def create_prescription():
     ]
 
     missing_fields = [
-        field
-        for field in required_fields
-        if not data.get(field)
+        field for field in required_fields if not data.get(field)
     ]
 
     if missing_fields:
@@ -133,15 +123,12 @@ def create_prescription():
         }), 201
 
     except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+        return jsonify({"error": str(error)}), 400
 
     except Exception:
         current_app.logger.exception(
             "Prescription creation failed"
         )
-
         return jsonify({
             "error": "Unable to create prescription"
         }), 500
@@ -164,15 +151,12 @@ def issue_prescription(prescription_id):
         }), 200
 
     except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+        return jsonify({"error": str(error)}), 400
 
     except Exception:
         current_app.logger.exception(
             "Prescription issuing failed"
         )
-
         return jsonify({
             "error": "Unable to issue prescription"
         }), 500
@@ -198,15 +182,12 @@ def cancel_prescription(prescription_id):
         }), 200
 
     except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+        return jsonify({"error": str(error)}), 400
 
     except Exception:
         current_app.logger.exception(
             "Prescription cancellation failed"
         )
-
         return jsonify({
             "error": "Unable to cancel prescription"
         }), 500
