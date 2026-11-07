@@ -1,7 +1,11 @@
 
 import { supabase } from "./supabase";
 
-const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "");
+// Production backend URL, with an optional Vite environment override.
+const API_URL = (
+  import.meta.env.VITE_API_URL ||
+  "https://afya-smart-v2.onrender.com"
+).replace(/\/$/, "");
 
 async function getAccessToken() {
   const {
@@ -33,13 +37,10 @@ export async function apiRequest(endpoint, options = {}) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(
-    `${API_URL}${endpoint}`,
-    {
-      ...options,
-      headers
-    }
-  );
+  const response = await fetch(`${API_URL}${endpoint}`, {
+    ...options,
+    headers
+  });
 
   const result = await response.json().catch(() => ({}));
 
@@ -57,12 +58,28 @@ export async function apiRequest(endpoint, options = {}) {
 
 export const authApi = {
   login: async (credentials) => {
-    const identifier = (credentials.email || credentials.identifier || "").trim();
-    if (!identifier) throw new Error("Enter your email address to sign in.");
+    const identifier = (
+      credentials.email ||
+      credentials.identifier ||
+      ""
+    ).trim();
+
+    if (!identifier) {
+      throw new Error("Enter your email address to sign in.");
+    }
+
     const authCredentials = identifier.includes("@")
-      ? { email: identifier.toLowerCase(), password: credentials.password }
-      : { phone: identifier, password: credentials.password };
-    const { data, error } = await supabase.auth.signInWithPassword(authCredentials);
+      ? {
+          email: identifier.toLowerCase(),
+          password: credentials.password
+        }
+      : {
+          phone: identifier,
+          password: credentials.password
+        };
+
+    const { data, error } =
+      await supabase.auth.signInWithPassword(authCredentials);
 
     if (error) {
       throw error;
@@ -80,14 +97,21 @@ export const authApi = {
   },
 
   registerPatient: (details) => {
-    const fullName = details.full_name || [details.firstName, details.lastName].filter(Boolean).join(" ").trim();
+    const fullName =
+      details.full_name ||
+      [details.firstName, details.lastName]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+
     return apiRequest("/api/auth/register/patient", {
       method: "POST",
       body: JSON.stringify({
         full_name: fullName,
         first_name: details.firstName || details.first_name || "",
         last_name: details.lastName || details.last_name || "",
-        date_of_birth: details.dateOfBirth || details.date_of_birth || null,
+        date_of_birth:
+          details.dateOfBirth || details.date_of_birth || null,
         gender: details.gender || null,
         email: (details.email || "").trim().toLowerCase(),
         phone: details.phone,
@@ -100,7 +124,13 @@ export const authApi = {
   },
 
   registerStaff: (details) => {
-    const fullName = details.full_name || [details.firstName, details.lastName].filter(Boolean).join(" ").trim();
+    const fullName =
+      details.full_name ||
+      [details.firstName, details.lastName]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+
     return apiRequest("/api/auth/register/staff", {
       method: "POST",
       body: JSON.stringify({
@@ -111,9 +141,16 @@ export const authApi = {
         phone: details.phone,
         password: details.password,
         hospital_id: details.hospitalId || details.hospital_id || null,
-        requested_role: details.requestedRole || details.requested_role || details.role || null,
+        requested_role:
+          details.requestedRole ||
+          details.requested_role ||
+          details.role ||
+          null,
         staff_number: details.staffNumber || details.staff_number || null,
-        professional_registration_number: details.professionalRegistrationNumber || details.professional_registration_number || null,
+        professional_registration_number:
+          details.professionalRegistrationNumber ||
+          details.professional_registration_number ||
+          null,
         department: details.department || null
       })
     });
@@ -235,7 +272,7 @@ export const pharmacyApi = {
   getStock: (params = "") =>
     apiRequest(`/api/pharmacy/stock${params}`),
 
-  getPrescriptions: (params = "") =>
+  getPrescriptions: () =>
     apiRequest("/api/pharmacy/prescriptions"),
 
   dispensePrescription: (prescriptionId, data = {}) =>
