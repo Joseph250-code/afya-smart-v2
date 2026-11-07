@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../context/AuthContext.jsx";
+import { supabase } from "../services/supabase";
 import AuthLayout from "../components/AuthLayout";
 import FormField from "../components/FormField";
 
@@ -93,6 +94,7 @@ export default function ResetPassword() {
 
   useEffect(() => {
     let mounted = true;
+    let recoveryEventReceived = false;
 
     const callbackError = getRecoveryError();
 
@@ -102,12 +104,30 @@ export default function ResetPassword() {
       return;
     }
 
+    // Listen for Supabase's password recovery event.
+    const {
+      data: { subscription }
+    } = supabase.auth.onAuthStateChange(
+      (event, session) => {
+        if (!mounted) return;
+
+        if (
+          event === "PASSWORD_RECOVERY" &&
+          session
+        ) {
+          recoveryEventReceived = true;
+          setRecoveryReady(true);
+          setError("");
+          setCheckingRecovery(false);
+        }
+      }
+    );
+
     async function verifyRecoverySession() {
       try {
-        // Allow Supabase's URL callback processing to establish
-        // the recovery session before checking it.
-        const { supabase } = await import(
-          "../services/supabase"
+        // Give Supabase time to process the PKCE callback.
+        await new Promise((resolve) =>
+          setTimeout(resolve, 500)
         );
 
         const {
@@ -121,7 +141,17 @@ export default function ResetPassword() {
 
         if (!mounted) return;
 
-        if (session && hasRecoveryCallback()) {
+        // A PASSWORD_RECOVERY event is the strongest
+        // confirmation that this is a recovery session.
+        // The callback check supports cases where Supabase
+        // processed the event before this page mounted.
+        if (
+          session &&
+          (
+            recoveryEventReceived ||
+            hasRecoveryCallback()
+          )
+        ) {
           setRecoveryReady(true);
           setError("");
         } else {
@@ -153,6 +183,7 @@ export default function ResetPassword() {
 
     return () => {
       mounted = false;
+      subscription.unsubscribe();
     };
   }, []);
 
@@ -198,13 +229,12 @@ export default function ResetPassword() {
       setSuccess(true);
       setRecoveryReady(false);
 
-      // Remove recovery tokens from the browser address.
+      // Remove recovery information from the address bar.
       window.history.replaceState(
         {},
         document.title,
         "/reset-password"
       );
-
     } catch (requestError) {
       console.error(
         "Password reset failed:",
