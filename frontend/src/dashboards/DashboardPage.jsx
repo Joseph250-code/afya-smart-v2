@@ -1,5 +1,3 @@
-import "./dashboard.css";
-
 import { useState } from "react";
 import {
   NavLink,
@@ -24,6 +22,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../context/AuthContext";
+import "./dashboard.css";
 
 import {
   AppointmentsModule,
