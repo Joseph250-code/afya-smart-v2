@@ -1,3 +1,4 @@
+
 import secrets
 from datetime import datetime, timezone
 
@@ -16,7 +17,10 @@ class DemoSeedService:
         "hospital_admin": "b9e2661f-8cc9-47bf-ab7c-6ba708873b56",
         "lab_technician": "cc83c38a-58d7-4bc9-befb-2ee91b48fb27",
         "nurse": "4af35dba-2f9b-4b95-b6e1-85d5d682cf6a",
+        "patient": "cd7238ab-db6c-4e3b-b2ce-4011b9b60e62",
         "pharmacist": "dbb3197c-006b-4fa9-9a47-7974fef65eac",
+        "receptionist": "9aa26322-bd14-4d84-8882-38b3bf108e86",
+        "platform_admin": "e62c2eb2-4aab-4db7-9ee8-be45b8e63059",
     }
 
     DEPARTMENTS = {
@@ -29,207 +33,252 @@ class DemoSeedService:
 
     STAFF = [
         {
-            "name": "Brian Mwangi",
+            "full_name": "Brian Mwangi",
             "email": "brian.mwangi@demo.afyasmart.test",
             "role": "hospital_admin",
-            "job_title": "Hospital Administrator",
-            "department": None,
             "staff_number": "DEMO-ADM-001",
+            "job_title": "Hospital Administrator",
+            "department": "Administration",
             "initial_admin": True,
         },
         {
-            "name": "Faith Wanjiku",
+            "full_name": "Faith Wanjiku",
             "email": "faith.wanjiku@demo.afyasmart.test",
             "role": "hospital_admin",
-            "job_title": "Hospital Administrator",
-            "department": None,
             "staff_number": "DEMO-ADM-002",
+            "job_title": "Hospital Administrator",
+            "department": "Administration",
             "initial_admin": True,
         },
         {
-            "name": "Daniel Kamau",
+            "full_name": "Daniel Kamau",
             "email": "daniel.kamau@demo.afyasmart.test",
             "role": "doctor",
+            "staff_number": "DEMO-DOC-001",
             "job_title": "General Physician",
             "department": "General Medicine",
-            "staff_number": "DEMO-DOC-001",
         },
         {
-            "name": "Mercy Njeri",
+            "full_name": "Mercy Njeri",
             "email": "mercy.njeri@demo.afyasmart.test",
             "role": "doctor",
+            "staff_number": "DEMO-DOC-002",
             "job_title": "Paediatrician",
             "department": "Paediatrics",
-            "staff_number": "DEMO-DOC-002",
         },
         {
-            "name": "Peter Kiptoo",
+            "full_name": "Peter Kiptoo",
             "email": "peter.kiptoo@demo.afyasmart.test",
             "role": "doctor",
+            "staff_number": "DEMO-DOC-003",
             "job_title": "Obstetrician and Gynaecologist",
             "department": "Maternity",
-            "staff_number": "DEMO-DOC-003",
         },
         {
-            "name": "Alice Atieno",
+            "full_name": "Alice Atieno",
             "email": "alice.atieno@demo.afyasmart.test",
             "role": "doctor",
+            "staff_number": "DEMO-DOC-004",
             "job_title": "Cardiologist",
             "department": "General Medicine",
-            "staff_number": "DEMO-DOC-004",
         },
         {
-            "name": "Samuel Mutua",
+            "full_name": "Samuel Mutua",
             "email": "samuel.mutua@demo.afyasmart.test",
             "role": "doctor",
+            "staff_number": "DEMO-DOC-005",
             "job_title": "Dermatologist",
             "department": "General Medicine",
-            "staff_number": "DEMO-DOC-005",
         },
         {
-            "name": "Grace Muthoni",
+            "full_name": "Grace Muthoni",
             "email": "grace.muthoni@demo.afyasmart.test",
             "role": "nurse",
+            "staff_number": "DEMO-NUR-001",
             "job_title": "Registered Nurse",
             "department": "General Medicine",
-            "staff_number": "DEMO-NUR-001",
         },
         {
-            "name": "Kevin Omondi",
+            "full_name": "Kevin Omondi",
             "email": "kevin.omondi@demo.afyasmart.test",
             "role": "nurse",
+            "staff_number": "DEMO-NUR-002",
             "job_title": "Registered Nurse",
             "department": "General Medicine",
-            "staff_number": "DEMO-NUR-002",
         },
         {
-            "name": "Esther Chebet",
+            "full_name": "Esther Chebet",
             "email": "esther.chebet@demo.afyasmart.test",
             "role": "nurse",
+            "staff_number": "DEMO-NUR-003",
             "job_title": "Paediatric Nurse",
             "department": "Paediatrics",
-            "staff_number": "DEMO-NUR-003",
         },
         {
-            "name": "Lucy Wairimu",
+            "full_name": "Lucy Wairimu",
             "email": "lucy.wairimu@demo.afyasmart.test",
             "role": "nurse",
+            "staff_number": "DEMO-NUR-004",
             "job_title": "Maternity Nurse",
             "department": "Maternity",
-            "staff_number": "DEMO-NUR-004",
         },
         {
-            "name": "Martin Kiplagat",
+            "full_name": "Martin Kiplagat",
             "email": "martin.kiplagat@demo.afyasmart.test",
             "role": "nurse",
+            "staff_number": "DEMO-NUR-005",
             "job_title": "Maternity Nurse",
             "department": "Maternity",
-            "staff_number": "DEMO-NUR-005",
         },
         {
-            "name": "Dennis Ochieng",
+            "full_name": "Dennis Ochieng",
             "email": "dennis.ochieng@demo.afyasmart.test",
             "role": "lab_technician",
+            "staff_number": "DEMO-LAB-001",
             "job_title": "Laboratory Technician",
             "department": "Laboratory",
-            "staff_number": "DEMO-LAB-001",
         },
         {
-            "name": "Sheila Nyambura",
+            "full_name": "Sheila Nyambura",
             "email": "sheila.nyambura@demo.afyasmart.test",
             "role": "lab_technician",
+            "staff_number": "DEMO-LAB-002",
             "job_title": "Laboratory Technician",
             "department": "Laboratory",
-            "staff_number": "DEMO-LAB-002",
         },
         {
-            "name": "Patrick Maina",
+            "full_name": "Patrick Maina",
             "email": "patrick.maina@demo.afyasmart.test",
             "role": "pharmacist",
+            "staff_number": "DEMO-PHA-001",
             "job_title": "Pharmacist",
             "department": "Pharmacy",
-            "staff_number": "DEMO-PHA-001",
         },
         {
-            "name": "Caroline Akinyi",
+            "full_name": "Caroline Akinyi",
             "email": "caroline.akinyi@demo.afyasmart.test",
             "role": "pharmacist",
+            "staff_number": "DEMO-PHA-002",
             "job_title": "Pharmacist",
             "department": "Pharmacy",
-            "staff_number": "DEMO-PHA-002",
         },
     ]
 
     @staticmethod
-    def _value(obj, key, default=None):
-        if isinstance(obj, dict):
-            return obj.get(key, default)
-        return getattr(obj, key, default)
+    def _now():
+        return datetime.now(timezone.utc).isoformat()
+
+    @classmethod
+    def _get_user_metadata(cls, user):
+        metadata = getattr(user, "user_metadata", None)
+
+        if metadata is None and isinstance(user, dict):
+            metadata = user.get("user_metadata")
+
+        return metadata or {}
+
+    @classmethod
+    def _get_user_id(cls, user):
+        if isinstance(user, dict):
+            return user.get("id")
+
+        return getattr(user, "id", None)
 
     @classmethod
     def _list_auth_users(cls, admin):
-        response = admin.auth.admin.list_users(
+        """
+        Retrieve existing Supabase Auth users.
+        """
+        result = admin.auth.admin.list_users(
             page=1,
             per_page=1000,
         )
 
-        if isinstance(response, list):
-            return response
+        if isinstance(result, list):
+            return result
 
-        if isinstance(response, dict):
-            return response.get("users", [])
+        if isinstance(result, dict):
+            return result.get("users", [])
 
-        return getattr(response, "users", [])
+        return getattr(result, "users", []) or []
 
     @classmethod
-    def _find_auth_user(cls, users, email):
+    def _find_existing_demo_user(cls, users, email):
         for user in users:
-            existing_email = cls._value(user, "email", "")
+            user_email = (
+                user.get("email")
+                if isinstance(user, dict)
+                else getattr(user, "email", None)
+            )
 
-            if existing_email and existing_email.lower() == email.lower():
-                return user
+            if (
+                isinstance(user_email, str)
+                and user_email.lower() == email.lower()
+            ):
+                metadata = cls._get_user_metadata(user)
+
+                if (
+                    metadata.get("demo_seed_key") == cls.SEED_MARKER
+                    and metadata.get("demo_hospital_id") == cls.HOSPITAL_ID
+                ):
+                    return user
+
+                raise ValueError(
+                    f"Email {email} already belongs to an account "
+                    "that was not created by this demo seeder. "
+                    "No existing account was modified."
+                )
 
         return None
 
     @classmethod
-    def _create_or_get_user(cls, admin, users, staff):
+    def _create_or_reuse_auth_user(cls, admin, users, staff):
+        """
+        Create a demo account or safely reuse an account
+        previously created by this seeder.
+        """
         email = staff["email"]
-        existing = cls._find_auth_user(users, email)
 
-        if existing:
-            metadata = cls._value(existing, "user_metadata", {}) or {}
+        existing_user = cls._find_existing_demo_user(
+            users,
+            email,
+        )
 
-            if (
-                metadata.get("demo_seed_key") != cls.SEED_MARKER
-                or metadata.get("demo_hospital_id") != cls.HOSPITAL_ID
-            ):
-                raise ValueError(
-                    f"The email {email} already belongs to an account "
-                    "that is not managed by this demo seeder."
+        if existing_user:
+            user_id = cls._get_user_id(existing_user)
+
+            if not user_id:
+                raise RuntimeError(
+                    f"Could not retrieve user ID for {email}."
                 )
 
-            return (
-                cls._value(existing, "id"),
-                None,
-                False,
-            )
+            return user_id, None, False
 
-        password = secrets.token_urlsafe(32)
+        temporary_password = secrets.token_urlsafe(32)
 
-        response = admin.auth.admin.create_user({
+        result = admin.auth.admin.create_user({
             "email": email,
-            "password": password,
+            "password": temporary_password,
             "email_confirm": True,
             "user_metadata": {
-                "full_name": staff["name"],
+                "full_name": staff["full_name"],
                 "account_type": "staff",
                 "demo_seed_key": cls.SEED_MARKER,
                 "demo_hospital_id": cls.HOSPITAL_ID,
             },
         })
 
-        user = cls._value(response, "user", response)
-        user_id = cls._value(user, "id")
+        user = getattr(result, "user", None)
+
+        if user is None and isinstance(result, dict):
+            user = result.get("user")
+
+        if not user:
+            raise RuntimeError(
+                f"Supabase did not return a user for {email}."
+            )
+
+        user_id = cls._get_user_id(user)
 
         if not user_id:
             raise RuntimeError(
@@ -238,51 +287,63 @@ class DemoSeedService:
 
         users.append(user)
 
-        return user_id, password, True
+        return user_id, temporary_password, True
 
     @classmethod
-    def _find_membership(cls, admin, user_id, role_id):
+    def _ensure_membership(cls, admin, user_id, staff):
+        """
+        Create or reuse the hospital membership.
+
+        Initial hospital administrators are activated
+        by the existing Platform Administrator.
+        Other staff remain pending approval.
+        """
+        role_id = cls.ROLE_IDS.get(staff["role"])
+
+        if not role_id:
+            raise ValueError(
+                f"Unknown staff role: {staff['role']}"
+            )
+
         result = (
             admin.table("hospital_memberships")
-            .select("id,membership_status")
+            .select("id, membership_status")
             .eq("hospital_id", cls.HOSPITAL_ID)
             .eq("user_id", user_id)
-            .eq("role_id", role_id)
             .limit(1)
             .execute()
         )
 
-        return result.data[0] if result.data else None
+        now = cls._now()
+        initial_admin = staff.get("initial_admin", False)
 
-    @classmethod
-    def _ensure_membership(cls, admin, user_id, staff):
-        role_id = cls.ROLE_IDS[staff["role"]]
+        if result.data:
+            membership = result.data[0]
+            membership_id = membership["id"]
 
-        existing = cls._find_membership(
-            admin,
-            user_id,
-            role_id,
-        )
+            if initial_admin:
+                admin.table("hospital_memberships").update({
+                    "role_id": role_id,
+                    "membership_status": "active",
+                    "approved_by": cls.PLATFORM_ADMIN_ID,
+                    "approved_at": now,
+                    "joined_at": now,
+                }).eq("id", membership_id).execute()
 
-        if existing:
-            return existing["id"], False
+            return membership_id
 
-        now = datetime.now(timezone.utc).isoformat()
-
-        is_initial_admin = staff.get("initial_admin", False)
-
-        membership = {
+        membership_data = {
             "hospital_id": cls.HOSPITAL_ID,
             "user_id": user_id,
             "role_id": role_id,
             "membership_status": (
-                "active" if is_initial_admin else "pending"
+                "active" if initial_admin else "pending"
             ),
-            "is_primary": True,
+            "is_primary": False,
         }
 
-        if is_initial_admin:
-            membership.update({
+        if initial_admin:
+            membership_data.update({
                 "approved_by": cls.PLATFORM_ADMIN_ID,
                 "approved_at": now,
                 "joined_at": now,
@@ -290,44 +351,62 @@ class DemoSeedService:
 
         result = (
             admin.table("hospital_memberships")
-            .insert(membership)
+            .insert(membership_data)
             .execute()
         )
 
         if not result.data:
             raise RuntimeError(
-                f"Could not create membership for {staff['name']}."
+                f"Could not create membership for {staff['email']}."
             )
 
-        return result.data[0]["id"], True
+        return result.data[0]["id"]
 
     @classmethod
     def _ensure_staff_application(cls, admin, membership_id, staff):
+        """
+        Create a pending staff application.
+
+        The application is linked through membership_id.
+        The staff_applications table does not use hospital_id.
+        """
         result = (
             admin.table("staff_applications")
-            .select("id")
+            .select("id, application_status")
             .eq("membership_id", membership_id)
             .limit(1)
             .execute()
         )
 
         if result.data:
-            return False
+            return result.data[0]["id"]
 
-        application = {
+        application_data = {
             "membership_id": membership_id,
-            "requested_department": staff["department"],
+            "requested_department": staff.get("department"),
             "application_status": "pending",
         }
 
-        admin.table("staff_applications").insert(
-            application
-        ).execute()
+        result = (
+            admin.table("staff_applications")
+            .insert(application_data)
+            .execute()
+        )
 
-        return True
+        if not result.data:
+            raise RuntimeError(
+                f"Could not create staff application for "
+                f"{staff['email']}."
+            )
+
+        return result.data[0]["id"]
 
     @classmethod
     def _ensure_staff_profile(cls, admin, membership_id, staff):
+        """
+        Create or reuse staff profiles for the two
+        initial hospital administrators.
+        """
         result = (
             admin.table("staff_profiles")
             .select("id")
@@ -337,28 +416,45 @@ class DemoSeedService:
         )
 
         if result.data:
-            return False
+            return result.data[0]["id"]
 
-        profile = {
+        profile_data = {
             "membership_id": membership_id,
             "staff_number": staff["staff_number"],
-            "department": staff["department"],
-            "job_title": staff["job_title"],
+            "department": staff.get("department"),
+            "job_title": staff.get("job_title"),
             "employment_status": "active",
         }
 
-        admin.table("staff_profiles").insert(
-            profile
-        ).execute()
+        result = (
+            admin.table("staff_profiles")
+            .insert(profile_data)
+            .execute()
+        )
 
-        return True
+        if not result.data:
+            raise RuntimeError(
+                f"Could not create staff profile for "
+                f"{staff['email']}."
+            )
+
+        return result.data[0]["id"]
 
     @classmethod
     def seed_staff(cls):
+        """
+        Seed all 16 demo staff accounts.
+
+        Results:
+        - 2 active hospital administrators.
+        - 14 staff awaiting hospital administrator approval.
+        - Temporary passwords for newly created accounts only.
+
+        Existing Platform Administrator account is preserved.
+        """
         admin = get_supabase_admin()
 
-        # Verify the existing Platform Admin profile before
-        # using it as the approver for the initial hospital admins.
+        # Verify the Platform Administrator exists.
         platform_admin = (
             admin.table("profiles")
             .select("id")
@@ -368,112 +464,134 @@ class DemoSeedService:
         )
 
         if not platform_admin.data:
-            raise RuntimeError(
-                "The existing Platform Admin profile could not be verified. "
-                "No demo staff accounts were created."
+            raise ValueError(
+                "The configured Platform Administrator profile "
+                "was not found. Demo seeding has been stopped."
             )
 
-        # Confirm that the target hospital still exists.
+        # Verify the demo hospital exists.
         hospital = (
             admin.table("hospitals")
-            .select("id")
+            .select("id, name")
             .eq("id", cls.HOSPITAL_ID)
             .limit(1)
             .execute()
         )
 
         if not hospital.data:
-            raise RuntimeError(
-                "Afya Smart Demo Hospital was not found."
+            raise ValueError(
+                "Afya Smart Demo Hospital was not found. "
+                "Create the demo hospital before seeding staff."
             )
 
+        # Verify all required roles exist.
+        role_result = (
+            admin.table("roles")
+            .select("id")
+            .in_("id", list(cls.ROLE_IDS.values()))
+            .execute()
+        )
+
+        existing_role_ids = {
+            role["id"] for role in (role_result.data or [])
+        }
+
+        missing_roles = (
+            set(cls.ROLE_IDS.values()) - existing_role_ids
+        )
+
+        if missing_roles:
+            raise ValueError(
+                "One or more required staff roles are missing. "
+                "Check the roles table before seeding."
+            )
+
+        # Load existing Auth users once.
         users = cls._list_auth_users(admin)
 
         created_accounts = []
-        existing_accounts = []
+        reused_accounts = []
+        active_admins = []
+        pending_staff = []
         credentials = []
-        failures = []
 
         for staff in cls.STAFF:
-            try:
-                user_id, password, was_created = (
-                    cls._create_or_get_user(
-                        admin,
-                        users,
-                        staff,
-                    )
+            user_id, temporary_password, created = (
+                cls._create_or_reuse_auth_user(
+                    admin,
+                    users,
+                    staff,
+                )
+            )
+
+            membership_id = cls._ensure_membership(
+                admin,
+                user_id,
+                staff,
+            )
+
+            if staff.get("initial_admin"):
+                cls._ensure_staff_profile(
+                    admin,
+                    membership_id,
+                    staff,
                 )
 
-                membership_id, membership_created = (
-                    cls._ensure_membership(
-                        admin,
-                        user_id,
-                        staff,
-                    )
-                )
-
-                if staff.get("initial_admin"):
-                    profile_created = cls._ensure_staff_profile(
-                        admin,
-                        membership_id,
-                        staff,
-                    )
-                    application_created = False
-                else:
-                    application_created = cls._ensure_staff_application(
-                        admin,
-                        membership_id,
-                        staff,
-                    )
-                    profile_created = False
-
-                account_result = {
-                    "name": staff["name"],
+                active_admins.append({
+                    "full_name": staff["full_name"],
                     "email": staff["email"],
                     "role": staff["role"],
-                    "membership_status": (
-                        "active"
-                        if staff.get("initial_admin")
-                        else "pending"
-                    ),
-                    "account_created": was_created,
-                    "membership_created": membership_created,
-                    "application_created": application_created,
-                    "staff_profile_created": profile_created,
-                }
-
-                if was_created:
-                    created_accounts.append(account_result)
-
-                    credentials.append({
-                        "name": staff["name"],
-                        "email": staff["email"],
-                        "temporary_password": password,
-                    })
-                else:
-                    existing_accounts.append(account_result)
-
-            except Exception as exc:
-                failures.append({
-                    "name": staff["name"],
-                    "email": staff["email"],
-                    "error": str(exc),
+                    "membership_status": "active",
                 })
 
+            else:
+                cls._ensure_staff_application(
+                    admin,
+                    membership_id,
+                    staff,
+                )
+
+                pending_staff.append({
+                    "full_name": staff["full_name"],
+                    "email": staff["email"],
+                    "role": staff["role"],
+                    "department": staff.get("department"),
+                    "membership_status": "pending",
+                    "application_status": "pending",
+                })
+
+            if created:
+                created_accounts.append(staff["email"])
+
+                credentials.append({
+                    "full_name": staff["full_name"],
+                    "email": staff["email"],
+                    "temporary_password": temporary_password,
+                    "role": staff["role"],
+                })
+            else:
+                reused_accounts.append(staff["email"])
+
         return {
-            "success": len(failures) == 0,
-            "hospital": "Afya Smart Demo Hospital",
-            "total_staff": len(cls.STAFF),
-            "new_accounts": len(created_accounts),
-            "existing_accounts": len(existing_accounts),
-            "failed_accounts": len(failures),
+            "hospital": {
+                "id": cls.HOSPITAL_ID,
+                "name": hospital.data[0]["name"],
+            },
+            "summary": {
+                "total_staff": len(cls.STAFF),
+                "created_accounts": len(created_accounts),
+                "reused_accounts": len(reused_accounts),
+                "active_hospital_administrators": len(active_admins),
+                "pending_staff_approval": len(pending_staff),
+            },
+            "active_hospital_administrators": active_admins,
+            "pending_staff": pending_staff,
             "created_accounts": created_accounts,
-            "existing_accounts_details": existing_accounts,
-            "credentials": credentials,
-            "failures": failures,
-            "note": (
-                "Passwords are returned only for newly created accounts. "
-                "Save them securely. Existing account passwords cannot "
-                "be retrieved by this seeder."
+            "reused_accounts": reused_accounts,
+            "temporary_credentials": credentials,
+            "message": (
+                "Demo staff seeding completed. "
+                "New account passwords are shown only in this response. "
+                "Store them securely."
             ),
         }
