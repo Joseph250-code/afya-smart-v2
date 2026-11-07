@@ -74,8 +74,8 @@ def _get_hospital_membership_ids(hospital_id):
     """
     Retrieve membership IDs belonging to a hospital.
 
-    staff_applications is linked to hospital_memberships
-    through membership_id, not hospital_id.
+    Staff applications are linked through membership_id,
+    not through a hospital_id column.
     """
     supabase = get_supabase_admin()
 
@@ -214,7 +214,7 @@ def review_staff_application(membership_id):
                 403,
             )
 
-        # Retrieve the membership and verify its hospital.
+        # Retrieve and verify the membership.
         membership_result = (
             supabase.table("hospital_memberships")
             .select(
@@ -268,7 +268,7 @@ def review_staff_application(membership_id):
 
         reviewed_at = _utc_now()
 
-        # Create a staff profile when approving the application.
+        # Create a staff profile before activating membership.
         if decision == "approved":
             existing_profile = (
                 supabase.table("staff_profiles")
@@ -294,7 +294,7 @@ def review_staff_application(membership_id):
                     staff_profile
                 ).execute()
 
-        # Update the application review information.
+        # Update the application status.
         application_update = {
             "application_status": decision,
             "reviewed_by": g.current_user_id,
@@ -306,9 +306,14 @@ def review_staff_application(membership_id):
             application_update
         ).eq("membership_id", membership_id).execute()
 
-        # Update the associated hospital membership.
+        # Application status and membership status
+        # use different allowed values.
+        membership_status = (
+            "active" if decision == "approved" else "rejected"
+        )
+
         membership_update = {
-            "membership_status": decision,
+            "membership_status": membership_status,
         }
 
         if decision == "approved":
@@ -326,7 +331,7 @@ def review_staff_application(membership_id):
             {
                 "membership_id": membership_id,
                 "application_status": decision,
-                "membership_status": decision,
+                "membership_status": membership_status,
             },
             (
                 "Staff application approved successfully."
