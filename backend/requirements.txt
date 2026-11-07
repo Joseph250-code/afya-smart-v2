@@ -1,7 +1,8 @@
+
 Flask
 flask-cors
 python-dotenv
-supabase
+supabase==2.34.1
 PyJWT
 gunicorn
 requests
