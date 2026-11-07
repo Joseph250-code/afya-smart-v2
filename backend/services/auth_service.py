@@ -2,7 +2,10 @@
 import re
 from datetime import date
 
-from backend.extensions import supabase_admin, supabase_public
+from backend.extensions import (
+    get_supabase_admin,
+    get_supabase_public,
+)
 
 
 VALID_GENDERS = {
@@ -31,9 +34,7 @@ class AuthService:
     def _email(value):
         email = AuthService._required_text(value, "Email").lower()
 
-        email_pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
-
-        if not re.match(email_pattern, email):
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
             raise ValueError("Please provide a valid email address.")
 
         return email
@@ -47,10 +48,7 @@ class AuthService:
 
     @staticmethod
     def _validate_date_of_birth(value):
-        value = AuthService._required_text(
-            value,
-            "Date of birth"
-        )
+        value = AuthService._required_text(value, "Date of birth")
 
         try:
             birth_date = date.fromisoformat(value)
@@ -60,18 +58,13 @@ class AuthService:
             )
 
         if birth_date >= date.today():
-            raise ValueError(
-                "Date of birth must be in the past."
-            )
+            raise ValueError("Date of birth must be in the past.")
 
         return birth_date.isoformat()
 
     @staticmethod
     def _validate_gender(value):
-        value = AuthService._required_text(
-            value,
-            "Gender"
-        ).lower()
+        value = AuthService._required_text(value, "Gender").lower()
 
         if value not in VALID_GENDERS:
             raise ValueError("Please select a valid gender.")
@@ -104,17 +97,14 @@ class AuthService:
     ):
         email = AuthService._email(email)
         password = AuthService._password(password)
-        full_name = AuthService._required_text(
-            full_name,
-            "Full name"
-        )
-        phone = AuthService._required_text(
-            phone,
-            "Phone number"
-        )
+        full_name = AuthService._required_text(full_name, "Full name")
+        phone = AuthService._required_text(phone, "Phone number")
 
         profile_details = profile_details or {}
         metadata_details = metadata_details or {}
+
+        public_client = get_supabase_public()
+        admin_client = get_supabase_admin()
 
         metadata = {
             "full_name": full_name,
@@ -123,8 +113,7 @@ class AuthService:
             **metadata_details,
         }
 
-        # Create the Supabase Auth account.
-        response = supabase_public.auth.sign_up({
+        response = public_client.auth.sign_up({
             "email": email,
             "password": password,
             "options": {
@@ -132,34 +121,30 @@ class AuthService:
             }
         })
 
-        user = getattr(
-            getattr(response, "user", None),
-            "id",
-            None
-        )
+        user = getattr(response, "user", None)
+        user_id = getattr(user, "id", None)
 
-        if not user:
+        if not user_id:
             raise ValueError(
                 "Account registration failed. "
                 "The email may already be registered."
             )
 
-        # Create or update the general user profile.
         profile_data = {
-            "id": user,
+            "id": user_id,
             "full_name": full_name,
             "phone": phone,
             "account_status": "active",
             **profile_details,
         }
 
-        supabase_admin.table("profiles").upsert(
+        admin_client.table("profiles").upsert(
             profile_data,
             on_conflict="id"
         ).execute()
 
         return {
-            "user_id": user,
+            "user_id": user_id,
             "email": email,
             "full_name": full_name,
             "phone": phone,
@@ -182,10 +167,9 @@ class AuthService:
         """
         Creates a general Afya Smart patient account.
 
-        IMPORTANT:
-        This does NOT create a hospital-specific patient record.
-        A patient record is created later when the patient joins
-        a hospital or is registered by hospital staff.
+        Does not create a hospital-specific patient record.
+        That record is created when the patient joins a hospital
+        or is registered by hospital staff.
         """
 
         if terms_accepted is not True:
@@ -206,11 +190,6 @@ class AuthService:
         if not isinstance(needs_larger_text, bool):
             raise ValueError(
                 "The larger text preference must be true or false."
-            )
-
-        if not isinstance(terms_accepted, bool):
-            raise ValueError(
-                "Terms acceptance must be true or false."
             )
 
         profile_details = {
@@ -238,19 +217,7 @@ class AuthService:
         )
 
     @staticmethod
-    def register_staff(
-        email,
-        password,
-        full_name,
-        phone,
-    ):
-        """
-        Creates a professional staff account.
-
-        Hospital membership and administrator approval
-        are handled separately.
-        """
-
+    def register_staff(email, password, full_name, phone):
         return AuthService._create_account(
             email=email,
             password=password,
@@ -264,21 +231,22 @@ class AuthService:
         email = AuthService._email(email)
         password = AuthService._password(password)
 
-        response = supabase_public.auth.sign_in_with_password({
+        public_client = get_supabase_public()
+
+        return public_client.auth.sign_in_with_password({
             "email": email,
             "password": password,
         })
 
-        return response
-
     @staticmethod
     def logout():
-        return supabase_public.auth.sign_out()
+        public_client = get_supabase_public()
+        return public_client.auth.sign_out()
 
     @staticmethod
     def recover_password(email):
         email = AuthService._email(email)
 
-        return supabase_public.auth.reset_password_for_email(
-            email
-        )
+        public_client = get_supabase_public()
+
+        return public_client.auth.reset_password_for_email(email)
