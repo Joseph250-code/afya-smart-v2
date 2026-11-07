@@ -36,11 +36,26 @@ class DemoPatientSeedService:
     ]
 
     CONTACT_NAMES = [
-        "John Kamau", "Mary Njeri", "Peter Mwangi", "Anne Wambui",
-        "David Kiptoo", "Grace Achieng", "Michael Otieno", "Jane Wairimu",
-        "Paul Mutua", "Sarah Chebet", "George Maina", "Lucy Atieno",
-        "Daniel Karanja", "Ruth Muthoni", "Samuel Ouma", "Esther Wanjiku",
-        "Brian Njoroge", "Faith Akinyi", "Joseph Kiptoo", "Mercy Wambui",
+        "John Kamau",
+        "Mary Njeri",
+        "Peter Mwangi",
+        "Anne Wambui",
+        "David Kiptoo",
+        "Grace Achieng",
+        "Michael Otieno",
+        "Jane Wairimu",
+        "Paul Mutua",
+        "Sarah Chebet",
+        "George Maina",
+        "Lucy Atieno",
+        "Daniel Karanja",
+        "Ruth Muthoni",
+        "Samuel Ouma",
+        "Esther Wanjiku",
+        "Brian Njoroge",
+        "Faith Akinyi",
+        "Joseph Kiptoo",
+        "Mercy Wambui",
     ]
 
     RELATIONSHIPS = ["Spouse", "Sibling", "Parent"]
@@ -56,28 +71,36 @@ class DemoPatientSeedService:
     @classmethod
     def _find_auth_user(cls, client, email):
         page = 1
+        per_page = 100
 
         while True:
             response = client.auth.admin.list_users(
                 page=page,
-                per_page=1000,
+                per_page=per_page,
             )
 
             users = getattr(response, "users", response) or []
 
             for user in users:
-                if (getattr(user, "email", "") or "").lower() == email.lower():
-                    metadata = getattr(user, "user_metadata", {}) or {}
+                user_email = (
+                    getattr(user, "email", "") or ""
+                ).lower()
+
+                if user_email == email.lower():
+                    metadata = (
+                        getattr(user, "user_metadata", {}) or {}
+                    )
 
                     if metadata.get("demo_seed_key") != cls.SEED_KEY:
                         raise ValueError(
-                            f"The email {email} already belongs to an account "
-                            "that was not created by the demo patient seeder."
+                            f"The email {email} already belongs to an "
+                            "account that was not created by the demo "
+                            "patient seeder."
                         )
 
                     return user
 
-            if len(users) < 1000:
+            if len(users) < per_page:
                 return None
 
             page += 1
@@ -105,11 +128,13 @@ class DemoPatientSeedService:
             },
         })
 
-        user = getattr(response, "user", None)
+        # Supabase SDK 2.34.1 returns a User object directly.
+        # The fallback also supports response wrappers containing .user.
+        user = getattr(response, "user", None) or response
 
-        if user is None:
+        if not getattr(user, "id", None):
             raise RuntimeError(
-                f"Supabase did not return the new account for {email}."
+                f"Supabase did not return the new account ID for {email}."
             )
 
         return str(user.id), True
@@ -192,6 +217,7 @@ class DemoPatientSeedService:
             if membership["membership_status"] != "active":
                 client.table("hospital_memberships").update({
                     "membership_status": "active",
+                    "is_primary": True,
                     "approved_by": cls.PLATFORM_ADMIN_ID,
                     "approved_at": now,
                     "joined_at": now,
@@ -213,7 +239,12 @@ class DemoPatientSeedService:
         return True
 
     @classmethod
-    def _ensure_emergency_contacts(cls, client, patient_id, patient_index):
+    def _ensure_emergency_contacts(
+        cls,
+        client,
+        patient_id,
+        patient_index,
+    ):
         existing = cls._data(
             client.table("patient_emergency_contacts")
             .select("priority")
@@ -231,14 +262,13 @@ class DemoPatientSeedService:
             if priority in existing_priorities:
                 continue
 
-            name_index = (patient_index + priority - 2) % len(
-                cls.CONTACT_NAMES
-            )
+            name_index = (
+                patient_index + priority - 2
+            ) % len(cls.CONTACT_NAMES)
 
             contact_name = cls.CONTACT_NAMES[name_index]
 
-            # Fictional demo-only number. It must never be used to contact
-            # a real person.
+            # Fictional demo-only number. Never use to contact anyone.
             phone = f"070000{patient_index:02d}{priority:02d}"
 
             contacts_to_insert.append({
@@ -247,7 +277,9 @@ class DemoPatientSeedService:
                 "relationship": cls.RELATIONSHIPS[priority - 1],
                 "phone": phone,
                 "priority": priority,
-                "notes": "Fictional demonstration contact. Do not call.",
+                "notes": (
+                    "Fictional demonstration contact. Do not call."
+                ),
             })
 
         if contacts_to_insert:
@@ -313,9 +345,8 @@ class DemoPatientSeedService:
         }
 
         for index, patient in enumerate(cls.PATIENTS, start=1):
-            user_id, account_created = cls._get_or_create_auth_user(
-                client,
-                patient,
+            user_id, account_created = (
+                cls._get_or_create_auth_user(client, patient)
             )
 
             if account_created:
