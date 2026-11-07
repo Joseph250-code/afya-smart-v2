@@ -57,10 +57,12 @@ export async function apiRequest(endpoint, options = {}) {
 
 export const authApi = {
   login: async (credentials) => {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: credentials.email.trim().toLowerCase(),
-      password: credentials.password
-    });
+    const identifier = (credentials.email || credentials.identifier || "").trim();
+    if (!identifier) throw new Error("Enter your email address to sign in.");
+    const authCredentials = identifier.includes("@")
+      ? { email: identifier.toLowerCase(), password: credentials.password }
+      : { phone: identifier, password: credentials.password };
+    const { data, error } = await supabase.auth.signInWithPassword(authCredentials);
 
     if (error) {
       throw error;
@@ -77,27 +79,45 @@ export const authApi = {
     };
   },
 
-  registerPatient: (details) =>
-    apiRequest("/api/auth/register/patient", {
+  registerPatient: (details) => {
+    const fullName = details.full_name || [details.firstName, details.lastName].filter(Boolean).join(" ").trim();
+    return apiRequest("/api/auth/register/patient", {
       method: "POST",
       body: JSON.stringify({
-        full_name: details.full_name,
-        email: details.email.trim().toLowerCase(),
+        full_name: fullName,
+        first_name: details.firstName || details.first_name || "",
+        last_name: details.lastName || details.last_name || "",
+        date_of_birth: details.dateOfBirth || details.date_of_birth || null,
+        gender: details.gender || null,
+        email: (details.email || "").trim().toLowerCase(),
         phone: details.phone,
-        password: details.password
+        password: details.password,
+        preferred_language: details.preferredLanguage || "en",
+        needs_larger_text: Boolean(details.needsLargerText),
+        terms_accepted: Boolean(details.termsAccepted)
       })
-    }),
+    });
+  },
 
-  registerStaff: (details) =>
-    apiRequest("/api/auth/register/staff", {
+  registerStaff: (details) => {
+    const fullName = details.full_name || [details.firstName, details.lastName].filter(Boolean).join(" ").trim();
+    return apiRequest("/api/auth/register/staff", {
       method: "POST",
       body: JSON.stringify({
-        full_name: details.full_name,
-        email: details.email.trim().toLowerCase(),
+        full_name: fullName,
+        first_name: details.firstName || details.first_name || "",
+        last_name: details.lastName || details.last_name || "",
+        email: (details.email || "").trim().toLowerCase(),
         phone: details.phone,
-        password: details.password
+        password: details.password,
+        hospital_id: details.hospitalId || details.hospital_id || null,
+        requested_role: details.requestedRole || details.requested_role || details.role || null,
+        staff_number: details.staffNumber || details.staff_number || null,
+        professional_registration_number: details.professionalRegistrationNumber || details.professional_registration_number || null,
+        department: details.department || null
       })
-    }),
+    });
+  },
 
   me: () => apiRequest("/api/auth/me"),
 
