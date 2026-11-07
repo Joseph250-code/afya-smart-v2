@@ -4,6 +4,7 @@ from flask_cors import CORS
 
 from .config import Config
 from .extensions import init_extensions
+
 from .routes import (
     admin_bp,
     appointment_bp,
@@ -17,6 +18,7 @@ from .routes import (
     pharmacy_bp,
     platform_bp,
     prescription_bp,
+    staff_bp,
 )
 
 
@@ -35,7 +37,7 @@ def create_app():
         "http://localhost:5173",
     }
 
-    # Also support one or multiple frontend URLs from Render.
+    # Support one or multiple frontend URLs from Render.
     configured_origins = app.config.get("FRONTEND_URL", "")
 
     if isinstance(configured_origins, str):
@@ -74,6 +76,7 @@ def create_app():
 
     init_extensions(app)
 
+    # API blueprint registration.
     blueprints = (
         (auth_bp, "/api/auth"),
         (patient_bp, "/api/patients"),
@@ -87,10 +90,14 @@ def create_app():
         (platform_bp, "/api/platform"),
         (admin_bp, "/api/admin"),
         (laboratory_bp, "/api/laboratory"),
+        (staff_bp, "/api/staff"),
     )
 
     for blueprint, prefix in blueprints:
-        app.register_blueprint(blueprint, url_prefix=prefix)
+        app.register_blueprint(
+            blueprint,
+            url_prefix=prefix,
+        )
 
     @app.get("/")
     def index():
@@ -120,7 +127,9 @@ def create_app():
             }), 200
 
         except Exception:
-            app.logger.exception("Readiness check failed.")
+            app.logger.exception(
+                "Readiness check failed."
+            )
 
             return jsonify({
                 "success": False,
@@ -136,7 +145,9 @@ def create_app():
 
     @app.errorhandler(500)
     def internal_error(_error):
-        app.logger.exception("Unhandled application error.")
+        app.logger.exception(
+            "Unhandled application error."
+        )
 
         return jsonify({
             "success": False,
