@@ -1,4 +1,6 @@
 
+import os
+
 from flask import Blueprint, current_app, g, jsonify, request
 
 from ..middleware.authentication import authentication_required
@@ -6,9 +8,15 @@ from ..middleware.platform_admin_middleware import platform_admin_required
 from ..services.platform_service import PlatformService
 from ..services.demo_seed_service import DemoSeedService
 from ..services.demo_patient_seed_service import DemoPatientSeedService
+from ..extensions import get_supabase_admin
 
 
 platform_bp = Blueprint("platform", __name__)
+
+
+DEMO_HOSPITAL_ID = "fc037417-2a6e-4429-9364-ca3729d5cb05"
+PLATFORM_ADMIN_ID = "16d98d51-27f9-400a-a372-78d606b7f97a"
+DEMO_EMAIL_DOMAIN = "@afyasmart.test"
 
 
 def _error(message, status_code=400):
@@ -248,5 +256,103 @@ def seed_demo_patients():
         )
         return _error(
             "Demo patient seeding failed. Check backend logs.",
+            500,
+        )
+
+
+@platform_bp.post("/demo/reset-test-passwords")
+@authentication_required
+@platform_admin_required
+def reset_demo_test_passwords():
+    """
+    TEMPORARY DEVELOPMENT ENDPOINT.
+
+    Resets passwords for fictional demo accounts belonging
+    to Afya Smart Demo Hospital.
+
+    Only accounts using @afyasmart.test are eligible.
+    The Platform Administrator is excluded.
+    """
+
+    test_password = os.getenv("DEMO_TEST_PASSWORD")
+
+    if not test_password or len(test_password) < 8:
+        return _error(
+            "DEMO_TEST_PASSWORD must be configured in the backend environment.",
+            500,
+        )
+
+    try:
+        admin = get_supabase_admin()
+
+        memberships = (
+            admin.table("hospital_memberships")
+            .select("user_id")
+            .eq("hospital_id", DEMO_HOSPITAL_ID)
+            .execute()
+        )
+
+        user_ids = {
+            row["user_id"]
+            for row in (memberships.data or [])
+            if row.get("user_id")
+            and row["user_id"] != PLATFORM_ADMIN_ID
+        }
+
+        updated_accounts = 0
+        skipped_accounts = 0
+        failed_accounts = 0
+
+        for user_id in user_ids:
+            try:
+                user_response = admin.auth.admin.get_user_by_id(
+                    user_id
+                )
+
+                user = user_response.user
+
+                if (
+                    not user
+                    or not user.email
+                    or not user.email.lower().endswith(
+                        DEMO_EMAIL_DOMAIN
+                    )
+                ):
+                    skipped_accounts += 1
+                    continue
+
+                admin.auth.admin.update_user_by_id(
+                    user_id,
+                    {"password": test_password},
+                )
+
+                updated_accounts += 1
+
+            except Exception:
+                failed_accounts += 1
+                current_app.logger.exception(
+                    "Unable to reset one demo account password."
+                )
+
+        response = _success(
+            {
+                "updated_accounts": updated_accounts,
+                "skipped_accounts": skipped_accounts,
+                "failed_accounts": failed_accounts,
+            },
+            "Demo account password reset completed.",
+        )
+
+        response[0].headers["Cache-Control"] = "no-store"
+        response[0].headers["Pragma"] = "no-cache"
+
+        return response
+
+    except Exception:
+        current_app.logger.exception(
+            "Demo account password reset failed."
+        )
+        return _error(
+            "Unable to reset demo account passwords.",
             500,
         )
