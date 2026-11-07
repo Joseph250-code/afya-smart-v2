@@ -1,5 +1,4 @@
 
-
 from flask import Blueprint, request, jsonify, g, current_app
 
 from ..services.medical_record_service import MedicalRecordService
@@ -8,14 +7,11 @@ from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
 
 
-medical_record_bp = Blueprint(
-    "medical_records",
-    __name__,
-    url_prefix="/api/medical-records"
-)
+# URL prefix is registered centrally in backend/__init__.py
+medical_record_bp = Blueprint("medical_records", __name__)
 
 
-@medical_record_bp.get("/")
+@medical_record_bp.get("")
 @authentication_required
 @hospital_access_required
 @permission_required("medical_records.view")
@@ -47,15 +43,12 @@ def list_medical_records():
         }), 200
 
     except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+        return jsonify({"error": str(error)}), 400
 
     except Exception:
         current_app.logger.exception(
             "Medical record listing failed"
         )
-
         return jsonify({
             "error": "Unable to retrieve medical records"
         }), 500
@@ -85,13 +78,12 @@ def get_medical_record(record_id):
         current_app.logger.exception(
             "Medical record retrieval failed"
         )
-
         return jsonify({
             "error": "Unable to retrieve medical record"
         }), 500
 
 
-@medical_record_bp.post("/")
+@medical_record_bp.post("")
 @authentication_required
 @hospital_access_required
 @permission_required("medical_records.create")
@@ -104,9 +96,7 @@ def create_medical_record():
     ]
 
     missing_fields = [
-        field
-        for field in required_fields
-        if not data.get(field)
+        field for field in required_fields if not data.get(field)
     ]
 
     if missing_fields:
@@ -122,10 +112,7 @@ def create_medical_record():
             doctor_membership_id=data["doctor_membership_id"],
             created_by=g.current_user.id,
             appointment_id=data.get("appointment_id"),
-            record_type=data.get(
-                "record_type",
-                "consultation"
-            ),
+            record_type=data.get("record_type", "consultation"),
             chief_complaint=data.get("chief_complaint"),
             symptoms=data.get("symptoms"),
             examination_findings=data.get(
@@ -144,15 +131,12 @@ def create_medical_record():
         }), 201
 
     except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+        return jsonify({"error": str(error)}), 400
 
     except Exception:
         current_app.logger.exception(
             "Medical record creation failed"
         )
-
         return jsonify({
             "error": "Unable to create medical record"
         }), 500
@@ -184,15 +168,12 @@ def update_medical_record(record_id):
         }), 200
 
     except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+        return jsonify({"error": str(error)}), 400
 
     except Exception:
         current_app.logger.exception(
             "Medical record update failed"
         )
-
         return jsonify({
             "error": "Unable to update medical record"
         }), 500
@@ -215,15 +196,12 @@ def finalize_medical_record(record_id):
         }), 200
 
     except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+        return jsonify({"error": str(error)}), 400
 
     except Exception:
         current_app.logger.exception(
             "Medical record finalization failed"
         )
-
         return jsonify({
             "error": "Unable to finalize medical record"
         }), 500
