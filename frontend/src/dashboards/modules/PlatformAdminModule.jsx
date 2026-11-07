@@ -1,6 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { platformApi } from "../../services/api";
+import { platformAdminApi } from "../../services/api";
 import "./PlatformAdminModule.css";
 
 const STATUS_LABELS = {
