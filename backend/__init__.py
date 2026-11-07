@@ -31,11 +31,11 @@ def create_app():
     # Validate required environment variables.
     Config.validate()
 
-    # IMPORTANT:
     # Initialize Supabase clients before registering routes.
     init_extensions(app)
 
-    # Configure frontend CORS access.
+    # Configure CORS for the Afya Smart frontend,
+    # local development and Hoppscotch API testing.
     CORS(
         app,
         resources={
@@ -44,6 +44,8 @@ def create_app():
                     app.config["FRONTEND_URL"],
                     "http://localhost:5173",
                     "http://127.0.0.1:5173",
+                    "https://hoppscotch.io",
+                    "https://app.hoppscotch.io",
                 ],
                 "methods": [
                     "GET",
@@ -56,8 +58,12 @@ def create_app():
                 "allow_headers": [
                     "Content-Type",
                     "Authorization",
+                    "Accept",
+                    "Origin",
+                    "X-Requested-With",
                 ],
                 "supports_credentials": True,
+                "max_age": 600,
             }
         },
     )
