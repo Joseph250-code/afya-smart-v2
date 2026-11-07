@@ -170,15 +170,21 @@ export function AuthProvider({ children }) {
     };
   }, [applyProfile]);
 
+  const registerPatient = useCallback(
+    (details) => authApi.registerPatient(details),
+    []
+  );
+
+  const registerStaff = useCallback(
+    (details) => authApi.registerStaff(details),
+    []
+  );
+
   const register = useCallback(async (details) => {
-    const accountType = details.account_type || "patient";
-
-    if (accountType === "staff") {
-      return authApi.registerStaff(details);
-    }
-
-    return authApi.registerPatient(details);
-  }, []);
+    return details.account_type === "staff"
+      ? registerStaff(details)
+      : registerPatient(details);
+  }, [registerPatient, registerStaff]);
 
   const logout = useCallback(async () => {
     try {
@@ -296,8 +302,11 @@ export function AuthProvider({ children }) {
     isPlatformAdmin,
     isAuthenticated,
     loading,
+    isLoading: loading,
     login,
     register,
+    registerPatient,
+    registerStaff,
     logout,
     refreshUser,
     setMembership
