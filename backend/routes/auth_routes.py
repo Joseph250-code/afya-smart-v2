@@ -1,3 +1,4 @@
+
 from flask import Blueprint, request, jsonify, g, current_app
 
 from ..services.auth_service import AuthService
@@ -118,16 +119,27 @@ def get_primary_membership(memberships):
 
 
 def is_platform_admin(user_id):
-    response = (
-        get_database()
-        .table("platform_admin_assignments")
-        .select("profile_id")
-        .eq("profile_id", user_id)
-        .maybe_single()
-        .execute()
-    )
+    try:
+        response = (
+            get_database()
+            .table("platform_admin_assignments")
+            .select("profile_id")
+            .eq("profile_id", user_id)
+            .limit(1)
+            .execute()
+        )
 
-    return bool(response.data)
+        if response is None:
+            return False
+
+        return bool(response.data)
+
+    except Exception:
+        current_app.logger.exception(
+            "Unable to check platform administrator status for user %s",
+            user_id
+        )
+        raise
 
 
 def build_user_response(user):
