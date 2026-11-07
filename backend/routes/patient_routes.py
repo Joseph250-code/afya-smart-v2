@@ -7,14 +7,10 @@ from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
 
 
-patient_bp = Blueprint(
-    "patients",
-    __name__,
-    url_prefix="/api/patients"
-)
+patient_bp = Blueprint("patients", __name__)
 
 
-@patient_bp.get("/")
+@patient_bp.get("")
 @authentication_required
 @hospital_access_required
 @permission_required("patients.view")
@@ -42,9 +38,7 @@ def list_patients():
         }), 200
 
     except Exception:
-        current_app.logger.exception(
-            "Patient listing failed"
-        )
+        current_app.logger.exception("Patient listing failed")
 
         return jsonify({
             "error": "Unable to retrieve patients"
@@ -72,16 +66,14 @@ def get_patient(patient_id):
         }), 200
 
     except Exception:
-        current_app.logger.exception(
-            "Patient retrieval failed"
-        )
+        current_app.logger.exception("Patient retrieval failed")
 
         return jsonify({
             "error": "Unable to retrieve patient"
         }), 500
 
 
-@patient_bp.post("/")
+@patient_bp.post("")
 @authentication_required
 @hospital_access_required
 @permission_required("patients.manage")
@@ -119,9 +111,7 @@ def create_patient():
         }), 400
 
     except Exception:
-        current_app.logger.exception(
-            "Patient registration failed"
-        )
+        current_app.logger.exception("Patient registration failed")
 
         return jsonify({
             "error": "Unable to register patient"
@@ -168,7 +158,6 @@ def update_emergency_contacts(patient_id):
 @permission_required("patients.manage")
 def update_patient_status(patient_id):
     data = request.get_json(silent=True) or {}
-
     patient_status = data.get("patient_status")
 
     try:
@@ -240,4 +229,3 @@ def update_patient_notes(patient_id):
         return jsonify({
             "error": "Unable to update patient notes"
         }), 500
-
