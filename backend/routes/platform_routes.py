@@ -16,7 +16,6 @@ platform_bp = Blueprint("platform", __name__)
 
 DEMO_HOSPITAL_ID = "fc037417-2a6e-4429-9364-ca3729d5cb05"
 PLATFORM_ADMIN_ID = "16d98d51-27f9-400a-a372-78d606b7f97a"
-DEMO_EMAIL_DOMAIN = "@afyasmart.test"
 
 
 def _error(message, status_code=400):
@@ -267,10 +266,9 @@ def reset_demo_test_passwords():
     """
     TEMPORARY DEVELOPMENT ENDPOINT.
 
-    Resets passwords for fictional demo accounts belonging
-    to Afya Smart Demo Hospital.
+    Resets passwords for accounts with memberships
+    in Afya Smart Demo Hospital.
 
-    Only accounts using @afyasmart.test are eligible.
     The Platform Administrator is excluded.
     """
 
@@ -311,13 +309,7 @@ def reset_demo_test_passwords():
 
                 user = user_response.user
 
-                if (
-                    not user
-                    or not user.email
-                    or not user.email.lower().endswith(
-                        DEMO_EMAIL_DOMAIN
-                    )
-                ):
+                if not user:
                     skipped_accounts += 1
                     continue
 
@@ -336,6 +328,7 @@ def reset_demo_test_passwords():
 
         response = _success(
             {
+                "accounts_found": len(user_ids),
                 "updated_accounts": updated_accounts,
                 "skipped_accounts": skipped_accounts,
                 "failed_accounts": failed_accounts,
