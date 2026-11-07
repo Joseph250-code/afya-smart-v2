@@ -13,9 +13,6 @@ import { authApi } from "../services/api";
 
 const AuthContext = createContext(null);
 
-// Always send recovery emails to the deployed frontend.
-// This prevents localhost or an unintended preview URL
-// from becoming the recovery destination.
 const PASSWORD_RESET_REDIRECT =
   "https://afya-smart-cg0r.onrender.com/reset-password";
 
@@ -58,7 +55,8 @@ function extractCurrentMembership(response, memberships) {
       (membership) => membership.is_primary
     ) ||
     memberships.find(
-      (membership) => membership.membership_status === "active"
+      (membership) =>
+        membership.membership_status === "active"
     ) ||
     memberships[0] ||
     null
@@ -78,7 +76,9 @@ function extractHospital(response, membership) {
 function extractRole(user, membership) {
   return (
     membership?.role?.code ||
-    membership?.role?.name?.toLowerCase()?.replace(/\s+/g, "_") ||
+    membership?.role?.name
+      ?.toLowerCase()
+      ?.replace(/\s+/g, "_") ||
     user?.role ||
     user?.role_code ||
     (user?.is_platform_admin ? "platform_admin" : null)
@@ -196,12 +196,14 @@ export function AuthProvider({ children }) {
       : registerPatient(details);
   }, [registerPatient, registerStaff]);
 
-  // Request a Supabase password recovery email.
+  // Send a Supabase password recovery email.
   const recoverPassword = useCallback(async (email) => {
     const normalizedEmail = email.trim().toLowerCase();
 
     if (!normalizedEmail) {
-      throw new Error("Enter your registered email address.");
+      throw new Error(
+        "Enter your registered email address."
+      );
     }
 
     const { data, error } =
@@ -219,7 +221,7 @@ export function AuthProvider({ children }) {
     return data;
   }, []);
 
-  // Update the password using the active Supabase recovery session.
+  // Update the password using the active recovery session.
   const resetPassword = useCallback(async ({ password }) => {
     if (!password || password.length < 8) {
       throw new Error(
@@ -250,16 +252,17 @@ export function AuthProvider({ children }) {
       throw error;
     }
 
-    // Password updated successfully.
-    // End the recovery session and require a fresh login.
+    // End only this device's recovery session.
     const { error: signOutError } =
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({
+        scope: "local"
+      });
 
     clearAuthState();
 
     if (signOutError) {
       console.error(
-        "Password updated, but sign-out failed:",
+        "Password updated, but local sign-out failed:",
         signOutError
       );
     }
@@ -278,7 +281,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     let mounted = true;
 
-    const loadInitialSession = async () => {
+    async function loadInitialSession() {
       try {
         const {
           data: { session: currentSession },
@@ -289,9 +292,7 @@ export function AuthProvider({ children }) {
           throw error;
         }
 
-        if (!mounted) {
-          return;
-        }
+        if (!mounted) return;
 
         if (!currentSession) {
           clearAuthState();
@@ -319,7 +320,7 @@ export function AuthProvider({ children }) {
           setLoading(false);
         }
       }
-    };
+    }
 
     loadInitialSession();
 
@@ -327,9 +328,7 @@ export function AuthProvider({ children }) {
       data: { subscription }
     } = supabase.auth.onAuthStateChange(
       (event, newSession) => {
-        if (!mounted) {
-          return;
-        }
+        if (!mounted) return;
 
         if (event === "SIGNED_OUT" || !newSession) {
           clearAuthState();
@@ -343,6 +342,8 @@ export function AuthProvider({ children }) {
           event === "SIGNED_IN" ||
           event === "TOKEN_REFRESHED"
         ) {
+          // Run profile loading outside the Supabase
+          // authentication event callback.
           Promise.resolve().then(async () => {
             try {
               const response = await authApi.me();
@@ -365,8 +366,8 @@ export function AuthProvider({ children }) {
           });
         }
 
-        // Do not treat PASSWORD_RECOVERY as a normal login.
-        // ResetPassword.jsx handles this event directly.
+        // Password recovery is not treated as a normal login.
+        // ResetPassword.jsx handles the recovery event.
         if (event === "PASSWORD_RECOVERY") {
           setLoading(false);
         }
