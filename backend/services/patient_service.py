@@ -41,6 +41,75 @@ class PatientService:
         return validated
 
     @staticmethod
+    def _attach_profile(patient, profile):
+        patient = dict(patient)
+        profile = dict(profile) if profile else {}
+
+        patient["profile"] = profile or None
+
+        # Flatten profile fields for frontend compatibility.
+        patient["full_name"] = profile.get("full_name")
+        patient["patient_name"] = profile.get("full_name")
+        patient["name"] = profile.get("full_name")
+        patient["phone"] = profile.get("phone")
+        patient["email"] = profile.get("email")
+        patient["date_of_birth"] = profile.get("date_of_birth")
+        patient["gender"] = profile.get("gender")
+        patient["profile_photo_url"] = profile.get(
+            "profile_photo_url"
+        )
+
+        # Preserve status under common frontend field names.
+        patient["status"] = patient.get("patient_status")
+
+        return patient
+
+    @staticmethod
+    def _enrich_patients(patients):
+        if not patients:
+            return []
+
+        client = get_supabase_admin()
+
+        profile_ids = list({
+            patient.get("profile_id")
+            for patient in patients
+            if patient.get("profile_id")
+        })
+
+        profiles_by_id = {}
+
+        if profile_ids:
+            profiles_response = (
+                client
+                .table("profiles")
+                .select(
+                    "id, full_name, phone, email, date_of_birth, "
+                    "gender, profile_photo_url"
+                )
+                .in_("id", profile_ids)
+                .execute()
+            )
+
+            profiles_by_id = {
+                profile["id"]: profile
+                for profile in (profiles_response.data or [])
+            }
+
+        enriched = []
+
+        for patient in patients:
+            profile = profiles_by_id.get(
+                patient.get("profile_id")
+            )
+
+            enriched.append(
+                PatientService._attach_profile(patient, profile)
+            )
+
+        return enriched
+
+    @staticmethod
     def get_patient(patient_id, hospital_id):
         client = get_supabase_admin()
 
@@ -57,16 +126,9 @@ class PatientService:
         if not response.data:
             return None
 
-        patient = response.data[0]
-
-        profile_response = (
-            client
-            .table("profiles")
-            .select("*")
-            .eq("id", patient["profile_id"])
-            .limit(1)
-            .execute()
-        )
+        patient = PatientService._enrich_patients(
+            response.data
+        )[0]
 
         contacts_response = (
             client
@@ -75,12 +137,6 @@ class PatientService:
             .eq("patient_id", patient_id)
             .order("priority")
             .execute()
-        )
-
-        patient["profile"] = (
-            profile_response.data[0]
-            if profile_response.data
-            else None
         )
 
         patient["emergency_contacts"] = (
@@ -96,8 +152,10 @@ class PatientService:
         limit=50,
         offset=0
     ):
+        client = get_supabase_admin()
+
         query = (
-            get_supabase_admin()
+            client
             .table("patients")
             .select("*")
             .eq("hospital_id", hospital_id)
@@ -106,29 +164,16 @@ class PatientService:
         )
 
         if patient_status:
-            query = query.eq("patient_status", patient_status)
+            query = query.eq(
+                "patient_status",
+                patient_status
+            )
 
         response = query.execute()
 
-        patients = response.data or []
-
-        for patient in patients:
-            profile_response = (
-                get_supabase_admin()
-                .table("profiles")
-                .select("id, full_name, phone, date_of_birth, gender, profile_photo_url")
-                .eq("id", patient["profile_id"])
-                .limit(1)
-                .execute()
-            )
-
-            patient["profile"] = (
-                profile_response.data[0]
-                if profile_response.data
-                else None
-            )
-
-        return patients
+        return PatientService._enrich_patients(
+            response.data or []
+        )
 
     @staticmethod
     def create_patient(
@@ -141,7 +186,10 @@ class PatientService:
     ):
         client = get_supabase_admin()
 
-        if not isinstance(patient_number, str) or not patient_number.strip():
+        if (
+            not isinstance(patient_number, str)
+            or not patient_number.strip()
+        ):
             raise ValueError("Patient number is required")
 
         contacts = PatientService.validate_emergency_contacts(
@@ -318,4 +366,3 @@ class PatientService:
         )
 
         return response.data[0] if response.data else None
-
