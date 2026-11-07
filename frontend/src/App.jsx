@@ -10,7 +10,9 @@ import {
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 import MarketingHome from "./components/MarketingHome";
-import AuthPage from "./components/AuthPage";
+import Login from "./pages/Login";
+import PatientRegistration from "./pages/PatientRegistration";
+import StaffRegistration from "./pages/StaffRegistration";
 import DashboardPage from "./dashboards/DashboardPage";
 
 function DashboardRedirect() {
@@ -109,12 +111,17 @@ function AppRoutes() {
 
       <Route
         path="/login"
-        element={<AuthPage mode="login" />}
+        element={<Login />}
       />
 
       <Route
         path="/register"
-        element={<AuthPage mode="register" />}
+        element={<PatientRegistration />}
+      />
+
+      <Route
+        path="/register/staff"
+        element={<StaffRegistration />}
       />
 
       <Route path="/app" element={<DashboardRedirect />} />
