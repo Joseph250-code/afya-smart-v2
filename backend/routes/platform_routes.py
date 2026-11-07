@@ -218,3 +218,37 @@ def seed_demo_staff():
             "Demo staff seeding failed. Check the backend logs.",
             500,
         )
+@platform_bp.post("/demo/seed-staff")
+@authentication_required
+@platform_admin_required
+def seed_demo_staff():
+    """
+    Seed the Afya Smart Demo Hospital with demonstration staff accounts.
+
+    Restricted to the Platform Administrator.
+    """
+
+    try:
+        result = DemoSeedService.seed_staff()
+
+        return jsonify({
+            "success": True,
+            "message": "Demo staff seeding completed.",
+            "data": result,
+        }), 200
+
+    except ValueError as exc:
+        return jsonify({
+            "success": False,
+            "message": str(exc),
+        }), 400
+
+    except Exception:
+        current_app.logger.exception(
+            "Demo staff seeding failed."
+        )
+
+        return jsonify({
+            "success": False,
+            "message": "Demo staff seeding failed. Check the backend logs.",
+        }), 500
