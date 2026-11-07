@@ -15,7 +15,9 @@ class PatientService:
 
         for index, contact in enumerate(contacts, start=1):
             if not isinstance(contact, dict):
-                raise ValueError("Invalid emergency contact information")
+                raise ValueError(
+                    "Invalid emergency contact information"
+                )
 
             name = contact.get("contact_name")
             relationship = contact.get("relationship")
@@ -45,9 +47,10 @@ class PatientService:
         patient = dict(patient)
         profile = dict(profile) if profile else {}
 
+        # Keep the nested profile for frontend compatibility.
         patient["profile"] = profile or None
 
-        # Flatten profile information for frontend compatibility.
+        # Flatten profile fields for frontend table access.
         patient["full_name"] = profile.get("full_name")
         patient["patient_name"] = profile.get("full_name")
         patient["name"] = profile.get("full_name")
@@ -58,6 +61,12 @@ class PatientService:
             "profile_photo_url"
         )
 
+        # Include the actual profile account status.
+        patient["account_status"] = profile.get(
+            "account_status"
+        )
+
+        # Preserve the patient's own registration status separately.
         patient["status"] = patient.get("patient_status")
 
         return patient
@@ -83,7 +92,7 @@ class PatientService:
                 .table("profiles")
                 .select(
                     "id, full_name, phone, date_of_birth, "
-                    "gender, profile_photo_url"
+                    "gender, profile_photo_url, account_status"
                 )
                 .in_("id", profile_ids)
                 .execute()
@@ -209,7 +218,10 @@ class PatientService:
         if not profile_response.data:
             raise ValueError("User profile does not exist")
 
-        if profile_response.data[0]["account_status"] != "active":
+        if (
+            profile_response.data[0].get("account_status")
+            != "active"
+        ):
             raise ValueError("This user account is not active")
 
         existing_response = (
