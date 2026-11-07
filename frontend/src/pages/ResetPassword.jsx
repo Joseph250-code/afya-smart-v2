@@ -8,12 +8,15 @@ import {
   ShieldCheck
 } from "lucide-react";
 
-import { supabase } from "../services/supabase";
+import { useAuth } from "../context/AuthContext.jsx";
 import AuthLayout from "../components/AuthLayout";
 import FormField from "../components/FormField";
 
 function getRecoveryError() {
-  const queryParams = new URLSearchParams(window.location.search);
+  const queryParams = new URLSearchParams(
+    window.location.search
+  );
+
   const hashParams = new URLSearchParams(
     window.location.hash.replace(/^#/, "")
   );
@@ -39,16 +42,17 @@ function getRecoveryError() {
   }
 
   if (errorDescription) {
-    return decodeURIComponent(
-      errorDescription.replace(/\+/g, " ")
-    );
+    return errorDescription.replace(/\+/g, " ");
   }
 
   return "";
 }
 
 function hasRecoveryCallback() {
-  const queryParams = new URLSearchParams(window.location.search);
+  const queryParams = new URLSearchParams(
+    window.location.search
+  );
+
   const hashParams = new URLSearchParams(
     window.location.hash.replace(/^#/, "")
   );
@@ -66,16 +70,22 @@ function hasRecoveryCallback() {
 }
 
 export default function ResetPassword() {
+  const { resetPassword } = useAuth();
+
   const [form, setForm] = useState({
     password: "",
     confirmPassword: ""
   });
 
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] =
+    useState(false);
 
-  const [checkingRecovery, setCheckingRecovery] = useState(true);
-  const [recoveryReady, setRecoveryReady] = useState(false);
+  const [checkingRecovery, setCheckingRecovery] =
+    useState(true);
+
+  const [recoveryReady, setRecoveryReady] =
+    useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -92,23 +102,14 @@ export default function ResetPassword() {
       return;
     }
 
-    let recoveryEventReceived = false;
-
-    const {
-      data: { subscription }
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!mounted) return;
-
-      if (event === "PASSWORD_RECOVERY" && session) {
-        recoveryEventReceived = true;
-        setRecoveryReady(true);
-        setError("");
-        setCheckingRecovery(false);
-      }
-    });
-
     async function verifyRecoverySession() {
       try {
+        // Allow Supabase's URL callback processing to establish
+        // the recovery session before checking it.
+        const { supabase } = await import(
+          "../services/supabase"
+        );
+
         const {
           data: { session },
           error: sessionError
@@ -120,9 +121,7 @@ export default function ResetPassword() {
 
         if (!mounted) return;
 
-        const callbackPresent = hasRecoveryCallback();
-
-        if (session && (callbackPresent || recoveryEventReceived)) {
+        if (session && hasRecoveryCallback()) {
           setRecoveryReady(true);
           setError("");
         } else {
@@ -154,7 +153,6 @@ export default function ResetPassword() {
 
     return () => {
       mounted = false;
-      subscription.unsubscribe();
     };
   }, []);
 
@@ -193,32 +191,12 @@ export default function ResetPassword() {
     try {
       setSubmitting(true);
 
-      const {
-        data: { session },
-        error: sessionError
-      } = await supabase.auth.getSession();
-
-      if (sessionError || !session) {
-        throw new Error(
-          "Your recovery session has expired. Request a new reset link."
-        );
-      }
-
-      const { error: updateError } =
-        await supabase.auth.updateUser({
-          password: form.password
-        });
-
-      if (updateError) {
-        throw updateError;
-      }
+      await resetPassword({
+        password: form.password
+      });
 
       setSuccess(true);
       setRecoveryReady(false);
-
-      // Sign out after the password change.
-      // The user must sign in again using the new password.
-      await supabase.auth.signOut();
 
       // Remove recovery tokens from the browser address.
       window.history.replaceState(
@@ -228,7 +206,10 @@ export default function ResetPassword() {
       );
 
     } catch (requestError) {
-      console.error("Password reset failed:", requestError);
+      console.error(
+        "Password reset failed:",
+        requestError
+      );
 
       setError(
         requestError.message ||
