@@ -1,29 +1,71 @@
 
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Eye, EyeOff, LockKeyhole, ShieldCheck } from "lucide-react";
-import { useAuth } from "../context/AuthContext.jsx";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Eye,
+  EyeOff,
+  LockKeyhole,
+  ShieldCheck
+} from "lucide-react";
+
+import { supabase } from "../services/supabase";
 import AuthLayout from "../components/AuthLayout";
 import FormField from "../components/FormField";
 
-function getRecoveryToken() {
+function getRecoveryError() {
+  const queryParams = new URLSearchParams(window.location.search);
+  const hashParams = new URLSearchParams(
+    window.location.hash.replace(/^#/, "")
+  );
+
+  const errorCode =
+    queryParams.get("error_code") ||
+    hashParams.get("error_code");
+
+  const errorDescription =
+    queryParams.get("error_description") ||
+    hashParams.get("error_description");
+
+  const error =
+    queryParams.get("error") ||
+    hashParams.get("error");
+
+  if (
+    errorCode === "otp_expired" ||
+    errorCode === "access_denied" ||
+    error === "access_denied"
+  ) {
+    return "Your password reset link has expired or is no longer valid. Request a new recovery link.";
+  }
+
+  if (errorDescription) {
+    return decodeURIComponent(
+      errorDescription.replace(/\+/g, " ")
+    );
+  }
+
+  return "";
+}
+
+function hasRecoveryCallback() {
   const queryParams = new URLSearchParams(window.location.search);
   const hashParams = new URLSearchParams(
     window.location.hash.replace(/^#/, "")
   );
 
   return (
-    queryParams.get("token") ||
-    queryParams.get("token_hash") ||
-    hashParams.get("access_token") ||
-    ""
+    queryParams.get("type") === "recovery" ||
+    hashParams.get("type") === "recovery" ||
+    queryParams.has("token_hash") ||
+    queryParams.has("code") ||
+    (
+      hashParams.has("access_token") &&
+      hashParams.has("refresh_token")
+    )
   );
 }
 
 export default function ResetPassword() {
-  const navigate = useNavigate();
-  const { resetPassword, isLoading } = useAuth();
-
   const [form, setForm] = useState({
     password: "",
     confirmPassword: ""
@@ -31,11 +73,90 @@ export default function ResetPassword() {
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  const [checkingRecovery, setCheckingRecovery] = useState(true);
+  const [recoveryReady, setRecoveryReady] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
 
-  const recoveryToken = getRecoveryToken();
+  useEffect(() => {
+    let mounted = true;
+
+    const callbackError = getRecoveryError();
+
+    if (callbackError) {
+      setError(callbackError);
+      setCheckingRecovery(false);
+      return;
+    }
+
+    let recoveryEventReceived = false;
+
+    const {
+      data: { subscription }
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
+
+      if (event === "PASSWORD_RECOVERY" && session) {
+        recoveryEventReceived = true;
+        setRecoveryReady(true);
+        setError("");
+        setCheckingRecovery(false);
+      }
+    });
+
+    async function verifyRecoverySession() {
+      try {
+        const {
+          data: { session },
+          error: sessionError
+        } = await supabase.auth.getSession();
+
+        if (sessionError) {
+          throw sessionError;
+        }
+
+        if (!mounted) return;
+
+        const callbackPresent = hasRecoveryCallback();
+
+        if (session && (callbackPresent || recoveryEventReceived)) {
+          setRecoveryReady(true);
+          setError("");
+        } else {
+          setRecoveryReady(false);
+          setError(
+            "This password reset link is invalid, expired, or incomplete. Request a new recovery link."
+          );
+        }
+      } catch (sessionError) {
+        if (mounted) {
+          console.error(
+            "Password recovery verification failed:",
+            sessionError
+          );
+
+          setRecoveryReady(false);
+          setError(
+            "Unable to verify your recovery session. Your link may have expired. Request a new one."
+          );
+        }
+      } finally {
+        if (mounted) {
+          setCheckingRecovery(false);
+        }
+      }
+    }
+
+    verifyRecoverySession();
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   function updateField(event) {
     setForm((current) => ({
@@ -50,15 +171,17 @@ export default function ResetPassword() {
     event.preventDefault();
     setError("");
 
-    if (!recoveryToken) {
+    if (!recoveryReady) {
       setError(
-        "This password reset link is invalid or incomplete. Request a new one."
+        "Your recovery session is invalid or expired. Request a new password reset link."
       );
       return;
     }
 
     if (form.password.length < 8) {
-      setError("Your password must contain at least 8 characters.");
+      setError(
+        "Your password must contain at least 8 characters."
+      );
       return;
     }
 
@@ -70,28 +193,62 @@ export default function ResetPassword() {
     try {
       setSubmitting(true);
 
-      await resetPassword({
-        token: recoveryToken,
-        password: form.password
-      });
+      const {
+        data: { session },
+        error: sessionError
+      } = await supabase.auth.getSession();
+
+      if (sessionError || !session) {
+        throw new Error(
+          "Your recovery session has expired. Request a new reset link."
+        );
+      }
+
+      const { error: updateError } =
+        await supabase.auth.updateUser({
+          password: form.password
+        });
+
+      if (updateError) {
+        throw updateError;
+      }
 
       setSuccess(true);
+      setRecoveryReady(false);
+
+      // Sign out after the password change.
+      // The user must sign in again using the new password.
+      await supabase.auth.signOut();
+
+      // Remove recovery tokens from the browser address.
+      window.history.replaceState(
+        {},
+        document.title,
+        "/reset-password"
+      );
+
     } catch (requestError) {
+      console.error("Password reset failed:", requestError);
+
       setError(
         requestError.message ||
-          "Unable to reset your password. Your link may have expired."
+          "Unable to update your password. Your recovery link may have expired."
       );
     } finally {
       setSubmitting(false);
     }
   }
 
-  const busy = submitting || isLoading;
+  const busy = submitting || checkingRecovery;
 
   return (
     <AuthLayout
       eyebrow="ACCOUNT SECURITY"
-      title={success ? "Password updated" : "Create a new password"}
+      title={
+        success
+          ? "Password updated"
+          : "Create a new password"
+      }
       description={
         success
           ? "Your Afya Smart account password has been updated."
@@ -109,8 +266,8 @@ export default function ResetPassword() {
           <h2>Password reset successful</h2>
 
           <p>
-            Your password has been changed successfully. You can now
-            sign in using your new password.
+            Your password has been changed successfully.
+            You can now sign in using your new password.
           </p>
 
           <Link
@@ -120,7 +277,20 @@ export default function ResetPassword() {
             Continue to sign in
           </Link>
         </div>
-      ) : !recoveryToken ? (
+      ) : checkingRecovery ? (
+        <div className="auth-success">
+          <div className="auth-success-icon">
+            <LockKeyhole size={34} />
+          </div>
+
+          <h2>Verifying recovery link</h2>
+
+          <p>
+            Please wait while we verify your password
+            recovery session.
+          </p>
+        </div>
+      ) : !recoveryReady ? (
         <div className="auth-success">
           <div className="auth-success-icon">
             <LockKeyhole size={34} />
@@ -129,23 +299,28 @@ export default function ResetPassword() {
           <h2>Invalid or expired link</h2>
 
           <p>
-            This password reset link is missing its recovery token.
-            Request a new password reset link to continue.
+            {error ||
+              "Your password reset link is no longer valid."}
           </p>
 
           <Link
             to="/forgot-password"
             className="button button-primary auth-submit"
           >
-            Request a new link
+            Request a new recovery link
           </Link>
         </div>
       ) : (
-        <form className="auth-form" onSubmit={handleSubmit}>
+        <form
+          className="auth-form"
+          onSubmit={handleSubmit}
+        >
           <div className="auth-form-heading">
             <h2>Set your new password</h2>
+
             <p>
-              Use at least 8 characters. Avoid reusing an old password.
+              Use at least 8 characters. Avoid reusing
+              an old password.
             </p>
           </div>
 
@@ -164,10 +339,20 @@ export default function ResetPassword() {
             <button
               type="button"
               className="auth-password-toggle"
-              onClick={() => setShowPassword((value) => !value)}
-              aria-label={showPassword ? "Hide password" : "Show password"}
+              onClick={() =>
+                setShowPassword((value) => !value)
+              }
+              aria-label={
+                showPassword
+                  ? "Hide password"
+                  : "Show password"
+              }
             >
-              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              {showPassword ? (
+                <EyeOff size={18} />
+              ) : (
+                <Eye size={18} />
+              )}
             </button>
           </div>
 
@@ -175,7 +360,11 @@ export default function ResetPassword() {
             <FormField
               label="Confirm new password"
               name="confirmPassword"
-              type={showConfirmPassword ? "text" : "password"}
+              type={
+                showConfirmPassword
+                  ? "text"
+                  : "password"
+              }
               value={form.confirmPassword}
               onChange={updateField}
               placeholder="Enter your new password again"
@@ -190,7 +379,9 @@ export default function ResetPassword() {
                 setShowConfirmPassword((value) => !value)
               }
               aria-label={
-                showConfirmPassword ? "Hide password" : "Show password"
+                showConfirmPassword
+                  ? "Hide password"
+                  : "Show password"
               }
             >
               {showConfirmPassword ? (
@@ -209,11 +400,13 @@ export default function ResetPassword() {
 
           <div className="auth-approval-notice">
             <ShieldCheck size={20} />
+
             <div>
               <strong>Secure password update</strong>
+
               <p>
-                Your recovery link must be valid and unused before
-                the server accepts your new password.
+                Your recovery session must be valid
+                before Supabase accepts your new password.
               </p>
             </div>
           </div>
@@ -223,12 +416,16 @@ export default function ResetPassword() {
             className="button button-primary auth-submit"
             disabled={busy}
           >
-            {busy ? "Updating password..." : "Update password"}
+            {busy
+              ? "Updating password..."
+              : "Update password"}
+
             <LockKeyhole size={17} />
           </button>
 
           <p className="auth-switch">
-            Remember your password? <Link to="/login">Sign in</Link>
+            Remember your password?{" "}
+            <Link to="/login">Sign in</Link>
           </p>
         </form>
       )}
