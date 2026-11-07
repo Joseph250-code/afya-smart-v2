@@ -5,6 +5,7 @@ from ..middleware.authentication import authentication_required
 from ..middleware.platform_admin_middleware import platform_admin_required
 from ..services.platform_service import PlatformService
 from ..services.demo_seed_service import DemoSeedService
+from ..services.demo_patient_seed_service import DemoPatientSeedService
 
 
 platform_bp = Blueprint("platform", __name__)
@@ -192,12 +193,6 @@ def revoke_platform_administrator(profile_id):
 @authentication_required
 @platform_admin_required
 def seed_demo_staff():
-    """
-    Seed the Afya Smart Demo Hospital with demonstration staff accounts.
-
-    Restricted to authenticated Platform Administrators.
-    """
-
     try:
         result = DemoSeedService.seed_staff()
 
@@ -207,7 +202,6 @@ def seed_demo_staff():
         )
 
         response[0].headers["Cache-Control"] = "no-store"
-
         return response
 
     except ValueError as exc:
@@ -217,8 +211,42 @@ def seed_demo_staff():
         current_app.logger.exception(
             "Demo staff seeding failed."
         )
-
         return _error(
             "Demo staff seeding failed. Check backend logs.",
+            500,
+        )
+
+
+@platform_bp.post("/demo/seed-patients")
+@authentication_required
+@platform_admin_required
+def seed_demo_patients():
+    """
+    Seed fictional demonstration patients.
+
+    Restricted to authenticated Platform Administrators.
+    Does not return passwords or authentication credentials.
+    """
+
+    try:
+        result = DemoPatientSeedService.seed_patients()
+
+        response = _success(
+            result,
+            "Demo patient seeding completed successfully",
+        )
+
+        response[0].headers["Cache-Control"] = "no-store"
+        return response
+
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+    except Exception:
+        current_app.logger.exception(
+            "Demo patient seeding failed."
+        )
+        return _error(
+            "Demo patient seeding failed. Check backend logs.",
             500,
         )
