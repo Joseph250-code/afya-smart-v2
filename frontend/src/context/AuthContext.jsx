@@ -13,6 +13,12 @@ import { authApi } from "../services/api";
 
 const AuthContext = createContext(null);
 
+// Always send recovery emails to the deployed frontend.
+// This prevents localhost or an unintended preview URL
+// from becoming the recovery destination.
+const PASSWORD_RESET_REDIRECT =
+  "https://afya-smart-cg0r.onrender.com/reset-password";
+
 function extractPayload(response) {
   return response?.data || response || {};
 }
@@ -158,7 +164,9 @@ export function AuthProvider({ children }) {
     const result = await authApi.login(credentials);
 
     if (!result.session) {
-      throw new Error("Login succeeded but no session was returned.");
+      throw new Error(
+        "Login succeeded but no session was returned."
+      );
     }
 
     setSession(result.session);
@@ -188,13 +196,20 @@ export function AuthProvider({ children }) {
       : registerPatient(details);
   }, [registerPatient, registerStaff]);
 
+  // Request a Supabase password recovery email.
   const recoverPassword = useCallback(async (email) => {
-    const redirectTo = `${window.location.origin}/reset-password`;
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!normalizedEmail) {
+      throw new Error("Enter your registered email address.");
+    }
 
     const { data, error } =
       await supabase.auth.resetPasswordForEmail(
-        email,
-        { redirectTo }
+        normalizedEmail,
+        {
+          redirectTo: PASSWORD_RESET_REDIRECT
+        }
       );
 
     if (error) {
@@ -204,10 +219,11 @@ export function AuthProvider({ children }) {
     return data;
   }, []);
 
-  const resetPassword = useCallback(async ({ token, password }) => {
-    if (!token) {
+  // Update the password using the active Supabase recovery session.
+  const resetPassword = useCallback(async ({ password }) => {
+    if (!password || password.length < 8) {
       throw new Error(
-        "The password recovery token is missing. Request a new link."
+        "Your password must contain at least 8 characters."
       );
     }
 
@@ -222,7 +238,7 @@ export function AuthProvider({ children }) {
 
     if (!recoverySession) {
       throw new Error(
-        "Your recovery session is invalid or expired. Request a new link."
+        "Your recovery session has expired. Request a new password reset link."
       );
     }
 
@@ -234,15 +250,16 @@ export function AuthProvider({ children }) {
       throw error;
     }
 
-    // End the recovery session so the patient signs in
-    // again using the newly created password.
-    const { error: signOutError } = await supabase.auth.signOut();
+    // Password updated successfully.
+    // End the recovery session and require a fresh login.
+    const { error: signOutError } =
+      await supabase.auth.signOut();
 
     clearAuthState();
 
     if (signOutError) {
       console.error(
-        "Password was updated, but recovery session sign-out failed:",
+        "Password updated, but sign-out failed:",
         signOutError
       );
     }
@@ -291,6 +308,7 @@ export function AuthProvider({ children }) {
       } catch (error) {
         if (mounted) {
           clearAuthState();
+
           console.error(
             "Authentication initialization failed:",
             error
@@ -347,6 +365,8 @@ export function AuthProvider({ children }) {
           });
         }
 
+        // Do not treat PASSWORD_RECOVERY as a normal login.
+        // ResetPassword.jsx handles this event directly.
         if (event === "PASSWORD_RECOVERY") {
           setLoading(false);
         }
@@ -369,7 +389,9 @@ export function AuthProvider({ children }) {
     role === "platform_admin"
   );
 
-  const isAuthenticated = Boolean(session?.access_token);
+  const isAuthenticated = Boolean(
+    session?.access_token
+  );
 
   const value = {
     session,
@@ -382,14 +404,17 @@ export function AuthProvider({ children }) {
     isAuthenticated,
     loading,
     isLoading: loading,
+
     login,
     register,
     registerPatient,
     registerStaff,
     logout,
     refreshUser,
+
     recoverPassword,
     resetPassword,
+
     setMembership
   };
 
