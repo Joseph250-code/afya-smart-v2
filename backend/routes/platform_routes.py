@@ -1,81 +1,58 @@
 
-from flask import Blueprint, jsonify, request, g, current_app
+from flask import Blueprint, jsonify, request, g
 
-from ..services.platform_service import PlatformService
 from ..middleware.authentication import authentication_required
-from ..middleware.platform_admin_middleware import (
-    platform_admin_required
-)
+from ..middleware.platform_admin_middleware import platform_admin_required
+from ..services.platform_service import PlatformService
 
 
 platform_bp = Blueprint("platform", __name__)
 
 
-def error(message, status=400):
+def _error(message, status_code=400):
     return jsonify({
         "success": False,
         "message": message
-    }), status
+    }), status_code
 
 
-def success(data=None, message="Success", status=200):
-    payload = {
+def _success(data=None, message="Request completed successfully", status_code=200):
+    response = {
         "success": True,
         "message": message
     }
 
     if data is not None:
-        payload["data"] = data
+        response["data"] = data
 
-    return jsonify(payload), status
-
-
-def body():
-    return request.get_json(silent=True) or {}
+    return jsonify(response), status_code
 
 
-@platform_bp.route("/hospitals", methods=["GET"])
+@platform_bp.get("/hospitals")
 @authentication_required
 @platform_admin_required
-def list_hospitals():
-    status_filter = request.args.get("status")
-
-    allowed_statuses = {
-        None,
-        "pending",
-        "active",
-        "suspended",
-        "rejected"
-    }
-
-    if status_filter not in allowed_statuses:
-        return error("Invalid hospital status filter.")
-
+def list_platform_hospitals():
+    """List hospitals across the platform. Platform administrators only."""
     try:
-        result = PlatformService.list_hospitals(
-            status=status_filter
-        )
+        status = request.args.get("status")
 
-        return success(result or [])
-    except Exception:
-        current_app.logger.exception(
-            "Platform hospital listing failed."
+        hospitals = PlatformService.list_hospitals(status=status)
+
+        return _success(
+            data=hospitals,
+            message="Hospitals retrieved successfully"
         )
-        return error(
-            "Unable to retrieve hospitals.",
-            500
-        )
+    except Exception as exc:
+        return _error(str(exc), 500)
 
 
-@platform_bp.route(
-    "/hospitals/<hospital_id>/status",
-    methods=["PATCH"]
-)
+@platform_bp.patch("/hospitals/<string:hospital_id>/status")
 @authentication_required
 @platform_admin_required
-def update_hospital_status(hospital_id):
-    data = body()
-    new_status = data.get("status")
+def update_platform_hospital_status(hospital_id):
+    """Change a hospital's platform status."""
+    data = request.get_json(silent=True) or {}
+    status = data.get("status")
 
     allowed_statuses = {
         "pending",
@@ -84,120 +61,85 @@ def update_hospital_status(hospital_id):
         "rejected"
     }
 
-    if new_status not in allowed_statuses:
-        return error(
-            "Status must be pending, active, suspended or rejected."
+    if status not in allowed_statuses:
+        return _error(
+            "Status must be pending, active, suspended or rejected.",
+            422
         )
 
     try:
         result = PlatformService.update_hospital_status(
             hospital_id=hospital_id,
-            status=new_status,
+            status=status,
             actor_id=g.current_user_id
         )
 
-        return success(
-            result,
-            "Hospital status updated."
+        return _success(
+            data=result,
+            message="Hospital status updated successfully"
         )
-    except ValueError as exc:
-        return error(str(exc), 400)
-    except Exception:
-        current_app.logger.exception(
-            "Platform hospital status update failed."
-        )
-        return error(
-            "Unable to update hospital status.",
-            500
-        )
+    except Exception as exc:
+        return _error(str(exc), 400)
 
 
-@platform_bp.route(
-    "/administrators",
-    methods=["GET"]
-)
+@platform_bp.get("/administrators")
 @authentication_required
 @platform_admin_required
 def list_platform_administrators():
+    """List users assigned as platform administrators."""
     try:
-        result = PlatformService.list_platform_admins()
+        administrators = PlatformService.list_platform_admins()
 
-        return success(result or [])
-    except Exception:
-        current_app.logger.exception(
-            "Platform administrator listing failed."
+        return _success(
+            data=administrators,
+            message="Platform administrators retrieved successfully"
         )
-        return error(
-            "Unable to retrieve platform administrators.",
-            500
-        )
+    except Exception as exc:
+        return _error(str(exc), 500)
 
 
-@platform_bp.route(
-    "/administrators",
-    methods=["POST"]
-)
+@platform_bp.post("/administrators")
 @authentication_required
 @platform_admin_required
 def assign_platform_administrator():
-    data = body()
+    """Assign a profile as a platform administrator using the user-scoped RPC."""
+    data = request.get_json(silent=True) or {}
     profile_id = data.get("profile_id")
 
     if not profile_id:
-        return error("profile_id is required.")
+        return _error("profile_id is required.", 422)
 
     try:
         result = PlatformService.assign_platform_admin(
             profile_id=profile_id,
-            actor_id=g.current_user_id
+            actor_id=g.current_user_id,
+            access_token=g.access_token
         )
 
-        return success(
-            result,
-            "Platform administrator assigned.",
-            201
+        return _success(
+            data=result,
+            message="Platform administrator assigned successfully",
+            status_code=201
         )
-    except ValueError as exc:
-        return error(str(exc), 400)
-    except Exception:
-        current_app.logger.exception(
-            "Platform administrator assignment failed."
-        )
-        return error(
-            "Unable to assign platform administrator.",
-            500
-        )
+    except Exception as exc:
+        return _error(str(exc), 400)
 
 
-@platform_bp.route(
-    "/administrators/<profile_id>",
-    methods=["DELETE"]
-)
+@platform_bp.delete("/administrators/<string:profile_id>")
 @authentication_required
 @platform_admin_required
 def revoke_platform_administrator(profile_id):
-    if profile_id == g.current_user_id:
-        return error(
-            "You cannot revoke your own platform administrator access."
-        )
-
+    """Revoke a platform administrator using the user-scoped RPC."""
     try:
         result = PlatformService.revoke_platform_admin(
             profile_id=profile_id,
-            actor_id=g.current_user_id
+            actor_id=g.current_user_id,
+            access_token=g.access_token
         )
 
-        return success(
-            result,
-            "Platform administrator access revoked."
+        return _success(
+            data=result,
+            message="Platform administrator access revoked successfully"
         )
-    except ValueError as exc:
-        return error(str(exc), 400)
-    except Exception:
-        current_app.logger.exception(
-            "Platform administrator revocation failed."
-        )
-        return error(
-            "Unable to revoke platform administrator access.",
-            500
-        )
+    except Exception as exc:
+        return _error(str(exc), 400)
