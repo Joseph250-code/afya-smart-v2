@@ -350,3 +350,128 @@ def review_staff_application(membership_id):
             "Check backend logs.",
             500,
         )
+
+
+@staff_bp.get("/doctors")
+@authentication_required
+def list_hospital_doctors():
+    """
+    Return active doctors belonging to a specific hospital.
+
+    The authenticated user must have an active membership
+    in that hospital.
+    """
+    hospital_id = request.args.get("hospital_id")
+
+    if not hospital_id:
+        return _error("hospital_id is required.", 422)
+
+    try:
+        supabase = get_supabase_admin()
+
+        # Verify that the authenticated user belongs to this hospital.
+        user_membership = (
+            supabase.table("hospital_memberships")
+            .select("id")
+            .eq("hospital_id", hospital_id)
+            .eq("user_id", g.current_user_id)
+            .eq("membership_status", "active")
+            .limit(1)
+            .execute()
+        )
+
+        if not user_membership.data:
+            return _error(
+                "You do not have active access to this hospital.",
+                403,
+            )
+
+        # Find the doctor role using its role code.
+        doctor_role = (
+            supabase.table("roles")
+            .select("id")
+            .eq("code", "doctor")
+            .limit(1)
+            .execute()
+        )
+
+        if not doctor_role.data:
+            current_app.logger.error(
+                "Doctor role configuration was not found."
+            )
+
+            return _error(
+                "Doctor role configuration was not found.",
+                500,
+            )
+
+        doctor_role_id = doctor_role.data[0]["id"]
+
+        # Retrieve active doctor memberships for this hospital.
+        memberships = (
+            supabase.table("hospital_memberships")
+            .select("id, user_id")
+            .eq("hospital_id", hospital_id)
+            .eq("role_id", doctor_role_id)
+            .eq("membership_status", "active")
+            .execute()
+        )
+
+        doctor_memberships = memberships.data or []
+
+        if not doctor_memberships:
+            return _success(
+                [],
+                "No active doctors found for this hospital.",
+            )
+
+        user_ids = list({
+            membership["user_id"]
+            for membership in doctor_memberships
+        })
+
+        # Retrieve the associated doctor profiles.
+        profiles = (
+            supabase.table("profiles")
+            .select("id, full_name")
+            .in_("id", user_ids)
+            .execute()
+        )
+
+        profile_map = {
+            profile["id"]: profile
+            for profile in (profiles.data or [])
+        }
+
+        doctors = []
+
+        for membership in doctor_memberships:
+            profile = profile_map.get(membership["user_id"])
+
+            if not profile:
+                continue
+
+            doctors.append({
+                "membership_id": membership["id"],
+                "user_id": membership["user_id"],
+                "full_name": profile.get("full_name") or "Doctor",
+            })
+
+        doctors.sort(
+            key=lambda doctor: doctor["full_name"].lower()
+        )
+
+        return _success(
+            doctors,
+            "Active hospital doctors retrieved successfully.",
+        )
+
+    except Exception:
+        current_app.logger.exception(
+            "Failed to retrieve hospital doctors."
+        )
+
+        return _error(
+            "Unable to retrieve hospital doctors.",
+            500,
+        )
