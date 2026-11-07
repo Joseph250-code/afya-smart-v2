@@ -47,19 +47,17 @@ class PatientService:
 
         patient["profile"] = profile or None
 
-        # Flatten profile fields for frontend compatibility.
+        # Flatten profile information for frontend compatibility.
         patient["full_name"] = profile.get("full_name")
         patient["patient_name"] = profile.get("full_name")
         patient["name"] = profile.get("full_name")
         patient["phone"] = profile.get("phone")
-        patient["email"] = profile.get("email")
         patient["date_of_birth"] = profile.get("date_of_birth")
         patient["gender"] = profile.get("gender")
         patient["profile_photo_url"] = profile.get(
             "profile_photo_url"
         )
 
-        # Preserve status under common frontend field names.
         patient["status"] = patient.get("patient_status")
 
         return patient
@@ -84,7 +82,7 @@ class PatientService:
                 client
                 .table("profiles")
                 .select(
-                    "id, full_name, phone, email, date_of_birth, "
+                    "id, full_name, phone, date_of_birth, "
                     "gender, profile_photo_url"
                 )
                 .in_("id", profile_ids)
@@ -104,7 +102,10 @@ class PatientService:
             )
 
             enriched.append(
-                PatientService._attach_profile(patient, profile)
+                PatientService._attach_profile(
+                    patient,
+                    profile
+                )
             )
 
         return enriched
