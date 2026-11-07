@@ -10,10 +10,14 @@ import {
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 import MarketingHome from "./components/MarketingHome";
+import DashboardPage from "./dashboards/DashboardPage";
 import Login from "./pages/Login";
 import PatientRegistration from "./pages/PatientRegistration";
 import StaffRegistration from "./pages/StaffRegistration";
-import DashboardPage from "./dashboards/DashboardPage";
+import RegistrationChoice from "./pages/RegistrationChoice";
+import HospitalApplication from "./pages/HospitalApplication";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
 
 function DashboardRedirect() {
   const { isAuthenticated, loading } = useAuth();
@@ -109,20 +113,13 @@ function AppRoutes() {
     <Routes>
       <Route path="/" element={<MarketingHome />} />
 
-      <Route
-        path="/login"
-        element={<Login />}
-      />
-
-      <Route
-        path="/register"
-        element={<PatientRegistration />}
-      />
-
-      <Route
-        path="/register/staff"
-        element={<StaffRegistration />}
-      />
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<RegistrationChoice />} />
+      <Route path="/register/patient" element={<PatientRegistration />} />
+      <Route path="/register/staff" element={<StaffRegistration />} />
+      <Route path="/register/hospital" element={<HospitalApplication />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
 
       <Route path="/app" element={<DashboardRedirect />} />
 
