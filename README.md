@@ -1,66 +1,30 @@
 # Afya Smart V2
 
-## Complete Digital Hospital Ecosystem
+Afya Smart V2 is a multi-hospital healthcare platform built with React/Vite,
+Flask and Supabase.
 
-Afya Smart is a multi-hospital digital healthcare management platform designed to connect patients, healthcare professionals, hospital administrators, pharmacies and laboratories through one secure and integrated system.
+## Repository layout
 
-### Vision
+- `backend/`: Flask API, route blueprints, services and middleware.
+- `frontend/`: React/Vite application.
+- `database/`: Supabase PostgreSQL migrations and security SQL.
+- `tests/`: automated checks.
+- `wsgi.py`: Gunicorn entry point.
+- `DEPLOYMENT.md`: Render and Supabase deployment instructions.
 
-To improve healthcare delivery through digital hospital management, integrated patient records, automated workflows, secure communication and intelligent healthcare support.
+## Local setup
 
-### Core Modules
+1. Create backend environment variables from `backend/.env.example`.
+2. Create frontend environment variables from `frontend/.env.example`.
+3. Install backend dependencies with `pip install -r requirements.txt`.
+4. Start the backend with `gunicorn wsgi:app --bind 0.0.0.0:5000` or `python -m backend.run`.
+5. In `frontend/`, run `npm install` then `npm run dev`.
 
-1. Multi-hospital management
-2. Authentication and role-based access control
-3. Patient management and electronic health records
-4. Doctor management
-5. Nursing management
-6. Appointment and queue management
-7. Pharmacy and inventory management
-8. Laboratory management
-9. M-Pesa and cash payment integration
-10. Electronic prescriptions and medication reminders
-11. Emergency and triage management
-12. Patient referrals
-13. Telemedicine
-14. Chronic disease management
-15. Staff and hospital administration
-16. AI-assisted healthcare administration
-17. Analytics and reporting
-18. Notifications and communication
-19. Security, privacy and audit management
+Never commit `.env` files or expose the Supabase service-role key to the browser.
 
-### Technology Stack
+## Important
 
-- Frontend: Modular web application
-- Backend: Python Flask
-- Database: Supabase PostgreSQL
-- Authentication: Supabase Auth
-- Authorization: Role-based access control and Row Level Security
-- Payments: Safaricom Daraja API
-- Real-time updates: Supabase Realtime
-- File storage: Supabase Storage
-- Deployment: Render
-
-### Architecture Principles
-
-- Multi-hospital data isolation.
-- Secure patient information management.
-- Role-based permissions.
-- Staff verification before privileged access.
-- Auditable clinical and financial operations.
-- Reliable payment processing.
-- Modular and maintainable code.
-- Scalable architecture.
-
-### Development Strategy
-
-Afya Smart V2 will be developed incrementally, beginning with database architecture, authentication, hospital management and security before implementing clinical and operational modules.
-
-### Project Status
-
-**Development:** Initial architecture and foundation.
-
-**Repository:** afya-smart-v2
-
-**Owner:** Joseph250-code
+The included tests check basic app registration and authentication-token propagation.
+Before production, validate all database column assumptions and RLS policies against
+the target Supabase project, and complete role-based acceptance tests. M-Pesa sandbox
+transactions are simulated and are not real payments.
