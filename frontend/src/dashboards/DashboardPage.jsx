@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import {
   NavLink,
@@ -22,14 +23,19 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../context/AuthContext";
-import "./dashboard.css";
 
+// Dashboard and shared module styles
+import "./dashboard.css";
+import "./modules/modules.css";
+
+// Clinical modules
 import {
   AppointmentsModule,
   PatientsModule,
   MedicalRecordsModule
 } from "./modules/ClinicalModules";
 
+// Operations modules
 import {
   PrescriptionsModule,
   PharmacyModule,
@@ -37,8 +43,14 @@ import {
   BillingModule
 } from "./modules/OperationsModules";
 
+// Administration modules
 import { HospitalAdministrationModule } from "./modules/AdministrationModules";
 import PlatformAdminModule from "./modules/PlatformAdminModule";
+
+
+/* =========================================================
+   ROLE-BASED NAVIGATION
+   ========================================================= */
 
 const navigationByRole = {
   patient: [
@@ -103,6 +115,11 @@ const navigationByRole = {
   ]
 };
 
+
+/* =========================================================
+   DASHBOARD OVERVIEW
+   ========================================================= */
+
 function DashboardOverview({ role, user, membership }) {
   const roleNames = {
     patient: "Patient",
@@ -118,14 +135,24 @@ function DashboardOverview({ role, user, membership }) {
   const hospitalName =
     membership?.hospital?.name ||
     membership?.hospital_name ||
-    (role === "platform_admin" ? "Platform workspace" : "Afya Smart");
+    (role === "platform_admin"
+      ? "Platform workspace"
+      : "Afya Smart");
+
+  const displayName =
+    user?.full_name ||
+    user?.name ||
+    user?.email ||
+    "User";
 
   return (
     <section className="module-page">
       <div className="dashboard-page-heading">
         <div>
-          <h1>Welcome, {user?.full_name || user?.name || "User"}</h1>
-          <p>Your {roleNames[role] || "Afya Smart"} workspace is ready.</p>
+          <h1>Welcome, {displayName}</h1>
+          <p>
+            Your {roleNames[role] || "Afya Smart"} workspace is ready.
+          </p>
         </div>
       </div>
 
@@ -148,6 +175,11 @@ function DashboardOverview({ role, user, membership }) {
   );
 }
 
+
+/* =========================================================
+   MAIN DASHBOARD
+   ========================================================= */
+
 export default function DashboardPage() {
   const { user, role, membership, logout } = useAuth();
 
@@ -156,13 +188,19 @@ export default function DashboardPage() {
   const navigate = useNavigate();
 
   const navigation = navigationByRole[role] || [
-    { label: "Overview", path: "", icon: LayoutDashboard }
+    {
+      label: "Overview",
+      path: "",
+      icon: LayoutDashboard
+    }
   ];
 
   const hospitalName =
     membership?.hospital?.name ||
     membership?.hospital_name ||
-    (role === "platform_admin" ? "Platform workspace" : "Afya Smart");
+    (role === "platform_admin"
+      ? "Platform workspace"
+      : "Afya Smart");
 
   const displayName =
     user?.full_name ||
@@ -170,17 +208,27 @@ export default function DashboardPage() {
     user?.email ||
     "User";
 
+  const avatarLetter = displayName.charAt(0).toUpperCase();
+
   const closeMenu = () => {
     setMobileMenuOpen(false);
   };
 
   const handleLogout = async () => {
-    await logout();
-    navigate("/login", { replace: true });
+    closeMenu();
+
+    try {
+      await logout();
+      navigate("/login", { replace: true });
+    } catch (error) {
+      console.error("Logout failed:", error);
+    }
   };
 
   return (
     <div className="dashboard-shell">
+
+      {/* Mobile navigation overlay */}
       {mobileMenuOpen && (
         <button
           type="button"
@@ -190,11 +238,14 @@ export default function DashboardPage() {
         />
       )}
 
+      {/* Sidebar */}
       <aside
         className={`dashboard-sidebar ${
           mobileMenuOpen ? "sidebar-open" : ""
         }`}
       >
+
+        {/* Brand */}
         <div className="dashboard-brand">
           <div className="brand-mark">A+</div>
 
@@ -213,22 +264,33 @@ export default function DashboardPage() {
           </button>
         </div>
 
+        {/* Hospital workspace */}
         <div className="sidebar-hospital">
           <span>WORKSPACE</span>
           <strong>{hospitalName}</strong>
         </div>
 
-        <nav className="dashboard-nav">
+        {/* Role navigation */}
+        <nav
+          className="dashboard-nav"
+          aria-label="Dashboard navigation"
+        >
           {navigation.map((item) => {
             const Icon = item.icon;
 
             return (
               <NavLink
                 key={item.path}
-                to={item.path ? `/dashboard/${item.path}` : "/dashboard"}
+                to={
+                  item.path
+                    ? `/dashboard/${item.path}`
+                    : "/dashboard"
+                }
                 end={!item.path}
                 className={({ isActive }) =>
-                  `dashboard-nav-link ${isActive ? "active" : ""}`
+                  `dashboard-nav-link ${
+                    isActive ? "active" : ""
+                  }`
                 }
                 onClick={closeMenu}
               >
@@ -239,15 +301,18 @@ export default function DashboardPage() {
           })}
         </nav>
 
+        {/* User information and logout */}
         <div className="sidebar-bottom">
           <div className="sidebar-user">
             <div className="topbar-avatar">
-              {displayName.charAt(0).toUpperCase()}
+              {avatarLetter}
             </div>
 
             <div>
               <strong>{displayName}</strong>
-              <span>{role?.replaceAll("_", " ") || "Member"}</span>
+              <span>
+                {role?.replaceAll("_", " ") || "Member"}
+              </span>
             </div>
           </div>
 
@@ -262,13 +327,19 @@ export default function DashboardPage() {
         </div>
       </aside>
 
+
+      {/* Main dashboard area */}
       <main className="dashboard-main">
+
+        {/* Top navigation bar */}
         <header className="dashboard-topbar">
           <div className="topbar-heading">
+
             <button
               type="button"
               className="mobile-menu-button"
               aria-label="Open navigation"
+              aria-expanded={mobileMenuOpen}
               onClick={() => setMobileMenuOpen(true)}
             >
               <Menu size={21} />
@@ -281,14 +352,22 @@ export default function DashboardPage() {
           </div>
 
           <div className="topbar-actions">
-            <div className="topbar-avatar">
-              {displayName.charAt(0).toUpperCase()}
+            <div
+              className="topbar-avatar"
+              title={displayName}
+              aria-label={`Signed in as ${displayName}`}
+            >
+              {avatarLetter}
             </div>
           </div>
         </header>
 
+
+        {/* Dashboard route content */}
         <div className="dashboard-content">
           <Routes>
+
+            {/* Overview */}
             <Route
               index
               element={
@@ -300,6 +379,7 @@ export default function DashboardPage() {
               }
             />
 
+            {/* Clinical modules */}
             <Route
               path="appointments"
               element={<AppointmentsModule />}
@@ -315,6 +395,7 @@ export default function DashboardPage() {
               element={<MedicalRecordsModule />}
             />
 
+            {/* Operations modules */}
             <Route
               path="prescriptions"
               element={<PrescriptionsModule />}
@@ -335,32 +416,47 @@ export default function DashboardPage() {
               element={<BillingModule />}
             />
 
+            {/* Hospital administration */}
             <Route
               path="administration"
               element={
                 role === "hospital_admin" ? (
                   <HospitalAdministrationModule />
                 ) : (
-                  <Navigate to="/dashboard" replace />
+                  <Navigate
+                    to="/dashboard"
+                    replace
+                  />
                 )
               }
             />
 
+            {/* Global platform administration */}
             <Route
               path="hospitals"
               element={
                 role === "platform_admin" ? (
                   <PlatformAdminModule />
                 ) : (
-                  <Navigate to="/dashboard" replace />
+                  <Navigate
+                    to="/dashboard"
+                    replace
+                  />
                 )
               }
             />
 
+            {/* Unknown dashboard routes */}
             <Route
               path="*"
-              element={<Navigate to="/dashboard" replace />}
+              element={
+                <Navigate
+                  to="/dashboard"
+                  replace
+                />
+              }
             />
+
           </Routes>
         </div>
       </main>
