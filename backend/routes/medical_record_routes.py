@@ -11,6 +11,32 @@ from ..middleware.permissions import permission_required
 medical_record_bp = Blueprint("medical_records", __name__)
 
 
+def _current_user_id():
+    current_user = getattr(g, "current_user", None)
+
+    if isinstance(current_user, dict):
+        user_id = current_user.get("id")
+    else:
+        user_id = getattr(current_user, "id", None)
+
+    return user_id or getattr(g, "current_user_id", None)
+
+
+def _record_access_scope():
+    return MedicalRecordService.get_record_access_scope(
+        hospital_id=g.current_hospital_id,
+        user_id=_current_user_id(),
+        memberships=getattr(g, "current_memberships", [])
+    )
+
+
+def _record_allowed(record, access_scope):
+    return MedicalRecordService.record_is_in_scope(
+        record,
+        access_scope
+    )
+
+
 @medical_record_bp.get("")
 @authentication_required
 @hospital_access_required
@@ -25,12 +51,29 @@ def list_medical_records():
                 "error": "Invalid pagination values"
             }), 400
 
+        access_scope = _record_access_scope()
+
+        scope = access_scope["scope"]
+
+        patient_ids = None
+        doctor_membership_ids = None
+
+        if scope == "doctor":
+            doctor_membership_ids = (
+                access_scope["doctor_membership_ids"]
+            )
+
+        elif scope == "patient":
+            patient_ids = access_scope["patient_ids"]
+
         records = MedicalRecordService.list_records(
             hospital_id=g.current_hospital_id,
             patient_id=request.args.get("patient_id"),
             doctor_membership_id=request.args.get(
                 "doctor_membership_id"
             ),
+            patient_ids=patient_ids,
+            doctor_membership_ids=doctor_membership_ids,
             record_type=request.args.get("record_type"),
             record_status=request.args.get("record_status"),
             limit=limit,
@@ -66,6 +109,13 @@ def get_medical_record(record_id):
         )
 
         if not record:
+            return jsonify({
+                "error": "Medical record not found"
+            }), 404
+
+        access_scope = _record_access_scope()
+
+        if not _record_allowed(record, access_scope):
             return jsonify({
                 "error": "Medical record not found"
             }), 404
@@ -106,11 +156,43 @@ def create_medical_record():
         }), 400
 
     try:
+        access_scope = _record_access_scope()
+
+        if access_scope["scope"] == "doctor":
+            allowed_memberships = (
+                access_scope["doctor_membership_ids"]
+            )
+
+            if (
+                data["doctor_membership_id"]
+                not in allowed_memberships
+            ):
+                return jsonify({
+                    "error": (
+                        "You can only create medical records "
+                        "under your own doctor account"
+                    )
+                }), 403
+
+        if access_scope["scope"] == "patient":
+            return jsonify({
+                "error": (
+                    "Patient accounts cannot create medical records"
+                )
+            }), 403
+
+        user_id = _current_user_id()
+
+        if not user_id:
+            return jsonify({
+                "error": "Authenticated user could not be identified"
+            }), 401
+
         record = MedicalRecordService.create_record(
             hospital_id=g.current_hospital_id,
             patient_id=data["patient_id"],
             doctor_membership_id=data["doctor_membership_id"],
-            created_by=g.current_user.id,
+            created_by=user_id,
             appointment_id=data.get("appointment_id"),
             record_type=data.get("record_type", "consultation"),
             chief_complaint=data.get("chief_complaint"),
@@ -124,6 +206,11 @@ def create_medical_record():
             clinical_notes=data.get("clinical_notes"),
             follow_up_date=data.get("follow_up_date")
         )
+
+        if not record:
+            return jsonify({
+                "error": "Medical record could not be created"
+            }), 500
 
         return jsonify({
             "message": "Medical record created successfully",
@@ -150,10 +237,34 @@ def update_medical_record(record_id):
     data = request.get_json(silent=True) or {}
 
     try:
+        existing_record = MedicalRecordService.get_record(
+            record_id,
+            g.current_hospital_id
+        )
+
+        if not existing_record:
+            return jsonify({
+                "error": "Medical record not found"
+            }), 404
+
+        access_scope = _record_access_scope()
+
+        if not _record_allowed(existing_record, access_scope):
+            return jsonify({
+                "error": "Medical record not found"
+            }), 404
+
+        user_id = _current_user_id()
+
+        if not user_id:
+            return jsonify({
+                "error": "Authenticated user could not be identified"
+            }), 401
+
         record = MedicalRecordService.update_record(
             record_id=record_id,
             hospital_id=g.current_hospital_id,
-            updated_by=g.current_user.id,
+            updated_by=user_id,
             updates=data
         )
 
@@ -185,10 +296,32 @@ def update_medical_record(record_id):
 @permission_required("medical_records.update")
 def finalize_medical_record(record_id):
     try:
+        existing_record = MedicalRecordService.get_record(
+            record_id,
+            g.current_hospital_id
+        )
+
+        if not existing_record:
+            return jsonify({
+                "error": "Medical record not found"
+            }), 404
+
+        access_scope = _record_access_scope()
+
+        if not _record_allowed(existing_record, access_scope):
+            return jsonify({
+                "error": "Medical record not found"
+            }), 404
+
         record = MedicalRecordService.finalize_record(
             record_id,
             g.current_hospital_id
         )
+
+        if not record:
+            return jsonify({
+                "error": "Medical record could not be finalized"
+            }), 400
 
         return jsonify({
             "message": "Medical record finalized successfully",
