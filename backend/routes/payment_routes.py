@@ -1,3 +1,4 @@
+
 import hmac
 
 from flask import (
@@ -143,6 +144,10 @@ def require_identity():
     return None
 
 
+# ============================================================
+# PATIENT PAYMENT ENDPOINTS
+# ============================================================
+
 @payment_bp.post("/mine")
 @authentication_required
 @hospital_access_required
@@ -164,6 +169,19 @@ def create_my_payment():
                 403
             )
 
+        # Support both payment method field names.
+        payment_method = (
+            data.get("method") or data.get("payment_method")
+        )
+
+        if not payment_method:
+            return failure("Payment method is required", 400)
+
+        # Pass both names for compatibility with service validation.
+        data["method"] = payment_method
+        data["payment_method"] = payment_method
+
+        # Never allow a patient to create a payment for another patient.
         data["patient_profile_id"] = current_user()
 
         payment = PaymentService.create_payment(
@@ -288,6 +306,10 @@ def initiate_my_stk_push(payment_id):
         )
         return failure("Unable to initiate M-Pesa payment", 500)
 
+
+# ============================================================
+# STAFF PAYMENT ENDPOINTS
+# ============================================================
 
 @payment_bp.post("")
 @authentication_required
@@ -421,6 +443,10 @@ def initiate_stk_push(payment_id):
         return failure("Unable to initiate M-Pesa payment", 500)
 
 
+# ============================================================
+# M-PESA CALLBACK
+# ============================================================
+
 @payment_bp.post("/mpesa/callback")
 def mpesa_callback():
     configured_token = current_app.config.get(
@@ -472,6 +498,10 @@ def mpesa_callback():
             "ResultDesc": "Internal callback processing error"
         }), 200
 
+
+# ============================================================
+# CASH, EXTERNAL PAYMENTS AND REFUNDS
+# ============================================================
 
 @payment_bp.post("/<payment_id>/cash/confirm")
 @authentication_required
@@ -611,4 +641,4 @@ def process_refund(refund_id):
         current_app.logger.exception(
             "Unable to process refund"
         )
-        return failure("Unable to process refund", 500)
+        return failure("Unable to update refund", 500)
