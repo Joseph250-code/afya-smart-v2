@@ -47,6 +47,9 @@ import {
 import { HospitalAdministrationModule } from "./modules/AdministrationModules";
 import PlatformAdminModule from "./modules/PlatformAdminModule";
 
+// Patient hospital registration
+import HospitalRegistration from "./HospitalRegistration";
+
 
 /* =========================================================
    ROLE-BASED NAVIGATION
@@ -55,6 +58,7 @@ import PlatformAdminModule from "./modules/PlatformAdminModule";
 const navigationByRole = {
   patient: [
     { label: "Overview", path: "", icon: LayoutDashboard },
+    { label: "Hospital registration", path: "hospital-registration", icon: Activity },
     { label: "Appointments", path: "appointments", icon: CalendarDays },
     { label: "Medical records", path: "records", icon: FileText },
     { label: "Prescriptions", path: "prescriptions", icon: ClipboardList },
@@ -414,6 +418,21 @@ export default function DashboardPage() {
             <Route
               path="billing"
               element={<BillingModule />}
+            />
+
+            {/* Patient hospital registration */}
+            <Route
+              path="hospital-registration"
+              element={
+                role === "patient" ? (
+                  <HospitalRegistration />
+                ) : (
+                  <Navigate
+                    to="/dashboard"
+                    replace
+                  />
+                )
+              }
             />
 
             {/* Hospital administration */}
