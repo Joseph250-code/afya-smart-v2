@@ -1,184 +1,23 @@
 
-import { useCallback, useEffect, useState } from "react";
-import { apiRequest } from "../../services/api";
-import { useAuth } from "../../context/AuthContext";
-
-/*
- * Handles different response formats returned by the backend.
- */
-function getRows(response) {
-  if (Array.isArray(response)) return response;
-
-  const possibleRows = [
-    "medical_records",
-    "appointments",
-    "patients",
-    "doctors",
-    "prescriptions",
-    "prescription_items",
-    "requests",
-    "results",
-    "items",
-    "data"
-  ];
-
-  for (const key of possibleRows) {
-    if (Array.isArray(response?.[key])) {
-      return response[key];
-    }
-  }
-
-  return [];
-}
-
-function formatDate(value) {
-  if (!value) return "Not specified";
-
-  const date = new Date(value);
-
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleString();
-}
-
-function Field({ label, children }) {
-  return (
-    <label className="module-field">
-      <span>{label}</span>
-      {children}
-    </label>
-  );
-}
-
-function ModuleState({ loading, error, empty, onRetry }) {
-  if (loading) {
-    return <div className="module-state">Loading records...</div>;
-  }
-
-  if (error) {
-    return (
-      <div className="module-state module-error">
-        <p>{error}</p>
-        <button
-          type="button"
-          className="secondary-button"
-          onClick={onRetry}
-        >
-          Try again
-        </button>
-      </div>
-    );
-  }
-
-  if (empty) {
-    return <div className="module-state">No records found.</div>;
-  }
-
-  return null;
-}
-
-function DataTable({ columns, rows, emptyMessage }) {
-  if (!rows.length) {
-    return <div className="module-state">{emptyMessage}</div>;
-  }
-
-  return (
-    <div className="module-table-wrapper">
-      <table className="module-table">
-        <thead>
-          <tr>
-            {columns.map((column) => (
-              <th key={column.key}>{column.label}</th>
-            ))}
-          </tr>
-        </thead>
-
-        <tbody>
-          {rows.map((row, index) => (
-            <tr key={row.id || row.uuid || index}>
-              {columns.map((column) => (
-                <td key={column.key}>
-                  {column.render
-                    ? column.render(row)
-                    : row[column.key] ?? "Not available"}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function ModuleHeader({ title, description, action, onAction }) {
-  return (
-    <div className="dashboard-page-heading module-heading">
-      <div>
-        <h1>{title}</h1>
-        <p>{description}</p>
-      </div>
-
-      {action && (
-        <button
-          type="button"
-          className="primary-button"
-          onClick={onAction}
-        >
-          {action}
-        </button>
-      )}
-    </div>
-  );
-}
-
-function FormActions({ onCancel, submitting, submitLabel }) {
-  return (
-    <div className="module-form-actions">
-      <button
-        type="button"
-        className="secondary-button"
-        onClick={onCancel}
-        disabled={submitting}
-      >
-        Cancel
-      </button>
-
-      <button
-        type="submit"
-        className="primary-button"
-        disabled={submitting}
-      >
-        {submitting ? "Saving..." : submitLabel}
-      </button>
-    </div>
-  );
-}
-
-/* APPOINTMENTS MODULE */
-
 export function AppointmentsModule() {
   const { role } = useAuth();
 
   const [appointments, setAppointments] = useState([]);
   const [patients, setPatients] = useState([]);
   const [doctors, setDoctors] = useState([]);
+  const [registrations, setRegistrations] = useState([]);
+
+  const [hospitalId, setHospitalId] = useState("");
 
   const [loading, setLoading] = useState(true);
+  const [doctorsLoading, setDoctorsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [formError, setFormError] = useState("");
 
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState("");
-  const [doctorsLoading, setDoctorsLoading] = useState(false);
 
-  const [form, setForm] = useState({
-    patient_id: "",
-    doctor_id: "",
-    appointment_date: "",
-    reason: "",
-    priority: "normal"
-  });
+  const isPatient = role === "patient";
 
   const canCreate = [
     "patient",
@@ -188,97 +27,271 @@ export function AppointmentsModule() {
     "hospital_admin"
   ].includes(role);
 
-  const loadAppointments = useCallback(async () => {
+  const [form, setForm] = useState({
+    patient_id: "",
+    doctor_membership_id: "",
+    appointment_date: "",
+    start_time: "",
+    end_time: "",
+    appointment_type: "consultation",
+    reason: "",
+    payment_method: "mpesa"
+  });
+
+  // -------------------------------------------------------
+  // LOAD APPOINTMENTS
+  // -------------------------------------------------------
+
+  const loadAppointments = useCallback(async (selectedHospitalId) => {
     setLoading(true);
     setError("");
 
     try {
-      const response = await apiRequest("/api/appointments");
+      let response;
+
+      if (isPatient) {
+        if (!selectedHospitalId) {
+          setAppointments([]);
+          return;
+        }
+
+        response = await apiRequest(
+          `/api/appointments/mine?hospital_id=${encodeURIComponent(
+            selectedHospitalId
+          )}`
+        );
+      } else {
+        response = await apiRequest("/api/appointments");
+      }
+
       setAppointments(getRows(response));
     } catch (err) {
-      setError(err.message || "Unable to load appointments.");
+      setError(
+        err.message || "Unable to load appointments."
+      );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isPatient]);
 
-  /*
-   * Load doctors and patients independently.
-   *
-   * Patients do not need permission to view the entire
-   * hospital patient directory to book an appointment.
-   * A failed patient-list request must not prevent doctors
-   * from loading.
-   */
-  const loadFormOptions = useCallback(async () => {
+  // -------------------------------------------------------
+  // LOAD PATIENT'S APPROVED HOSPITAL REGISTRATIONS
+  // -------------------------------------------------------
+
+  const loadPatientRegistration = useCallback(async () => {
+    setError("");
+
+    try {
+      const response = await apiRequest(
+        "/api/patient-registration/requests"
+      );
+
+      const rows = getRows(response);
+
+      const approved = rows.filter(
+        (item) =>
+          String(item.status || "").toLowerCase() === "approved" &&
+          item.hospital_id
+      );
+
+      setRegistrations(approved);
+
+      if (!approved.length) {
+        setHospitalId("");
+        setAppointments([]);
+
+        setError(
+          "You do not have an approved hospital registration yet. Your hospital must approve your registration before you can book an appointment."
+        );
+
+        return;
+      }
+
+      const selectedHospitalId = approved[0].hospital_id;
+
+      setHospitalId(selectedHospitalId);
+
+      await loadAppointments(selectedHospitalId);
+    } catch (err) {
+      setError(
+        err.message ||
+        "Unable to retrieve your hospital registrations."
+      );
+    }
+  }, [loadAppointments]);
+
+  // -------------------------------------------------------
+  // LOAD DOCTORS FOR PATIENT BOOKING
+  // -------------------------------------------------------
+
+  const loadPatientDoctors = useCallback(async (selectedHospitalId) => {
+    if (!selectedHospitalId) {
+      setDoctors([]);
+      return;
+    }
+
     setDoctorsLoading(true);
     setFormError("");
 
-    const doctorRequest = apiRequest("/api/doctors")
-      .then((response) => {
-        const rows = getRows(response);
-        setDoctors(rows);
+    try {
+      const response = await apiRequest(
+        `/api/staff/doctors?hospital_id=${encodeURIComponent(
+          selectedHospitalId
+        )}`
+      );
 
-        if (!rows.length) {
-          setFormError(
-            "No doctors were returned by the hospital directory."
-          );
-        }
-      })
-      .catch((err) => {
-        console.error("Unable to load doctors:", err);
-        setDoctors([]);
+      const rows = getRows(response);
+
+      setDoctors(rows);
+
+      if (!rows.length) {
         setFormError(
-          err.message || "Unable to load the hospital doctors."
+          "No active doctors are currently available at this hospital."
         );
-      })
-      .finally(() => {
-        setDoctorsLoading(false);
-      });
+      }
+    } catch (err) {
+      setDoctors([]);
 
-    let patientRequest = Promise.resolve();
-
-    if (role !== "patient") {
-      patientRequest = apiRequest("/api/patients")
-        .then((response) => {
-          setPatients(getRows(response));
-        })
-        .catch((err) => {
-          console.error("Unable to load patients:", err);
-          setPatients([]);
-        });
+      setFormError(
+        err.message || "Unable to load the hospital's doctors."
+      );
+    } finally {
+      setDoctorsLoading(false);
     }
+  }, []);
 
-    await Promise.all([doctorRequest, patientRequest]);
-  }, [role]);
+  // -------------------------------------------------------
+  // LOAD OPTIONS FOR STAFF BOOKING
+  // -------------------------------------------------------
+
+  const loadStaffOptions = useCallback(async () => {
+    setDoctorsLoading(true);
+    setFormError("");
+
+    try {
+      const [doctorResponse, patientResponse] = await Promise.all([
+        apiRequest("/api/staff/doctors"),
+        apiRequest("/api/patients")
+      ]);
+
+      setDoctors(getRows(doctorResponse));
+      setPatients(getRows(patientResponse));
+    } catch (err) {
+      setFormError(
+        err.message || "Unable to load appointment options."
+      );
+    } finally {
+      setDoctorsLoading(false);
+    }
+  }, []);
+
+  // -------------------------------------------------------
+  // INITIAL LOAD
+  // -------------------------------------------------------
 
   useEffect(() => {
-    loadAppointments();
-  }, [loadAppointments]);
+    if (isPatient) {
+      loadPatientRegistration();
+    } else {
+      loadAppointments();
+    }
+  }, [
+    isPatient,
+    loadPatientRegistration,
+    loadAppointments
+  ]);
+
+  // -------------------------------------------------------
+  // LOAD FORM OPTIONS WHEN OPENED
+  // -------------------------------------------------------
 
   useEffect(() => {
-    if (formOpen) {
-      loadFormOptions();
+    if (!formOpen) return;
+
+    if (isPatient) {
+      loadPatientDoctors(hospitalId);
+    } else {
+      loadStaffOptions();
     }
-  }, [formOpen, loadFormOptions]);
+  }, [
+    formOpen,
+    isPatient,
+    hospitalId,
+    loadPatientDoctors,
+    loadStaffOptions
+  ]);
+
+  // -------------------------------------------------------
+  // FORM HANDLING
+  // -------------------------------------------------------
 
   const updateForm = (event) => {
+    const { name, value } = event.target;
+
     setForm((current) => ({
       ...current,
-      [event.target.name]: event.target.value
+      [name]: value
     }));
   };
+
+  const resetForm = () => {
+    setForm({
+      patient_id: "",
+      doctor_membership_id: "",
+      appointment_date: "",
+      start_time: "",
+      end_time: "",
+      appointment_type: "consultation",
+      reason: "",
+      payment_method: "mpesa"
+    });
+  };
+
+  // -------------------------------------------------------
+  // SUBMIT APPOINTMENT
+  // -------------------------------------------------------
 
   const submitAppointment = async (event) => {
     event.preventDefault();
     setFormError("");
 
-    if (!form.appointment_date || !form.reason.trim()) {
-      setFormError("Appointment date and reason are required.");
+    if (isPatient && !hospitalId) {
+      setFormError(
+        "Your approved hospital registration could not be identified."
+      );
       return;
     }
 
-    if (role !== "patient" && !form.patient_id) {
+    if (!form.appointment_date) {
+      setFormError("Select an appointment date.");
+      return;
+    }
+
+    if (!form.start_time || !form.end_time) {
+      setFormError(
+        "Select both the appointment start time and end time."
+      );
+      return;
+    }
+
+    if (form.end_time <= form.start_time) {
+      setFormError(
+        "The appointment end time must be later than its start time."
+      );
+      return;
+    }
+
+    if (!form.doctor_membership_id) {
+      setFormError("Please select a doctor.");
+      return;
+    }
+
+    if (!form.reason.trim()) {
+      setFormError("Enter the reason for your appointment.");
+      return;
+    }
+
+    if (!isPatient && !form.patient_id) {
       setFormError("Select a patient.");
       return;
     }
@@ -287,50 +300,76 @@ export function AppointmentsModule() {
 
     try {
       const payload = {
-        appointment_date: new Date(
-          form.appointment_date
-        ).toISOString(),
+        doctor_membership_id: form.doctor_membership_id,
+        appointment_date: form.appointment_date,
+        start_time: form.start_time,
+        end_time: form.end_time,
+        appointment_type: form.appointment_type,
         reason: form.reason.trim(),
-        priority: form.priority
+        payment_method: form.payment_method
       };
 
-      if (form.patient_id) {
+      if (isPatient) {
+        // The backend resolves the patient record
+        // from the authenticated profile.
+        payload.hospital_id = hospitalId;
+
+        await apiRequest("/api/appointments/book", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+      } else {
+        // Staff booking uses the selected hospital patient.
         payload.patient_id = form.patient_id;
+
+        await apiRequest("/api/appointments", {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
       }
 
-      if (form.doctor_id) {
-        payload.doctor_id = form.doctor_id;
-      }
-
-      await apiRequest("/api/appointments", {
-        method: "POST",
-        body: JSON.stringify(payload)
-      });
-
-      setForm({
-        patient_id: "",
-        doctor_id: "",
-        appointment_date: "",
-        reason: "",
-        priority: "normal"
-      });
-
+      resetForm();
       setFormOpen(false);
-      await loadAppointments();
+
+      await loadAppointments(
+        isPatient ? hospitalId : undefined
+      );
+
     } catch (err) {
       setFormError(
-        err.message || "Unable to create appointment."
+        err.message || "Unable to submit the appointment."
       );
     } finally {
       setSubmitting(false);
     }
   };
 
+  // -------------------------------------------------------
+  // REFRESH
+  // -------------------------------------------------------
+
+  const refreshAppointments = () => {
+    if (isPatient) {
+      loadAppointments(hospitalId);
+    } else {
+      loadAppointments();
+    }
+  };
+
+  // -------------------------------------------------------
+  // USER INTERFACE
+  // -------------------------------------------------------
+
   return (
     <section className="module-page">
+
       <ModuleHeader
         title="Appointments"
-        description="Schedule and manage patient appointments."
+        description={
+          isPatient
+            ? "Book a consultation and manage your appointment requests."
+            : "Schedule and manage patient appointments."
+        }
         action={canCreate ? "New appointment" : null}
         onAction={() => {
           setFormError("");
@@ -338,11 +377,46 @@ export function AppointmentsModule() {
         }}
       />
 
+      {/* HOSPITAL SELECTION FOR PATIENTS */}
+
+      {isPatient && registrations.length > 1 && (
+        <Field label="Registered hospital">
+          <select
+            value={hospitalId}
+            onChange={(event) => {
+              const selectedHospitalId = event.target.value;
+
+              setHospitalId(selectedHospitalId);
+              setDoctors([]);
+              setFormError("");
+
+              loadAppointments(selectedHospitalId);
+            }}
+          >
+            {registrations.map((registration) => (
+              <option
+                key={registration.id}
+                value={registration.hospital_id}
+              >
+                {registration.hospital_name ||
+                  registration.hospital?.name ||
+                  registration.hospital_id}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+
+      {/* APPOINTMENT FORM */}
+
       {formOpen && (
-        <form className="module-form" onSubmit={submitAppointment}>
+        <form
+          className="module-form"
+          onSubmit={submitAppointment}
+        >
           <h2>Book an appointment</h2>
 
-          {role !== "patient" && (
+          {!isPatient && (
             <Field label="Patient">
               <select
                 name="patient_id"
@@ -354,8 +428,8 @@ export function AppointmentsModule() {
 
                 {patients.map((patient) => (
                   <option
-                    key={patient.id || patient.profile_id}
-                    value={patient.id || patient.profile_id}
+                    key={patient.id}
+                    value={patient.id}
                   >
                     {patient.full_name ||
                       patient.name ||
@@ -369,29 +443,24 @@ export function AppointmentsModule() {
 
           <Field label="Preferred doctor">
             <select
-              name="doctor_id"
-              value={form.doctor_id}
+              name="doctor_membership_id"
+              value={form.doctor_membership_id}
               onChange={updateForm}
-              disabled={doctorsLoading}
+              disabled={doctorsLoading || doctors.length === 0}
+              required
             >
               <option value="">
                 {doctorsLoading
                   ? "Loading doctors..."
-                  : "No preference"}
+                  : "Select a doctor"}
               </option>
 
               {doctors.map((doctor) => (
                 <option
-                  key={doctor.id || doctor.profile_id}
-                  value={doctor.id || doctor.profile_id}
+                  key={doctor.membership_id}
+                  value={doctor.membership_id}
                 >
-                  {doctor.full_name ||
-                    doctor.name ||
-                    doctor.profile?.full_name ||
-                    "Unnamed doctor"}
-                  {doctor.specialization
-                    ? ` - ${doctor.specialization}`
-                    : ""}
+                  {doctor.full_name || "Doctor"}
                 </option>
               ))}
             </select>
@@ -399,20 +468,65 @@ export function AppointmentsModule() {
 
           {!doctorsLoading && doctors.length === 0 && (
             <p className="form-error">
-              No doctors are available in the directory. You can still
-              choose No preference, but the doctor list needs to be checked.
+              No active doctors are currently available.
             </p>
           )}
 
-          <Field label="Appointment date and time">
+          <Field label="Appointment date">
             <input
-              type="datetime-local"
+              type="date"
               name="appointment_date"
               value={form.appointment_date}
               onChange={updateForm}
+              min={new Date().toLocaleDateString("en-CA")}
               required
-              min={new Date().toISOString().slice(0, 16)}
             />
+          </Field>
+
+          <div className="module-form-grid">
+            <Field label="Start time">
+              <input
+                type="time"
+                name="start_time"
+                value={form.start_time}
+                onChange={updateForm}
+                required
+              />
+            </Field>
+
+            <Field label="End time">
+              <input
+                type="time"
+                name="end_time"
+                value={form.end_time}
+                onChange={updateForm}
+                required
+              />
+            </Field>
+          </div>
+
+          <Field label="Appointment type">
+            <select
+              name="appointment_type"
+              value={form.appointment_type}
+              onChange={updateForm}
+            >
+              <option value="consultation">
+                Consultation
+              </option>
+
+              <option value="follow_up">
+                Follow-up
+              </option>
+
+              <option value="telemedicine">
+                Telemedicine
+              </option>
+
+              <option value="emergency">
+                Emergency
+              </option>
+            </select>
           </Field>
 
           <Field label="Reason for appointment">
@@ -421,24 +535,31 @@ export function AppointmentsModule() {
               value={form.reason}
               onChange={updateForm}
               rows="3"
-              placeholder="Describe the reason for the visit"
+              placeholder="Describe why you need the appointment"
               required
             />
           </Field>
 
-          <Field label="Priority">
-            <select
-              name="priority"
-              value={form.priority}
-              onChange={updateForm}
-            >
-              <option value="normal">Normal</option>
-              <option value="urgent">Urgent</option>
-            </select>
-          </Field>
+          {isPatient && (
+            <Field label="Preferred payment method">
+              <select
+                name="payment_method"
+                value={form.payment_method}
+                onChange={updateForm}
+              >
+                <option value="mpesa">M-Pesa</option>
+                <option value="cash">Cash</option>
+                <option value="card">Card</option>
+                <option value="bank">Bank transfer</option>
+                <option value="insurance">Insurance</option>
+              </select>
+            </Field>
+          )}
 
           {formError && (
-            <p className="form-error">{formError}</p>
+            <p className="form-error">
+              {formError}
+            </p>
           )}
 
           <FormActions
@@ -447,19 +568,25 @@ export function AppointmentsModule() {
               setFormError("");
             }}
             submitting={submitting}
-            submitLabel="Create appointment"
+            submitLabel="Submit appointment request"
           />
         </form>
       )}
 
+      {/* APPOINTMENT RECORDS */}
+
       <div className="module-panel">
         <div className="module-panel-heading">
-          <h2>Appointment records</h2>
+          <h2>
+            {isPatient
+              ? "My appointments"
+              : "Appointment records"}
+          </h2>
 
           <button
             type="button"
             className="secondary-button"
-            onClick={loadAppointments}
+            onClick={refreshAppointments}
           >
             Refresh
           </button>
@@ -469,13 +596,19 @@ export function AppointmentsModule() {
           <ModuleState
             loading={loading}
             error={error}
-            onRetry={loadAppointments}
+            onRetry={refreshAppointments}
           />
         ) : (
           <DataTable
             rows={appointments}
             emptyMessage="No appointments have been recorded."
             columns={[
+              {
+                key: "appointment_number",
+                label: "Reference",
+                render: (row) =>
+                  row.appointment_number || row.id
+              },
               {
                 key: "patient_name",
                 label: "Patient",
@@ -491,18 +624,22 @@ export function AppointmentsModule() {
                 render: (row) =>
                   row.doctor?.full_name ||
                   row.doctor_name ||
-                  row.doctor_id ||
+                  row.doctor_membership_id ||
                   "Unassigned"
               },
               {
                 key: "appointment_date",
                 label: "Date",
                 render: (row) =>
-                  formatDate(row.appointment_date || row.scheduled_at)
+                  formatDate(row.appointment_date)
               },
               {
-                key: "reason",
-                label: "Reason"
+                key: "start_time",
+                label: "Time",
+                render: (row) =>
+                  row.start_time && row.end_time
+                    ? `${row.start_time} - ${row.end_time}`
+                    : "Not specified"
               },
               {
                 key: "status",
@@ -512,435 +649,15 @@ export function AppointmentsModule() {
                     {(row.status || "pending").replaceAll("_", " ")}
                   </span>
                 )
-              }
-            ]}
-          />
-        )}
-      </div>
-    </section>
-  );
-}
-
-/* PATIENTS MODULE */
-
-export function PatientsModule() {
-  const { role } = useAuth();
-
-  const [patients, setPatients] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const loadPatients = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
-    try {
-      const response = await apiRequest("/api/patients");
-      setPatients(getRows(response));
-    } catch (err) {
-      setError(err.message || "Unable to load registered patients.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadPatients();
-  }, [loadPatients]);
-
-  const canViewPatients = [
-    "doctor",
-    "nurse",
-    "receptionist",
-    "hospital_admin",
-    "hospital_administrator",
-    "admin"
-  ].includes(role);
-
-  if (!canViewPatients) {
-    return (
-      <section className="module-page">
-        <ModuleHeader
-          title="Patient management"
-          description="Access to the registered-patients directory is restricted."
-        />
-        <div className="module-state">
-          You do not have permission to view this directory.
-        </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="module-page">
-      <ModuleHeader
-        title="Patient management"
-        description="View registered patients and their basic information."
-      />
-
-      <div className="module-panel">
-        <div className="module-panel-heading">
-          <div>
-            <h2>Registered patients</h2>
-            <p>
-              {patients.length} patient
-              {patients.length === 1 ? "" : "s"} found
-            </p>
-          </div>
-
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={loadPatients}
-            disabled={loading}
-          >
-            {loading ? "Loading..." : "Refresh"}
-          </button>
-        </div>
-
-        {loading || error ? (
-          <ModuleState
-            loading={loading}
-            error={error}
-            onRetry={loadPatients}
-          />
-        ) : (
-          <DataTable
-            rows={patients}
-            emptyMessage="No patients have been registered."
-            columns={[
-              {
-                key: "patient_number",
-                label: "Patient number",
-                render: (row) =>
-                  row.patient_number || "Not available"
               },
               {
-                key: "full_name",
-                label: "Patient",
-                render: (row) =>
-                  row.full_name ||
-                  row.patient_name ||
-                  row.name ||
-                  row.profile?.full_name ||
-                  "Name not available"
-              },
-              {
-                key: "phone",
-                label: "Phone",
-                render: (row) =>
-                  row.phone ||
-                  row.profile?.phone ||
-                  "Not available"
-              },
-              {
-                key: "email",
-                label: "Email",
-                render: (row) =>
-                  row.email ||
-                  row.profile?.email ||
-                  "Not available"
-              },
-              {
-                key: "date_of_birth",
-                label: "Date of birth",
-                render: (row) =>
-                  row.date_of_birth ||
-                  row.profile?.date_of_birth ||
-                  "Not available"
-              },
-              {
-                key: "gender",
-                label: "Gender",
-                render: (row) =>
-                  row.gender ||
-                  row.profile?.gender ||
-                  "Not available"
-              },
-              {
-                key: "account_status",
-                label: "Account status",
-                render: (row) => {
-                  const status =
-                    row.account_status ||
-                    row.profile?.account_status ||
-                    row.patient_status ||
-                    row.status;
-
-                  return (
-                    <span className="status-pill">
-                      {status
-                        ? String(status).replaceAll("_", " ")
-                        : "Not available"}
-                    </span>
-                  );
-                }
-              }
-            ]}
-          />
-        )}
-      </div>
-    </section>
-  );
-}
-
-/* MEDICAL RECORDS MODULE */
-
-export function MedicalRecordsModule() {
-  const { role } = useAuth();
-
-  const [records, setRecords] = useState([]);
-  const [patients, setPatients] = useState([]);
-
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const [formOpen, setFormOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState("");
-
-  const [form, setForm] = useState({
-    patient_id: "",
-    appointment_id: "",
-    diagnosis: "",
-    symptoms: "",
-    treatment: "",
-    notes: ""
-  });
-
-  const canCreate = [
-    "doctor",
-    "nurse",
-    "hospital_admin"
-  ].includes(role);
-
-  const loadRecords = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
-    try {
-      const response = await apiRequest("/api/medical-records");
-      setRecords(getRows(response));
-    } catch (err) {
-      setError(err.message || "Unable to load medical records.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const loadPatients = useCallback(async () => {
-    try {
-      const response = await apiRequest("/api/patients");
-      setPatients(getRows(response));
-    } catch {
-      setPatients([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadRecords();
-  }, [loadRecords]);
-
-  useEffect(() => {
-    if (formOpen) loadPatients();
-  }, [formOpen, loadPatients]);
-
-  const updateForm = (event) => {
-    setForm((current) => ({
-      ...current,
-      [event.target.name]: event.target.value
-    }));
-  };
-
-  const submitRecord = async (event) => {
-    event.preventDefault();
-    setFormError("");
-
-    if (!form.patient_id || !form.diagnosis.trim()) {
-      setFormError("Select a patient and enter a diagnosis.");
-      return;
-    }
-
-    setSubmitting(true);
-
-    try {
-      await apiRequest("/api/medical-records", {
-        method: "POST",
-        body: JSON.stringify({
-          ...form,
-          diagnosis: form.diagnosis.trim(),
-          symptoms: form.symptoms.trim(),
-          treatment: form.treatment.trim(),
-          notes: form.notes.trim()
-        })
-      });
-
-      setForm({
-        patient_id: "",
-        appointment_id: "",
-        diagnosis: "",
-        symptoms: "",
-        treatment: "",
-        notes: ""
-      });
-
-      setFormOpen(false);
-      await loadRecords();
-    } catch (err) {
-      setFormError(err.message || "Unable to save medical record.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <section className="module-page">
-      <ModuleHeader
-        title="Medical records"
-        description="Document consultations, diagnoses and treatment plans."
-        action={canCreate ? "New medical record" : null}
-        onAction={() => setFormOpen((value) => !value)}
-      />
-
-      {formOpen && (
-        <form className="module-form" onSubmit={submitRecord}>
-          <h2>Record a consultation</h2>
-
-          <Field label="Patient">
-            <select
-              name="patient_id"
-              value={form.patient_id}
-              onChange={updateForm}
-              required
-            >
-              <option value="">Select patient</option>
-
-              {patients.map((patient) => (
-                <option
-                  key={patient.id || patient.profile_id}
-                  value={patient.id || patient.profile_id}
-                >
-                  {patient.full_name ||
-                    patient.name ||
-                    patient.profile?.full_name ||
-                    "Unnamed patient"}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <Field label="Appointment ID (optional)">
-            <input
-              name="appointment_id"
-              value={form.appointment_id}
-              onChange={updateForm}
-              placeholder="Link this record to an appointment"
-            />
-          </Field>
-
-          <Field label="Diagnosis">
-            <textarea
-              name="diagnosis"
-              value={form.diagnosis}
-              onChange={updateForm}
-              rows="3"
-              required
-            />
-          </Field>
-
-          <Field label="Symptoms and clinical findings">
-            <textarea
-              name="symptoms"
-              value={form.symptoms}
-              onChange={updateForm}
-              rows="3"
-            />
-          </Field>
-
-          <Field label="Treatment plan">
-            <textarea
-              name="treatment"
-              value={form.treatment}
-              onChange={updateForm}
-              rows="3"
-            />
-          </Field>
-
-          <Field label="Additional clinical notes">
-            <textarea
-              name="notes"
-              value={form.notes}
-              onChange={updateForm}
-              rows="3"
-            />
-          </Field>
-
-          {formError && <p className="form-error">{formError}</p>}
-
-          <FormActions
-            onCancel={() => setFormOpen(false)}
-            submitting={submitting}
-            submitLabel="Save medical record"
-          />
-        </form>
-      )}
-
-      <div className="module-panel">
-        <div className="module-panel-heading">
-          <h2>Medical record history</h2>
-
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={loadRecords}
-          >
-            Refresh
-          </button>
-        </div>
-
-        {loading || error ? (
-          <ModuleState
-            loading={loading}
-            error={error}
-            onRetry={loadRecords}
-          />
-        ) : (
-          <DataTable
-            rows={records}
-            emptyMessage="No medical records are available."
-            columns={[
-              {
-                key: "patient_name",
-                label: "Patient",
-                render: (row) =>
-                  row.patient?.full_name ||
-                  row.patient_name ||
-                  row.patient_id ||
-                  "Not available"
-              },
-              {
-                key: "diagnosis",
-                label: "Diagnosis"
-              },
-              {
-                key: "treatment",
-                label: "Treatment",
-                render: (row) =>
-                  row.treatment || row.treatment_plan || "Not available"
-              },
-              {
-                key: "created_at",
-                label: "Recorded",
-                render: (row) => formatDate(row.created_at)
-              },
-              {
-                key: "doctor_name",
-                label: "Recorded by",
-                render: (row) =>
-                  row.doctor?.full_name ||
-                  row.doctor_name ||
-                  row.recorded_by ||
-                  "Not available"
+                key: "payment_status",
+                label: "Payment",
+                render: (row) => (
+                  <span className="status-pill">
+                    {(row.payment_status || "pending").replaceAll("_", " ")}
+                  </span>
+                )
               }
             ]}
           />
