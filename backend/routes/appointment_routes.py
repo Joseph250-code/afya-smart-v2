@@ -2,14 +2,162 @@
 from flask import Blueprint, request, jsonify, g, current_app
 
 from ..services.appointment_service import AppointmentService
+from ..extensions import get_supabase_admin
 from ..middleware.authentication import authentication_required
 from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
 
 
-# URL prefix is registered centrally in backend/__init__.py
 appointment_bp = Blueprint("appointments", __name__)
 
+
+def _get_patient_record(profile_id, hospital_id):
+    """Resolve the authenticated user's active patient record."""
+    response = (
+        get_supabase_admin()
+        .table("patients")
+        .select("id, hospital_id, profile_id, patient_status")
+        .eq("profile_id", profile_id)
+        .eq("hospital_id", hospital_id)
+        .eq("patient_status", "active")
+        .limit(1)
+        .execute()
+    )
+
+    return response.data[0] if response.data else None
+
+
+# ---------------------------------------------------------
+# PATIENT APPOINTMENT ENDPOINTS
+# These do not require hospital staff membership or
+# appointments.manage permission.
+# ---------------------------------------------------------
+
+@appointment_bp.get("/mine")
+@authentication_required
+def list_my_appointments():
+    try:
+        hospital_id = request.args.get("hospital_id")
+
+        if not hospital_id:
+            return jsonify({"error": "Hospital ID is required"}), 400
+
+        patient = _get_patient_record(
+            g.current_user_id,
+            hospital_id
+        )
+
+        if not patient:
+            return jsonify({
+                "error": "No active patient registration was found at this hospital"
+            }), 403
+
+        limit = request.args.get("limit", 50, type=int)
+        offset = request.args.get("offset", 0, type=int)
+
+        if limit < 1 or limit > 100 or offset < 0:
+            return jsonify({"error": "Invalid pagination values"}), 400
+
+        appointments = AppointmentService.list_appointments(
+            hospital_id=hospital_id,
+            patient_id=patient["id"],
+            status=request.args.get("status"),
+            limit=limit,
+            offset=offset
+        )
+
+        return jsonify({
+            "appointments": appointments,
+            "count": len(appointments)
+        }), 200
+
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+
+    except Exception:
+        current_app.logger.exception(
+            "Patient appointment listing failed"
+        )
+        return jsonify({
+            "error": "Unable to retrieve your appointments"
+        }), 500
+
+
+@appointment_bp.post("/book")
+@authentication_required
+def book_patient_appointment():
+    data = request.get_json(silent=True) or {}
+
+    required_fields = [
+        "hospital_id",
+        "doctor_membership_id",
+        "appointment_date",
+        "start_time",
+        "end_time"
+    ]
+
+    missing_fields = [
+        field for field in required_fields
+        if not data.get(field)
+    ]
+
+    if missing_fields:
+        return jsonify({
+            "error": "Required appointment fields are missing",
+            "missing_fields": missing_fields
+        }), 400
+
+    try:
+        # Never accept patient_id from the browser.
+        # Resolve it from the authenticated profile instead.
+        patient = _get_patient_record(
+            g.current_user_id,
+            data["hospital_id"]
+        )
+
+        if not patient:
+            return jsonify({
+                "error": "You do not have an active patient registration at this hospital"
+            }), 403
+
+        appointment = AppointmentService.create_appointment(
+            hospital_id=data["hospital_id"],
+            patient_id=patient["id"],
+            doctor_membership_id=data["doctor_membership_id"],
+            appointment_date=data["appointment_date"],
+            start_time=data["start_time"],
+            end_time=data["end_time"],
+            appointment_type=data.get(
+                "appointment_type",
+                "consultation"
+            ),
+            reason=data.get("reason"),
+            payment_method=data.get("payment_method"),
+            created_by=g.current_user_id,
+            notes=data.get("notes")
+        )
+
+        return jsonify({
+            "message": "Appointment request submitted successfully",
+            "appointment": appointment
+        }), 201
+
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+
+    except Exception:
+        current_app.logger.exception(
+            "Patient appointment booking failed"
+        )
+        return jsonify({
+            "error": "Unable to submit appointment request"
+        }), 500
+
+
+# ---------------------------------------------------------
+# STAFF APPOINTMENT ENDPOINTS
+# Existing staff authorization remains unchanged.
+# ---------------------------------------------------------
 
 @appointment_bp.get("")
 @authentication_required
@@ -89,7 +237,8 @@ def create_appointment():
     ]
 
     missing_fields = [
-        field for field in required_fields if not data.get(field)
+        field for field in required_fields
+        if not data.get(field)
     ]
 
     if missing_fields:
@@ -107,11 +256,12 @@ def create_appointment():
             start_time=data["start_time"],
             end_time=data["end_time"],
             appointment_type=data.get(
-                "appointment_type", "consultation"
+                "appointment_type",
+                "consultation"
             ),
             reason=data.get("reason"),
             payment_method=data.get("payment_method"),
-            created_by=g.current_user.id,
+            created_by=g.current_user_id,
             notes=data.get("notes")
         )
 
