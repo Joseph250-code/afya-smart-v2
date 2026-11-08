@@ -7,8 +7,10 @@ import {
   Routes,
   useNavigate
 } from "react-router-dom";
+
 import {
   Activity,
+  Building2,
   CalendarDays,
   ClipboardList,
   CreditCard,
@@ -24,18 +26,15 @@ import {
 
 import { useAuth } from "../context/AuthContext";
 
-// Dashboard and shared module styles
 import "./dashboard.css";
 import "./modules/modules.css";
 
-// Clinical modules
 import {
   AppointmentsModule,
   PatientsModule,
   MedicalRecordsModule
 } from "./modules/ClinicalModules";
 
-// Operations modules
 import {
   PrescriptionsModule,
   PharmacyModule,
@@ -43,13 +42,12 @@ import {
   BillingModule
 } from "./modules/OperationsModules";
 
-// Administration modules
-import { HospitalAdministrationModule } from "./modules/AdministrationModules";
+import {
+  HospitalAdministrationModule
+} from "./modules/AdministrationModules";
+
 import PlatformAdminModule from "./modules/PlatformAdminModule";
-
-// Patient hospital registration
 import HospitalRegistration from "./HospitalRegistration";
-
 
 /* =========================================================
    ROLE-BASED NAVIGATION
@@ -57,74 +55,229 @@ import HospitalRegistration from "./HospitalRegistration";
 
 const navigationByRole = {
   patient: [
-    { label: "Overview", path: "", icon: LayoutDashboard },
-    { label: "Hospital registration", path: "hospital-registration", icon: Activity },
-    { label: "Appointments", path: "appointments", icon: CalendarDays },
-    { label: "Medical records", path: "records", icon: FileText },
-    { label: "Prescriptions", path: "prescriptions", icon: ClipboardList },
-    { label: "Billing", path: "billing", icon: CreditCard }
+    {
+      label: "Overview",
+      path: "",
+      icon: LayoutDashboard
+    },
+    {
+      label: "Hospital Registration",
+      path: "hospital-registration",
+      icon: Building2
+    },
+    {
+      label: "Appointments",
+      path: "appointments",
+      icon: CalendarDays
+    },
+    {
+      label: "Medical records",
+      path: "records",
+      icon: FileText
+    },
+    {
+      label: "Prescriptions",
+      path: "prescriptions",
+      icon: ClipboardList
+    },
+    {
+      label: "Billing",
+      path: "billing",
+      icon: CreditCard
+    }
   ],
 
   doctor: [
-    { label: "Overview", path: "", icon: LayoutDashboard },
-    { label: "Appointments", path: "appointments", icon: CalendarDays },
-    { label: "Patients", path: "patients", icon: Users },
-    { label: "Medical records", path: "records", icon: FileText },
-    { label: "Prescriptions", path: "prescriptions", icon: ClipboardList },
-    { label: "Laboratory", path: "laboratory", icon: Activity }
+    {
+      label: "Overview",
+      path: "",
+      icon: LayoutDashboard
+    },
+    {
+      label: "Appointments",
+      path: "appointments",
+      icon: CalendarDays
+    },
+    {
+      label: "Patients",
+      path: "patients",
+      icon: Users
+    },
+    {
+      label: "Medical records",
+      path: "records",
+      icon: FileText
+    },
+    {
+      label: "Prescriptions",
+      path: "prescriptions",
+      icon: ClipboardList
+    },
+    {
+      label: "Laboratory",
+      path: "laboratory",
+      icon: Activity
+    }
   ],
 
   nurse: [
-    { label: "Overview", path: "", icon: LayoutDashboard },
-    { label: "Appointments", path: "appointments", icon: CalendarDays },
-    { label: "Patients", path: "patients", icon: Users },
-    { label: "Medical records", path: "records", icon: FileText },
-    { label: "Laboratory", path: "laboratory", icon: Activity }
+    {
+      label: "Overview",
+      path: "",
+      icon: LayoutDashboard
+    },
+    {
+      label: "Appointments",
+      path: "appointments",
+      icon: CalendarDays
+    },
+    {
+      label: "Patients",
+      path: "patients",
+      icon: Users
+    },
+    {
+      label: "Medical records",
+      path: "records",
+      icon: FileText
+    },
+    {
+      label: "Laboratory",
+      path: "laboratory",
+      icon: Activity
+    }
   ],
 
   receptionist: [
-    { label: "Overview", path: "", icon: LayoutDashboard },
-    { label: "Appointments", path: "appointments", icon: CalendarDays },
-    { label: "Patients", path: "patients", icon: Users },
-    { label: "Billing", path: "billing", icon: CreditCard }
+    {
+      label: "Overview",
+      path: "",
+      icon: LayoutDashboard
+    },
+    {
+      label: "Appointments",
+      path: "appointments",
+      icon: CalendarDays
+    },
+    {
+      label: "Patients",
+      path: "patients",
+      icon: Users
+    },
+    {
+      label: "Billing",
+      path: "billing",
+      icon: CreditCard
+    }
   ],
 
   pharmacist: [
-    { label: "Overview", path: "", icon: LayoutDashboard },
-    { label: "Prescriptions", path: "prescriptions", icon: ClipboardList },
-    { label: "Pharmacy", path: "pharmacy", icon: Pill }
+    {
+      label: "Overview",
+      path: "",
+      icon: LayoutDashboard
+    },
+    {
+      label: "Prescriptions",
+      path: "prescriptions",
+      icon: ClipboardList
+    },
+    {
+      label: "Pharmacy",
+      path: "pharmacy",
+      icon: Pill
+    }
   ],
 
   lab_technician: [
-    { label: "Overview", path: "", icon: LayoutDashboard },
-    { label: "Laboratory", path: "laboratory", icon: Activity },
-    { label: "Patients", path: "patients", icon: Users }
+    {
+      label: "Overview",
+      path: "",
+      icon: LayoutDashboard
+    },
+    {
+      label: "Laboratory",
+      path: "laboratory",
+      icon: Activity
+    },
+    {
+      label: "Patients",
+      path: "patients",
+      icon: Users
+    }
   ],
 
   hospital_admin: [
-    { label: "Overview", path: "", icon: LayoutDashboard },
-    { label: "Appointments", path: "appointments", icon: CalendarDays },
-    { label: "Patients", path: "patients", icon: Users },
-    { label: "Medical records", path: "records", icon: FileText },
-    { label: "Prescriptions", path: "prescriptions", icon: ClipboardList },
-    { label: "Pharmacy", path: "pharmacy", icon: Pill },
-    { label: "Laboratory", path: "laboratory", icon: Activity },
-    { label: "Billing", path: "billing", icon: CreditCard },
-    { label: "Administration", path: "administration", icon: Shield }
+    {
+      label: "Overview",
+      path: "",
+      icon: LayoutDashboard
+    },
+    {
+      label: "Appointments",
+      path: "appointments",
+      icon: CalendarDays
+    },
+    {
+      label: "Patients",
+      path: "patients",
+      icon: Users
+    },
+    {
+      label: "Medical records",
+      path: "records",
+      icon: FileText
+    },
+    {
+      label: "Prescriptions",
+      path: "prescriptions",
+      icon: ClipboardList
+    },
+    {
+      label: "Pharmacy",
+      path: "pharmacy",
+      icon: Pill
+    },
+    {
+      label: "Laboratory",
+      path: "laboratory",
+      icon: Activity
+    },
+    {
+      label: "Billing",
+      path: "billing",
+      icon: CreditCard
+    },
+    {
+      label: "Administration",
+      path: "administration",
+      icon: Shield
+    }
   ],
 
   platform_admin: [
-    { label: "Overview", path: "", icon: LayoutDashboard },
-    { label: "Hospitals", path: "hospitals", icon: Activity }
+    {
+      label: "Overview",
+      path: "",
+      icon: LayoutDashboard
+    },
+    {
+      label: "Hospitals",
+      path: "hospitals",
+      icon: Activity
+    }
   ]
 };
-
 
 /* =========================================================
    DASHBOARD OVERVIEW
    ========================================================= */
 
-function DashboardOverview({ role, user, membership }) {
+function DashboardOverview({
+  role,
+  user,
+  membership
+}) {
   const roleNames = {
     patient: "Patient",
     doctor: "Doctor",
@@ -163,8 +316,17 @@ function DashboardOverview({ role, user, membership }) {
       <div className="module-panel">
         <h2>Your workspace</h2>
 
+        {role === "patient" && !membership && (
+          <p>
+            You have created your Afya Smart account.
+            Register with a hospital to access your
+            hospital-specific healthcare services.
+          </p>
+        )}
+
         <p>
-          Access your assigned Afya Smart modules using the navigation menu.
+          Access your assigned Afya Smart modules using
+          the navigation menu.
         </p>
 
         <p>
@@ -172,32 +334,39 @@ function DashboardOverview({ role, user, membership }) {
         </p>
 
         <p>
-          <strong>Role:</strong> {roleNames[role] || "Member"}
+          <strong>Role:</strong>{" "}
+          {roleNames[role] || "Member"}
         </p>
       </div>
     </section>
   );
 }
 
-
 /* =========================================================
    MAIN DASHBOARD
    ========================================================= */
 
 export default function DashboardPage() {
-  const { user, role, membership, logout } = useAuth();
+  const {
+    user,
+    role,
+    membership,
+    logout
+  } = useAuth();
 
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] =
+    useState(false);
 
   const navigate = useNavigate();
 
-  const navigation = navigationByRole[role] || [
-    {
-      label: "Overview",
-      path: "",
-      icon: LayoutDashboard
-    }
-  ];
+  const navigation =
+    navigationByRole[role] || [
+      {
+        label: "Overview",
+        path: "",
+        icon: LayoutDashboard
+      }
+    ];
 
   const hospitalName =
     membership?.hospital?.name ||
@@ -212,7 +381,8 @@ export default function DashboardPage() {
     user?.email ||
     "User";
 
-  const avatarLetter = displayName.charAt(0).toUpperCase();
+  const avatarLetter =
+    displayName.charAt(0).toUpperCase();
 
   const closeMenu = () => {
     setMobileMenuOpen(false);
@@ -231,7 +401,6 @@ export default function DashboardPage() {
 
   return (
     <div className="dashboard-shell">
-
       {/* Mobile navigation overlay */}
       {mobileMenuOpen && (
         <button
@@ -248,7 +417,6 @@ export default function DashboardPage() {
           mobileMenuOpen ? "sidebar-open" : ""
         }`}
       >
-
         {/* Brand */}
         <div className="dashboard-brand">
           <div className="brand-mark">A+</div>
@@ -331,14 +499,11 @@ export default function DashboardPage() {
         </div>
       </aside>
 
-
       {/* Main dashboard area */}
       <main className="dashboard-main">
-
         {/* Top navigation bar */}
         <header className="dashboard-topbar">
           <div className="topbar-heading">
-
             <button
               type="button"
               className="mobile-menu-button"
@@ -366,11 +531,9 @@ export default function DashboardPage() {
           </div>
         </header>
 
-
         {/* Dashboard route content */}
         <div className="dashboard-content">
           <Routes>
-
             {/* Overview */}
             <Route
               index
@@ -380,6 +543,21 @@ export default function DashboardPage() {
                   user={user}
                   membership={membership}
                 />
+              }
+            />
+
+            {/* Hospital registration for patients */}
+            <Route
+              path="hospital-registration"
+              element={
+                role === "patient" ? (
+                  <HospitalRegistration />
+                ) : (
+                  <Navigate
+                    to="/dashboard"
+                    replace
+                  />
+                )
               }
             />
 
@@ -418,21 +596,6 @@ export default function DashboardPage() {
             <Route
               path="billing"
               element={<BillingModule />}
-            />
-
-            {/* Patient hospital registration */}
-            <Route
-              path="hospital-registration"
-              element={
-                role === "patient" ? (
-                  <HospitalRegistration />
-                ) : (
-                  <Navigate
-                    to="/dashboard"
-                    replace
-                  />
-                )
-              }
             />
 
             {/* Hospital administration */}
@@ -475,7 +638,6 @@ export default function DashboardPage() {
                 />
               }
             />
-
           </Routes>
         </div>
       </main>
