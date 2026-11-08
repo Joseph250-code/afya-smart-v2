@@ -2,6 +2,7 @@
 from flask import Blueprint, request, jsonify, g, current_app
 
 from ..services.patient_service import PatientService
+from ..extensions import get_supabase_admin
 from ..middleware.authentication import authentication_required
 from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
@@ -9,6 +10,58 @@ from ..middleware.permissions import permission_required
 
 patient_bp = Blueprint("patients", __name__)
 
+
+# ---------------------------------------------------------
+# PATIENT SELF-SERVICE ENDPOINTS
+# ---------------------------------------------------------
+
+@patient_bp.get("/mine")
+@authentication_required
+def get_my_patient_registrations():
+    """
+    Return the authenticated patient's own active hospital
+    registrations.
+
+    Does not require hospital staff membership or staff permissions.
+    A patient may have registrations at multiple hospitals.
+    """
+
+    try:
+        response = (
+            get_supabase_admin()
+            .table("patients")
+            .select(
+                "id, patient_number, hospital_id, "
+                "patient_status"
+            )
+            .eq("profile_id", g.current_user_id)
+            .eq("patient_status", "active")
+            .execute()
+        )
+
+        registrations = response.data or []
+
+        return jsonify({
+            "success": True,
+            "message": "Your active hospital registrations were retrieved successfully.",
+            "registrations": registrations,
+            "count": len(registrations)
+        }), 200
+
+    except Exception:
+        current_app.logger.exception(
+            "Patient self-registration retrieval failed"
+        )
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to retrieve your hospital registrations."
+        }), 500
+
+
+# ---------------------------------------------------------
+# STAFF PATIENT MANAGEMENT ENDPOINTS
+# ---------------------------------------------------------
 
 @patient_bp.get("")
 @authentication_required
