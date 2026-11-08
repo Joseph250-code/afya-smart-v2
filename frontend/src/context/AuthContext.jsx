@@ -52,11 +52,10 @@ function extractCurrentMembership(response, memberships) {
     payload.current_membership ||
     payload.currentMembership ||
     memberships.find(
-      (membership) => membership.is_primary
+      (item) => item.is_primary
     ) ||
     memberships.find(
-      (membership) =>
-        membership.membership_status === "active"
+      (item) => item.membership_status === "active"
     ) ||
     memberships[0] ||
     null
@@ -81,6 +80,8 @@ function extractRole(user, membership) {
       ?.replace(/\s+/g, "_") ||
     user?.role ||
     user?.role_code ||
+    user?.account_type ||
+    user?.user_metadata?.account_type ||
     (user?.is_platform_admin ? "platform_admin" : null)
   );
 }
@@ -101,42 +102,71 @@ export function AuthProvider({ children }) {
     setHospital(null);
   }, []);
 
-  const applyProfile = useCallback((response) => {
-    const payload = extractPayload(response);
-    const profile = extractUser(payload);
-    const userMemberships = extractMemberships(payload);
+  const applyProfile = useCallback(
+    (response, authUser = null) => {
+      const payload = extractPayload(response);
+      const profile = extractUser(payload);
+      const userMemberships = extractMemberships(payload);
 
-    const currentMembership = extractCurrentMembership(
-      payload,
-      userMemberships
-    );
+      const currentMembership = extractCurrentMembership(
+        payload,
+        userMemberships
+      );
 
-    const hospitalData = extractHospital(
-      payload,
-      currentMembership
-    );
+      const hospitalData = extractHospital(
+        payload,
+        currentMembership
+      );
 
-    if (profile) {
-      setUser({
-        ...profile,
-        is_platform_admin:
-          profile.is_platform_admin ??
-          payload.is_platform_admin ??
-          false
-      });
-    }
+      const accountType =
+        profile?.account_type ||
+        profile?.user_metadata?.account_type ||
+        authUser?.user_metadata?.account_type ||
+        payload.account_type ||
+        null;
 
-    setMemberships(userMemberships);
-    setMembership(currentMembership);
-    setHospital(hospitalData);
+      if (profile) {
+        setUser({
+          ...profile,
+          account_type: accountType,
+          user_metadata:
+            profile.user_metadata ||
+            authUser?.user_metadata ||
+            {},
+          is_platform_admin:
+            profile.is_platform_admin ??
+            payload.is_platform_admin ??
+            false
+        });
+      } else if (authUser) {
+        setUser({
+          id: authUser.id,
+          email: authUser.email,
+          full_name:
+            authUser.user_metadata?.full_name ||
+            authUser.user_metadata?.name ||
+            authUser.email,
+          account_type: accountType,
+          user_metadata: authUser.user_metadata || {},
+          is_platform_admin: false
+        });
+      } else {
+        setUser(null);
+      }
 
-    return {
-      user: profile,
-      memberships: userMemberships,
-      membership: currentMembership,
-      hospital: hospitalData
-    };
-  }, []);
+      setMemberships(userMemberships);
+      setMembership(currentMembership);
+      setHospital(hospitalData);
+
+      return {
+        user: profile,
+        memberships: userMemberships,
+        membership: currentMembership,
+        hospital: hospitalData
+      };
+    },
+    []
+  );
 
   const refreshUser = useCallback(async () => {
     const {
@@ -157,28 +187,38 @@ export function AuthProvider({ children }) {
 
     const response = await authApi.me();
 
-    return applyProfile(response);
+    return applyProfile(
+      response,
+      currentSession.user
+    );
   }, [applyProfile, clearAuthState]);
 
-  const login = useCallback(async (credentials) => {
-    const result = await authApi.login(credentials);
+  const login = useCallback(
+    async (credentials) => {
+      const result = await authApi.login(credentials);
 
-    if (!result.session) {
-      throw new Error(
-        "Login succeeded but no session was returned."
+      if (!result.session) {
+        throw new Error(
+          "Login succeeded but no session was returned."
+        );
+      }
+
+      setSession(result.session);
+
+      const response = await authApi.me();
+
+      const profile = applyProfile(
+        response,
+        result.user || result.session.user
       );
-    }
 
-    setSession(result.session);
-
-    const response = await authApi.me();
-    const profile = applyProfile(response);
-
-    return {
-      ...result,
-      profile
-    };
-  }, [applyProfile]);
+      return {
+        ...result,
+        profile
+      };
+    },
+    [applyProfile]
+  );
 
   const registerPatient = useCallback(
     (details) => authApi.registerPatient(details),
@@ -190,85 +230,95 @@ export function AuthProvider({ children }) {
     []
   );
 
-  const register = useCallback(async (details) => {
-    return details.account_type === "staff"
-      ? registerStaff(details)
-      : registerPatient(details);
-  }, [registerPatient, registerStaff]);
+  const register = useCallback(
+    async (details) => {
+      return details.account_type === "staff"
+        ? registerStaff(details)
+        : registerPatient(details);
+    },
+    [registerPatient, registerStaff]
+  );
 
   // Send a Supabase password recovery email.
-  const recoverPassword = useCallback(async (email) => {
-    const normalizedEmail = email.trim().toLowerCase();
+  const recoverPassword = useCallback(
+    async (email) => {
+      const normalizedEmail = email.trim().toLowerCase();
 
-    if (!normalizedEmail) {
-      throw new Error(
-        "Enter your registered email address."
-      );
-    }
+      if (!normalizedEmail) {
+        throw new Error(
+          "Enter your registered email address."
+        );
+      }
 
-    const { data, error } =
-      await supabase.auth.resetPasswordForEmail(
-        normalizedEmail,
-        {
-          redirectTo: PASSWORD_RESET_REDIRECT
-        }
-      );
+      const { data, error } =
+        await supabase.auth.resetPasswordForEmail(
+          normalizedEmail,
+          {
+            redirectTo: PASSWORD_RESET_REDIRECT
+          }
+        );
 
-    if (error) {
-      throw error;
-    }
+      if (error) {
+        throw error;
+      }
 
-    return data;
-  }, []);
+      return data;
+    },
+    []
+  );
 
   // Update the password using the active recovery session.
-  const resetPassword = useCallback(async ({ password }) => {
-    if (!password || password.length < 8) {
-      throw new Error(
-        "Your password must contain at least 8 characters."
-      );
-    }
+  const resetPassword = useCallback(
+    async ({ password }) => {
+      if (!password || password.length < 8) {
+        throw new Error(
+          "Your password must contain at least 8 characters."
+        );
+      }
 
-    const {
-      data: { session: recoverySession },
-      error: sessionError
-    } = await supabase.auth.getSession();
+      const {
+        data: { session: recoverySession },
+        error: sessionError
+      } = await supabase.auth.getSession();
 
-    if (sessionError) {
-      throw sessionError;
-    }
+      if (sessionError) {
+        throw sessionError;
+      }
 
-    if (!recoverySession) {
-      throw new Error(
-        "Your recovery session has expired. Request a new password reset link."
-      );
-    }
+      if (!recoverySession) {
+        throw new Error(
+          "Your recovery session has expired. Request a new password reset link."
+        );
+      }
 
-    const { data, error } = await supabase.auth.updateUser({
-      password
-    });
+      const { data, error } =
+        await supabase.auth.updateUser({
+          password
+        });
 
-    if (error) {
-      throw error;
-    }
+      if (error) {
+        throw error;
+      }
 
-    // End only this device's recovery session.
-    const { error: signOutError } =
-      await supabase.auth.signOut({
-        scope: "local"
-      });
+      // End only this device's recovery session.
+      const { error: signOutError } =
+        await supabase.auth.signOut({
+          scope: "local"
+        });
 
-    clearAuthState();
+      clearAuthState();
 
-    if (signOutError) {
-      console.error(
-        "Password updated, but local sign-out failed:",
-        signOutError
-      );
-    }
+      if (signOutError) {
+        console.error(
+          "Password updated, but local sign-out failed:",
+          signOutError
+        );
+      }
 
-    return data;
-  }, [clearAuthState]);
+      return data;
+    },
+    [clearAuthState]
+  );
 
   const logout = useCallback(async () => {
     try {
@@ -292,7 +342,9 @@ export function AuthProvider({ children }) {
           throw error;
         }
 
-        if (!mounted) return;
+        if (!mounted) {
+          return;
+        }
 
         if (!currentSession) {
           clearAuthState();
@@ -304,7 +356,10 @@ export function AuthProvider({ children }) {
         const response = await authApi.me();
 
         if (mounted) {
-          applyProfile(response);
+          applyProfile(
+            response,
+            currentSession.user
+          );
         }
       } catch (error) {
         if (mounted) {
@@ -328,7 +383,9 @@ export function AuthProvider({ children }) {
       data: { subscription }
     } = supabase.auth.onAuthStateChange(
       (event, newSession) => {
-        if (!mounted) return;
+        if (!mounted) {
+          return;
+        }
 
         if (event === "SIGNED_OUT" || !newSession) {
           clearAuthState();
@@ -342,14 +399,16 @@ export function AuthProvider({ children }) {
           event === "SIGNED_IN" ||
           event === "TOKEN_REFRESHED"
         ) {
-          // Run profile loading outside the Supabase
-          // authentication event callback.
+          // Load the profile outside the Supabase auth callback.
           Promise.resolve().then(async () => {
             try {
               const response = await authApi.me();
 
               if (mounted) {
-                applyProfile(response);
+                applyProfile(
+                  response,
+                  newSession.user
+                );
               }
             } catch (error) {
               if (mounted) {
@@ -366,8 +425,7 @@ export function AuthProvider({ children }) {
           });
         }
 
-        // Password recovery is not treated as a normal login.
-        // ResetPassword.jsx handles the recovery event.
+        // Password recovery is handled by ResetPassword.jsx.
         if (event === "PASSWORD_RECOVERY") {
           setLoading(false);
         }
