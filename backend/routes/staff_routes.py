@@ -1,7 +1,7 @@
 
 from flask import Blueprint, request, g, current_app
 
-from ..middleware.auth_middleware import authentication_required
+from ..middleware.authentication import authentication_required
 from ..extensions import get_supabase_admin
 
 
@@ -34,6 +34,7 @@ def list_hospital_doctors():
     - Active hospital staff members.
     - Patients with an active patient record at that hospital.
     """
+
     hospital_id = request.args.get("hospital_id")
 
     if not hospital_id:
@@ -42,7 +43,7 @@ def list_hospital_doctors():
     try:
         supabase = get_supabase_admin()
 
-        # Check whether the authenticated user is active staff.
+        # Check whether the authenticated user is active hospital staff.
         staff_membership = (
             supabase.table("hospital_memberships")
             .select("id")
@@ -53,7 +54,7 @@ def list_hospital_doctors():
             .execute()
         )
 
-        # If not staff, check for an active patient record.
+        # If the user is not staff, check their patient registration.
         patient_record = None
 
         if not staff_membership.data:
@@ -80,7 +81,7 @@ def list_hospital_doctors():
                 403,
             )
 
-        # Find the doctor role.
+        # Retrieve the doctor role.
         doctor_role = (
             supabase.table("roles")
             .select("id")
@@ -93,6 +94,7 @@ def list_hospital_doctors():
             current_app.logger.error(
                 "Doctor role configuration was not found."
             )
+
             return _error(
                 "Doctor role configuration was not found.",
                 500,
@@ -100,7 +102,7 @@ def list_hospital_doctors():
 
         doctor_role_id = doctor_role.data[0]["id"]
 
-        # Retrieve active doctor memberships.
+        # Retrieve active doctor memberships for this hospital.
         memberships = (
             supabase.table("hospital_memberships")
             .select("id, user_id")
@@ -123,6 +125,7 @@ def list_hospital_doctors():
             for membership in doctor_memberships
         })
 
+        # Retrieve doctor profile details.
         profiles = (
             supabase.table("profiles")
             .select("id, full_name")
