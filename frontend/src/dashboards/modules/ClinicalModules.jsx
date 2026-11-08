@@ -170,6 +170,7 @@ export function AppointmentsModule() {
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+  const [doctorsLoading, setDoctorsLoading] = useState(false);
 
   const [form, setForm] = useState({
     patient_id: "",
@@ -201,27 +202,64 @@ export function AppointmentsModule() {
     }
   }, []);
 
+  /*
+   * Load doctors and patients independently.
+   *
+   * Patients do not need permission to view the entire
+   * hospital patient directory to book an appointment.
+   * A failed patient-list request must not prevent doctors
+   * from loading.
+   */
   const loadFormOptions = useCallback(async () => {
-    try {
-      const [patientResponse, doctorResponse] = await Promise.all([
-        apiRequest("/api/patients"),
-        apiRequest("/api/doctors")
-      ]);
+    setDoctorsLoading(true);
+    setFormError("");
 
-      setPatients(getRows(patientResponse));
-      setDoctors(getRows(doctorResponse));
-    } catch {
-      setPatients([]);
-      setDoctors([]);
+    const doctorRequest = apiRequest("/api/doctors")
+      .then((response) => {
+        const rows = getRows(response);
+        setDoctors(rows);
+
+        if (!rows.length) {
+          setFormError(
+            "No doctors were returned by the hospital directory."
+          );
+        }
+      })
+      .catch((err) => {
+        console.error("Unable to load doctors:", err);
+        setDoctors([]);
+        setFormError(
+          err.message || "Unable to load the hospital doctors."
+        );
+      })
+      .finally(() => {
+        setDoctorsLoading(false);
+      });
+
+    let patientRequest = Promise.resolve();
+
+    if (role !== "patient") {
+      patientRequest = apiRequest("/api/patients")
+        .then((response) => {
+          setPatients(getRows(response));
+        })
+        .catch((err) => {
+          console.error("Unable to load patients:", err);
+          setPatients([]);
+        });
     }
-  }, []);
+
+    await Promise.all([doctorRequest, patientRequest]);
+  }, [role]);
 
   useEffect(() => {
     loadAppointments();
   }, [loadAppointments]);
 
   useEffect(() => {
-    if (formOpen) loadFormOptions();
+    if (formOpen) {
+      loadFormOptions();
+    }
   }, [formOpen, loadFormOptions]);
 
   const updateForm = (event) => {
@@ -294,7 +332,10 @@ export function AppointmentsModule() {
         title="Appointments"
         description="Schedule and manage patient appointments."
         action={canCreate ? "New appointment" : null}
-        onAction={() => setFormOpen((value) => !value)}
+        onAction={() => {
+          setFormError("");
+          setFormOpen((value) => !value);
+        }}
       />
 
       {formOpen && (
@@ -331,19 +372,37 @@ export function AppointmentsModule() {
               name="doctor_id"
               value={form.doctor_id}
               onChange={updateForm}
+              disabled={doctorsLoading}
             >
-              <option value="">No preference</option>
+              <option value="">
+                {doctorsLoading
+                  ? "Loading doctors..."
+                  : "No preference"}
+              </option>
 
               {doctors.map((doctor) => (
                 <option
                   key={doctor.id || doctor.profile_id}
                   value={doctor.id || doctor.profile_id}
                 >
-                  {doctor.full_name || doctor.name || "Unnamed doctor"}
+                  {doctor.full_name ||
+                    doctor.name ||
+                    doctor.profile?.full_name ||
+                    "Unnamed doctor"}
+                  {doctor.specialization
+                    ? ` - ${doctor.specialization}`
+                    : ""}
                 </option>
               ))}
             </select>
           </Field>
+
+          {!doctorsLoading && doctors.length === 0 && (
+            <p className="form-error">
+              No doctors are available in the directory. You can still
+              choose No preference, but the doctor list needs to be checked.
+            </p>
+          )}
 
           <Field label="Appointment date and time">
             <input
@@ -378,10 +437,15 @@ export function AppointmentsModule() {
             </select>
           </Field>
 
-          {formError && <p className="form-error">{formError}</p>}
+          {formError && (
+            <p className="form-error">{formError}</p>
+          )}
 
           <FormActions
-            onCancel={() => setFormOpen(false)}
+            onCancel={() => {
+              setFormOpen(false);
+              setFormError("");
+            }}
             submitting={submitting}
             submitLabel="Create appointment"
           />
