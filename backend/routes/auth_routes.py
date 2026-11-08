@@ -173,7 +173,15 @@ def error_response(message, status_code):
 
 
 def registration_response(result, account_type):
-    user = getattr(result, "user", None)
+    # AuthService returns a dictionary, but this also supports
+    # Supabase Auth response objects.
+    if isinstance(result, dict):
+        user_id = result.get("user_id")
+        email = result.get("email")
+    else:
+        user = getattr(result, "user", None)
+        user_id = getattr(user, "id", None)
+        email = getattr(user, "email", None)
 
     response = {
         "success": True,
@@ -192,14 +200,18 @@ def registration_response(result, account_type):
             "Hospital access requires administrator approval."
         )
 
-    if user:
+    if user_id:
         response["user"] = {
-            "id": user.id,
-            "email": user.email
+            "id": user_id,
+            "email": email
         }
 
     return jsonify(response), 201
 
+
+# --------------------------------------------------
+# PATIENT REGISTRATION
+# --------------------------------------------------
 
 @auth_bp.route("/register/patient", methods=["POST"])
 def register_patient():
@@ -210,7 +222,12 @@ def register_patient():
             email=data.get("email"),
             password=data.get("password"),
             full_name=data.get("full_name"),
-            phone=data.get("phone")
+            phone=data.get("phone"),
+            date_of_birth=data.get("date_of_birth"),
+            gender=data.get("gender"),
+            preferred_language=data.get("preferred_language", "en"),
+            needs_larger_text=data.get("needs_larger_text", False),
+            terms_accepted=data.get("terms_accepted", False)
         )
 
         return registration_response(result, "patient")
@@ -218,27 +235,21 @@ def register_patient():
     except ValueError as error:
         return error_response(str(error), 400)
 
-    except Exception as error:
+    except Exception:
         current_app.logger.exception(
             "Patient registration failed"
         )
 
-        message = str(error).lower()
-
-        if (
-            "already registered" in message
-            or "already exists" in message
-        ):
-            return error_response(
-                "An account with this email address already exists.",
-                409
-            )
-
         return error_response(
-            "Unable to create your patient account.",
+            "Unable to create your patient account. "
+            "Please check the registration details or try again.",
             400
         )
 
+
+# --------------------------------------------------
+# STAFF REGISTRATION
+# --------------------------------------------------
 
 @auth_bp.route("/register/staff", methods=["POST"])
 def register_staff():
@@ -278,6 +289,10 @@ def register_staff():
             400
         )
 
+
+# --------------------------------------------------
+# LOGIN
+# --------------------------------------------------
 
 @auth_bp.route("/login", methods=["POST"])
 def login():
@@ -323,6 +338,10 @@ def login():
         )
 
 
+# --------------------------------------------------
+# LOGOUT
+# --------------------------------------------------
+
 @auth_bp.route("/logout", methods=["POST"])
 @authentication_required
 def logout():
@@ -350,6 +369,10 @@ def logout():
             400
         )
 
+
+# --------------------------------------------------
+# CURRENT USER
+# --------------------------------------------------
 
 @auth_bp.route("/me", methods=["GET"])
 @authentication_required
@@ -398,6 +421,10 @@ def current_user():
         )
 
 
+# --------------------------------------------------
+# HOSPITAL MEMBERSHIPS
+# --------------------------------------------------
+
 @auth_bp.route("/memberships", methods=["GET"])
 @authentication_required
 def user_memberships():
@@ -430,6 +457,10 @@ def user_memberships():
             500
         )
 
+
+# --------------------------------------------------
+# PASSWORD RECOVERY
+# --------------------------------------------------
 
 @auth_bp.route("/forgot-password", methods=["POST"])
 def forgot_password():
