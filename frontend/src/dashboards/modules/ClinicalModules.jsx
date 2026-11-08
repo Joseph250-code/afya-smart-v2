@@ -17,6 +17,7 @@ function getRows(response) {
     "prescriptions",
     "prescription_items",
     "requests",
+    "registrations",
     "results",
     "items",
     "data"
@@ -253,45 +254,39 @@ export function AppointmentsModule() {
   }, [isPatient]);
 
   /*
-   * Retrieve the patient's approved hospital registrations.
+   * Retrieve the authenticated patient's active hospital records.
    *
-   * A general Afya Smart account does not automatically
-   * create a hospital-specific patient record.
+   * The backend derives the profile ID from the access token.
+   * This supports patients linked to more than one hospital and
+   * does not depend on a separate registration-request row.
    */
   const loadPatientRegistration = useCallback(async () => {
     setError("");
 
     try {
-      const response = await apiRequest(
-        "/api/patient-registration/requests"
-      );
-
-      const rows = getRows(response);
-
-      const approved = rows.filter(
+      const response = await apiRequest("/api/patients/mine");
+      const activeRegistrations = getRows(response).filter(
         (item) =>
-          String(item.status || "").toLowerCase() === "approved" &&
-          item.hospital_id
+          item.hospital_id &&
+          String(item.patient_status || "").toLowerCase() === "active"
       );
 
-      setRegistrations(approved);
+      setRegistrations(activeRegistrations);
 
-      if (!approved.length) {
+      if (!activeRegistrations.length) {
         setHospitalId("");
         setAppointments([]);
-
         setError(
-          "You do not have an approved hospital registration yet. Your hospital must approve your registration before you can book an appointment."
+          "You do not have an active hospital patient record yet. Complete hospital registration before booking an appointment."
         );
-
         setLoading(false);
         return;
       }
 
       const selectedHospitalId =
-        approved.find(
+        activeRegistrations.find(
           (item) => item.hospital_id === hospitalId
-        )?.hospital_id || approved[0].hospital_id;
+        )?.hospital_id || activeRegistrations[0].hospital_id;
 
       setHospitalId(selectedHospitalId);
 
@@ -299,9 +294,8 @@ export function AppointmentsModule() {
     } catch (err) {
       setError(
         err.message ||
-        "Unable to retrieve your hospital registrations."
+          "Unable to retrieve your active hospital registrations."
       );
-
       setLoading(false);
     }
   }, [hospitalId, loadAppointments]);
@@ -470,7 +464,7 @@ export function AppointmentsModule() {
 
     if (isPatient && !hospitalId) {
       setFormError(
-        "Your approved hospital registration could not be identified."
+        "Your active hospital patient record could not be identified."
       );
       return;
     }
