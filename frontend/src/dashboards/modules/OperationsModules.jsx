@@ -16,26 +16,50 @@ const ENDPOINTS = {
   labRequests: "/api/laboratory/requests",
   labResults: "/api/laboratory/results",
   invoices: "/api/billing/invoices",
+  myInvoices: "/api/billing/invoices/mine",
   outstanding: "/api/billing/outstanding",
   mpesa: "/api/payments/mpesa/stk-push",
+  patientPayments: "/api/payments/mine",
+  patientMpesa: "/api/payments/mine",
   cashConfirmation: "/api/payments/cash/confirm"
 };
 
+/*
+ * Handles both direct arrays and the nested response format:
+ *
+ * {
+ *   success: true,
+ *   data: {
+ *     invoices: [],
+ *     count: 0
+ *   }
+ * }
+ */
 function rowsOf(response) {
   if (Array.isArray(response)) return response;
 
+  const payload = response?.data ?? response;
+
+  if (Array.isArray(payload)) return payload;
+
   const possibleArrays = [
-    response?.data,
+    payload?.invoices,
+    payload?.payments,
+    payload?.items,
+    payload?.results,
+    payload?.records,
+    payload?.prescriptions,
+    payload?.medicines,
+    payload?.stock,
+    payload?.patients,
+    payload?.medical_records,
+    payload?.requests,
+
+    response?.invoices,
+    response?.payments,
     response?.items,
     response?.results,
-    response?.records,
-    response?.prescriptions,
-    response?.medicines,
-    response?.stock,
-    response?.patients,
-    response?.medical_records,
-    response?.requests,
-    response?.invoices
+    response?.records
   ];
 
   for (const value of possibleArrays) {
@@ -526,8 +550,7 @@ export function PrescriptionsModule() {
 
               {finalizedRecords.map((record) => (
                 <option key={record.id} value={record.id}>
-                  {record.record_number ||
-                    record.id}
+                  {record.record_number || record.id}
                   {" | "}
                   {patientLabel(record)}
                   {" | "}
@@ -1578,6 +1601,7 @@ export function BillingModule() {
   const [outstanding, setOutstanding] = useState([]);
   const [outstandingLoading, setOutstandingLoading] = useState(true);
   const [outstandingError, setOutstandingError] = useState("");
+  const [outstandingTotal, setOutstandingTotal] = useState(null);
 
   const { patients } = usePatients();
 
@@ -1603,13 +1627,30 @@ export function BillingModule() {
     "hospital_admin"
   ].includes(role);
 
+  const canPay = role === "patient";
+
   const loadOutstanding = useCallback(async () => {
     setOutstandingLoading(true);
     setOutstandingError("");
 
     try {
       const response = await apiRequest(ENDPOINTS.outstanding);
-      setOutstanding(rowsOf(response));
+
+      const rows = rowsOf(response);
+      setOutstanding(rows);
+
+      const payload = response?.data ?? response;
+
+      if (
+        payload &&
+        payload.total_outstanding !== undefined
+      ) {
+        setOutstandingTotal(
+          Number(payload.total_outstanding || 0)
+        );
+      } else {
+        setOutstandingTotal(null);
+      }
     } catch (err) {
       setOutstandingError(
         err.message || "Unable to load outstanding balances."
@@ -1745,31 +1786,84 @@ export function BillingModule() {
     }
   };
 
+  /*
+   * Patient payment flow:
+   * 1. Create a payment against the invoice.
+   * 2. Ask the backend to initiate the STK Push.
+   * 3. Do not alter the invoice balance in the browser.
+   * 4. Refresh invoice and outstanding lists regardless
+   *    of whether initiation succeeds or fails.
+   *
+   * The verified M-Pesa callback is responsible for settlement.
+   */
   const initiateMpesa = async (invoice) => {
     const phone = window.prompt(
-      "Enter the patient's M-Pesa phone number:"
+      "Enter the M-Pesa phone number to receive the payment request:"
     );
 
-    if (!phone) return;
+    if (!phone || !phone.trim()) return;
 
     try {
-      await apiRequest(ENDPOINTS.mpesa, {
-        method: "POST",
-        body: JSON.stringify({
-          invoice_id: invoice.id,
-          phone_number: phone.trim()
-        })
-      });
+      if (canPay) {
+        const paymentResponse = await apiRequest(
+          ENDPOINTS.patientPayments,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              invoice_id: invoice.id,
+              method: "mpesa"
+            })
+          }
+        );
+
+        const payment =
+          paymentResponse?.data?.payment ||
+          paymentResponse?.data ||
+          paymentResponse?.payment ||
+          paymentResponse;
+
+        const paymentId =
+          payment?.id ||
+          payment?.payment_id;
+
+        if (!paymentId) {
+          throw new Error(
+            "Payment was created, but the payment reference was not returned. Refresh your billing page before trying again."
+          );
+        }
+
+        await apiRequest(
+          `${ENDPOINTS.patientMpesa}/${paymentId}/mpesa/stk-push`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              phone_number: phone.trim()
+            })
+          }
+        );
+      } else {
+        await apiRequest(ENDPOINTS.mpesa, {
+          method: "POST",
+          body: JSON.stringify({
+            invoice_id: invoice.id,
+            phone_number: phone.trim()
+          })
+        });
+      }
 
       window.alert(
-        "M-Pesa payment request submitted. The invoice will only be settled after the payment callback is verified."
+        "M-Pesa payment request submitted. Your invoice will remain outstanding until the payment is successfully verified."
       );
-
-      await load();
     } catch (err) {
       window.alert(
-        err.message || "Unable to initiate M-Pesa payment."
+        err.message ||
+        "Unable to initiate M-Pesa payment. Any unpaid invoice balance remains outstanding."
       );
+    } finally {
+      await Promise.all([
+        load(),
+        loadOutstanding()
+      ]);
     }
   };
 
@@ -1800,16 +1894,37 @@ export function BillingModule() {
     }
   };
 
+  const calculatedOutstanding = outstanding.reduce(
+    (sum, item) =>
+      sum +
+      Number(
+        item.balance_due ??
+        item.outstanding_balance ??
+        item.balance ??
+        0
+      ),
+    0
+  );
+
+  const displayedOutstanding =
+    outstandingTotal !== null
+      ? outstandingTotal
+      : calculatedOutstanding;
+
   return (
     <section className="module-page">
       <Header
         title="Billing and payments"
-        description="Create invoices, monitor balances and record payment activity."
+        description={
+          canPay
+            ? "View your invoices, track outstanding balances and make secure payments."
+            : "Create invoices, monitor balances and record payment activity."
+        }
         action={canManage ? "Create invoice" : null}
         onAction={() => setFormOpen((value) => !value)}
       />
 
-      {formOpen && (
+      {formOpen && canManage && (
         <form className="module-form" onSubmit={createInvoice}>
           <h2>Create patient invoice</h2>
 
@@ -1942,21 +2057,7 @@ export function BillingModule() {
 
         <div className="module-stat-card">
           <span>Outstanding balance</span>
-          <strong>
-            {money(
-              outstanding.reduce(
-                (sum, item) =>
-                  sum +
-                  Number(
-                    item.balance_due ??
-                    item.outstanding_balance ??
-                    item.balance ??
-                    0
-                  ),
-                0
-              )
-            )}
-          </strong>
+          <strong>{money(displayedOutstanding)}</strong>
         </div>
       </div>
 
@@ -1998,16 +2099,19 @@ export function BillingModule() {
                   money(
                     row.balance_due ??
                     row.outstanding_balance ??
+                    row.balance ??
                     0,
                     row.currency || "KES"
                   )
               },
               {
-                key: "status",
+                key: "invoice_status",
                 label: "Status",
                 render: (row) => (
                   <span className="status-pill">
-                    {statusLabel(row.status)}
+                    {statusLabel(
+                      row.invoice_status || row.status
+                    )}
                   </span>
                 )
               },
@@ -2016,16 +2120,24 @@ export function BillingModule() {
                 label: "Payment actions",
                 render: (row) => {
                   const status = String(
-                    row.status || ""
+                    row.invoice_status || row.status || ""
                   ).toLowerCase();
 
-                  const unpaid = ![
-                    "paid",
-                    "cancelled",
-                    "void"
-                  ].includes(status);
+                  const balance = Number(
+                    row.balance_due ??
+                    row.outstanding_balance ??
+                    row.balance ??
+                    0
+                  );
 
-                  if (!canManage || !unpaid) return "—";
+                  const unpaid = (
+                    balance > 0 &&
+                    !["paid", "cancelled", "void"].includes(status)
+                  );
+
+                  if (!unpaid || (!canManage && !canPay)) {
+                    return "—";
+                  }
 
                   return (
                     <div className="table-actions">
@@ -2034,16 +2146,18 @@ export function BillingModule() {
                         className="primary-button small-button"
                         onClick={() => initiateMpesa(row)}
                       >
-                        M-Pesa
+                        {canPay ? "Pay with M-Pesa" : "M-Pesa"}
                       </button>
 
-                      <button
-                        type="button"
-                        className="secondary-button small-button"
-                        onClick={() => confirmCash(row)}
-                      >
-                        Cash
-                      </button>
+                      {canManage && (
+                        <button
+                          type="button"
+                          className="secondary-button small-button"
+                          onClick={() => confirmCash(row)}
+                        >
+                          Cash
+                        </button>
+                      )}
                     </div>
                   );
                 }
