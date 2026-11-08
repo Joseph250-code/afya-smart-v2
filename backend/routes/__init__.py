@@ -7,6 +7,7 @@ from .hospital_routes import hospital_bp
 from .laboratory_routes import laboratory_bp
 from .medical_record_routes import medical_record_bp
 from .patient_routes import patient_bp
+from .patient_registration_routes import patient_registration_bp
 from .payment_routes import payment_bp
 from .pharmacy_routes import pharmacy_bp
 from .platform_routes import platform_bp
@@ -23,6 +24,7 @@ __all__ = [
     "laboratory_bp",
     "medical_record_bp",
     "patient_bp",
+    "patient_registration_bp",
     "payment_bp",
     "pharmacy_bp",
     "platform_bp",
