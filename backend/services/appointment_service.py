@@ -1,8 +1,10 @@
 
 from datetime import date, datetime
+from decimal import Decimal
 from uuid import uuid4
 
 from ..extensions import get_supabase_admin
+from .billing_service import BillingService
 
 
 class AppointmentService:
@@ -23,6 +25,16 @@ class AppointmentService:
     }
 
     @staticmethod
+    def _single(response):
+        if not response or not response.data:
+            return None
+
+        if isinstance(response.data, list):
+            return response.data[0] if response.data else None
+
+        return response.data
+
+    @staticmethod
     def get_appointment(appointment_id, hospital_id):
         response = (
             get_supabase_admin()
@@ -34,7 +46,7 @@ class AppointmentService:
             .execute()
         )
 
-        return response.data[0] if response.data else None
+        return AppointmentService._single(response)
 
     @staticmethod
     def list_appointments(
@@ -89,17 +101,19 @@ class AppointmentService:
             .execute()
         )
 
-        if not response.data:
+        patient = AppointmentService._single(response)
+
+        if not patient:
             raise ValueError(
                 "Patient does not belong to this hospital"
             )
 
-        if response.data[0]["patient_status"] != "active":
+        if patient["patient_status"] != "active":
             raise ValueError(
                 "Appointments cannot be created for an inactive patient"
             )
 
-        return response.data[0]
+        return patient
 
     @staticmethod
     def validate_doctor(doctor_membership_id, hospital_id):
@@ -118,12 +132,14 @@ class AppointmentService:
             .execute()
         )
 
-        if not membership_response.data:
+        membership = AppointmentService._single(
+            membership_response
+        )
+
+        if not membership:
             raise ValueError(
                 "Doctor does not have an active membership at this hospital"
             )
-
-        membership = membership_response.data[0]
 
         role_response = (
             client
@@ -134,10 +150,10 @@ class AppointmentService:
             .execute()
         )
 
-        if not role_response.data:
-            raise ValueError("Doctor role could not be verified")
+        role = AppointmentService._single(role_response)
 
-        role = role_response.data[0]
+        if not role:
+            raise ValueError("Doctor role could not be verified")
 
         if (
             role["code"] != "doctor"
@@ -148,6 +164,145 @@ class AppointmentService:
             )
 
         return membership
+
+    @staticmethod
+    def get_service_fee(hospital_id, appointment_type):
+        """
+        Retrieve the active appointment fee configured by the hospital.
+        The fee is never accepted from the browser.
+        """
+
+        response = (
+            get_supabase_admin()
+            .table("hospital_service_fees")
+            .select(
+                "id, hospital_id, service_type, amount, currency, is_active"
+            )
+            .eq("hospital_id", hospital_id)
+            .eq("service_type", appointment_type)
+            .eq("is_active", True)
+            .limit(1)
+            .execute()
+        )
+
+        fee = AppointmentService._single(response)
+
+        if not fee:
+            raise ValueError(
+                f"This hospital has not configured an active fee for "
+                f"{appointment_type.replace('_', ' ')} appointments"
+            )
+
+        amount = Decimal(str(fee["amount"]))
+
+        if not amount.is_finite() or amount <= 0:
+            raise ValueError(
+                "The configured appointment fee is invalid"
+            )
+
+        currency = fee.get("currency", "KES")
+
+        if currency != "KES":
+            raise ValueError(
+                "Appointment billing currently supports KES only"
+            )
+
+        return fee
+
+    @staticmethod
+    def _cleanup_failed_booking(
+        appointment_id,
+        hospital_id
+    ):
+        """
+        Attempt to remove unpaid invoices associated with a booking
+        that could not finish its billing process.
+        """
+
+        client = get_supabase_admin()
+
+        try:
+            items_response = (
+                client
+                .table("invoice_items")
+                .select("invoice_id")
+                .eq("hospital_id", hospital_id)
+                .eq("service_type", "appointment")
+                .eq("service_reference_id", appointment_id)
+                .execute()
+            )
+
+            invoice_ids = list({
+                item["invoice_id"]
+                for item in (items_response.data or [])
+            })
+
+            for invoice_id in invoice_ids:
+                invoice_response = (
+                    client
+                    .table("invoices")
+                    .select("id, invoice_status, amount_paid")
+                    .eq("id", invoice_id)
+                    .eq("hospital_id", hospital_id)
+                    .limit(1)
+                    .execute()
+                )
+
+                invoice = AppointmentService._single(
+                    invoice_response
+                )
+
+                if not invoice:
+                    continue
+
+                if Decimal(
+                    str(invoice.get("amount_paid", 0))
+                ) != Decimal("0.00"):
+                    return False
+
+                if invoice["invoice_status"] == "issued":
+                    BillingService.cancel_invoice(
+                        hospital_id,
+                        invoice_id
+                    )
+
+                elif invoice["invoice_status"] == "draft":
+                    (
+                        client
+                        .table("invoice_items")
+                        .delete()
+                        .eq("invoice_id", invoice_id)
+                        .eq("hospital_id", hospital_id)
+                        .execute()
+                    )
+
+                    (
+                        client
+                        .table("invoices")
+                        .delete()
+                        .eq("id", invoice_id)
+                        .eq("hospital_id", hospital_id)
+                        .eq("invoice_status", "draft")
+                        .execute()
+                    )
+
+                else:
+                    return False
+
+            (
+                client
+                .table("appointments")
+                .delete()
+                .eq("id", appointment_id)
+                .eq("hospital_id", hospital_id)
+                .eq("payment_status", "pending")
+                .execute()
+            )
+
+            return True
+
+        except Exception:
+            return False
 
     @staticmethod
     def create_appointment(
@@ -206,6 +361,7 @@ class AppointmentService:
                 "Appointment end time must be after start time"
             )
 
+        # Validate the patient and doctor before creating anything.
         AppointmentService.validate_patient(
             patient_id,
             hospital_id
@@ -214,6 +370,13 @@ class AppointmentService:
         AppointmentService.validate_doctor(
             doctor_membership_id,
             hospital_id
+        )
+
+        # Retrieve the fee from the hospital's configuration.
+        # No amount supplied by the frontend is trusted.
+        fee = AppointmentService.get_service_fee(
+            hospital_id,
+            appointment_type
         )
 
         appointment_number = (
@@ -240,9 +403,13 @@ class AppointmentService:
             "notes": notes
         }
 
+        client = get_supabase_admin()
+
+        # Create the appointment first so its ID can be attached
+        # to the invoice item.
         try:
             response = (
-                get_supabase_admin()
+                client
                 .table("appointments")
                 .insert(data)
                 .execute()
@@ -262,7 +429,63 @@ class AppointmentService:
 
             raise
 
-        return response.data[0] if response.data else None
+        appointment = AppointmentService._single(response)
+
+        if not appointment:
+            raise RuntimeError(
+                "Appointment could not be created"
+            )
+
+        # Automatically create the invoice using the configured fee.
+        try:
+            invoice = BillingService.create_invoice(
+                hospital_id=hospital_id,
+                user_id=created_by,
+                data={
+                    "patient_id": patient_id,
+                    "description": (
+                        f"{appointment_type.replace('_', ' ').title()} "
+                        f"appointment {appointment_number}"
+                    ),
+                    "items": [
+                        {
+                            "description": (
+                                f"{appointment_type.replace('_', ' ').title()} "
+                                f"appointment"
+                            ),
+                            "service_type": "appointment",
+                            "service_reference_id": appointment["id"],
+                            "quantity": 1,
+                            "unit_price": fee["amount"]
+                        }
+                    ]
+                }
+            )
+
+        except Exception as error:
+            cleaned_up = AppointmentService._cleanup_failed_booking(
+                appointment["id"],
+                hospital_id
+            )
+
+            if cleaned_up:
+                raise RuntimeError(
+                    f"Appointment billing failed. The booking was rolled back: {error}"
+                ) from error
+
+            raise RuntimeError(
+                "The appointment was created, but invoice generation "
+                "could not be completed. Please check the appointment "
+                "and invoice records before retrying."
+            ) from error
+
+        # Return the appointment together with its generated invoice.
+        # These extra fields are response data, not appointment columns.
+        appointment["invoice"] = invoice
+        appointment["amount_due"] = invoice["balance_due"]
+        appointment["currency"] = invoice["currency"]
+
+        return appointment
 
     @staticmethod
     def update_appointment_status(
@@ -324,7 +547,7 @@ class AppointmentService:
             .execute()
         )
 
-        return response.data[0] if response.data else None
+        return AppointmentService._single(response)
 
     @staticmethod
     def update_appointment_notes(
@@ -343,4 +566,4 @@ class AppointmentService:
             .execute()
         )
 
-        return response.data[0] if response.data else None
+        return AppointmentService._single(response)
