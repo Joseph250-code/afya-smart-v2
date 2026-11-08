@@ -14,6 +14,7 @@ from .routes import (
     laboratory_bp,
     medical_record_bp,
     patient_bp,
+    patient_registration_bp,
     payment_bp,
     pharmacy_bp,
     platform_bp,
@@ -72,6 +73,10 @@ def create_app():
     blueprints = (
         (auth_bp, "/api/auth"),
         (patient_bp, "/api/patients"),
+        (
+            patient_registration_bp,
+            "/api/patient-registration",
+        ),
         (appointment_bp, "/api/appointments"),
         (medical_record_bp, "/api/medical-records"),
         (prescription_bp, "/api/prescriptions"),
