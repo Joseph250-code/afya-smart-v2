@@ -1,4 +1,29 @@
 
+from flask import Blueprint, request, g, current_app
+
+from ..middleware.auth_middleware import authentication_required
+from ..extensions import get_supabase_admin
+
+
+staff_bp = Blueprint("staff", __name__)
+
+
+def _success(data, message="Success", status_code=200):
+    return {
+        "success": True,
+        "message": message,
+        "data": data,
+    }, status_code
+
+
+def _error(message, status_code=400):
+    return {
+        "success": False,
+        "message": message,
+        "data": None,
+    }, status_code
+
+
 @staff_bp.get("/doctors")
 @authentication_required
 def list_hospital_doctors():
@@ -50,7 +75,8 @@ def list_hospital_doctors():
 
         if not staff_membership.data and not patient_record:
             return _error(
-                "You do not have an active patient registration or staff membership at this hospital.",
+                "You do not have an active patient registration "
+                "or staff membership at this hospital.",
                 403,
             )
 
