@@ -10,6 +10,7 @@ from flask import (
 )
 
 from ..services.payment_service import PaymentService
+from ..extensions import get_supabase_admin
 from ..middleware.authentication import authentication_required
 from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
@@ -18,7 +19,6 @@ from ..middleware.permissions import permission_required
 payment_bp = Blueprint(
     "payments",
     __name__,
-    url_prefix="/api/payments"
 )
 
 
@@ -92,37 +92,30 @@ def extract_role_code(membership):
     return getattr(role, "code", None) if role else None
 
 
-def current_role():
-    membership = getattr(g, "current_membership", None)
-
-    role_code = extract_role_code(membership)
-
-    if role_code:
-        return role_code
-
-    memberships = getattr(g, "current_memberships", None)
-
-    if isinstance(memberships, list):
-        hospital_id = str(current_hospital())
-
-        for item in memberships:
-            if not isinstance(item, dict):
-                continue
-
-            item_hospital = item.get("hospital_id")
-
-            if item_hospital and str(item_hospital) == hospital_id:
-                role_code = extract_role_code(item)
-
-                if role_code:
-                    return role_code
-
-    user = getattr(g, "current_user", None)
-
-    if isinstance(user, dict):
-        return user.get("role_code")
-
-    return None
+def has_hospital_financial_access():
+    """Use the verified permission context, not a hospital-admin-only shortcut."""
+    memberships = getattr(g, "current_memberships", []) or []
+    role_ids = list({
+        item.get("role_id")
+        for item in memberships
+        if isinstance(item, dict) and item.get("role_id")
+    })
+    if not role_ids:
+        return False
+    response = (
+        get_supabase_admin().table("roles")
+        .select("id,code").in_("id", role_ids).execute()
+    )
+    codes = {
+        str(item.get("code", "")).strip().lower()
+        for item in (response.data or [])
+    }
+    if "hospital_admin" in codes:
+        return True
+    if codes and codes.issubset({"patient"}):
+        return False
+    permissions = getattr(g, "current_permissions", set()) or set()
+    return bool({"payments.view", "payments.manage"} & set(permissions))
 
 
 def request_data():
@@ -353,7 +346,7 @@ def list_payments():
 
         patient_profile_id = request.args.get("patient_profile_id")
 
-        if current_role() == "patient":
+        if not has_hospital_financial_access():
             patient_profile_id = current_user()
 
         rows = PaymentService.list_payments(
@@ -391,7 +384,7 @@ def get_payment(payment_id):
             payment_id
         )
 
-        if current_role() == "patient":
+        if not has_hospital_financial_access():
             if str(payment.get("patient_profile_id")) != str(current_user()):
                 return failure("Payment not found", 404)
 

@@ -3,6 +3,7 @@ from decimal import Decimal, InvalidOperation
 from flask import Blueprint, jsonify, request, g
 
 from ..services.billing_service import BillingService
+from ..extensions import get_supabase_admin
 from ..middleware.authentication import authentication_required
 from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
@@ -11,7 +12,6 @@ from ..middleware.permissions import permission_required
 billing_bp = Blueprint(
     "billing",
     __name__,
-    url_prefix="/api/billing"
 )
 
 
@@ -33,22 +33,46 @@ def _user_id():
     return None
 
 
-def _role_code():
-    membership = getattr(g, "current_membership", None)
+def _role_codes():
+    """
+    Resolve role codes from the actual membership context populated by
+    hospital_access_required. Never rely on a singular current_membership
+    attribute that the middleware does not provide.
+    """
+    memberships = getattr(g, "current_memberships", []) or []
+    role_ids = list({
+        item.get("role_id")
+        for item in memberships
+        if isinstance(item, dict) and item.get("role_id")
+    })
 
-    if isinstance(membership, dict):
-        role = membership.get("role")
+    if not role_ids:
+        return set()
 
-    else:
-        role = getattr(membership, "role", None)
+    response = (
+        get_supabase_admin()
+        .table("roles")
+        .select("id,code")
+        .in_("id", role_ids)
+        .execute()
+    )
 
-    if isinstance(role, dict):
-        return role.get("code")
+    return {
+        str(role.get("code")).strip().lower()
+        for role in (response.data or [])
+        if role.get("code")
+    }
 
-    if isinstance(role, str):
-        return role
 
-    return getattr(role, "code", None)
+def _has_hospital_financial_access():
+    """True only for hospital admins or staff explicitly granted finance access."""
+    roles = _role_codes()
+    if "hospital_admin" in roles:
+        return True
+    if roles and roles.issubset({"patient"}):
+        return False
+    permissions = getattr(g, "current_permissions", set()) or set()
+    return bool({"payments.view", "payments.manage"} & set(permissions))
 
 
 def _error(message, status=400):
@@ -168,16 +192,17 @@ def create_invoice():
 @permission_required("payments.view")
 def list_invoices():
     try:
-        if _role_code() == "patient":
-            invoices = _patient_invoices()
-
-        else:
+        if _has_hospital_financial_access():
             invoices = BillingService.list_invoices(
                 g.current_hospital_id,
                 patient_id=request.args.get("patient_id"),
                 invoice_status=request.args.get("status"),
                 limit=_limit()
             )
+        else:
+            # Non-administrator accounts never receive hospital-wide
+            # invoice listings, even if another role has payments.view.
+            invoices = _patient_invoices()
 
         return _success({
             "invoices": invoices,
@@ -231,7 +256,7 @@ def get_invoice(invoice_id):
         if not invoice:
             return _error("Invoice not found", 404)
 
-        if _role_code() == "patient":
+        if not _has_hospital_financial_access():
             user_id = _require_user()
             patient = invoice.get("patients") or {}
 
@@ -260,14 +285,13 @@ def get_invoice(invoice_id):
 @permission_required("payments.view")
 def outstanding_balances():
     try:
-        if _role_code() == "patient":
-            result = _outstanding_patient_invoices()
-
-        else:
+        if _has_hospital_financial_access():
             result = BillingService.outstanding_balances(
                 g.current_hospital_id,
                 patient_id=request.args.get("patient_id")
             )
+        else:
+            result = _outstanding_patient_invoices()
 
         return _success(
             result,
