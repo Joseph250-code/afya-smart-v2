@@ -40,8 +40,12 @@ Never put `SUPABASE_SERVICE_ROLE_KEY` in a `VITE_` variable or frontend `.env`.
 2. Apply database migrations in numeric order, checking which have already been applied.
 3. Apply `database/migrations/hospital_admin_permissions.sql`.
 4. Apply `database/sql/019_platform_admin_atomic.sql` only after checking the assignment table and existing duplicate rows.
-5. Configure Supabase Auth email confirmation redirect URLs to include the deployed frontend URL.
-6. Bootstrap the first platform administrator manually using the profile UUID, through a controlled SQL session.
+5. Apply `database/sql/020_platform_admin_bootstrap.sql` only after verifying the intended platform administrator profile UUID.
+6. Back up the database, then apply `database/sql/021_appointment_review_notifications.sql`. This migration adds doctor-reviewed appointment proposals, notifications, laboratory result release, medicine-to-prescription links, hospital-specific role permission overrides, and baseline invoice/payment read policies.
+7. Apply the new `database/sql/022_financial_access_hardening.sql`. It limits hospital-wide financial reads to hospital administrators and staff explicitly granted financial permissions, while preserving patients' own-record access. It also removes default financial permissions from receptionist and pharmacist role templates and grants hospital administrators laboratory read access.
+8. Configure Supabase Auth email confirmation redirect URLs to include the deployed frontend URL.
+9. Bootstrap the first platform administrator manually using the profile UUID, through a controlled SQL session.
+10. For demonstration inventory and sample clinical records only, review and optionally run `database/seeds/demo_laboratory_pharmacy_prescriptions.sql`. It targets only existing `@patients.demo.afyasmart.test` patients and requires an active doctor and lab technician.
 
 ## Important release checks
 
