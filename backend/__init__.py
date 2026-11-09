@@ -1,4 +1,3 @@
-
 from flask import Flask, jsonify
 from flask_cors import CORS
 
@@ -28,28 +27,39 @@ from .routes import (
 def create_app():
     app = Flask(__name__)
 
-    # Load application configuration.
+    # --------------------------------------------------
+    # APPLICATION CONFIGURATION
+    # --------------------------------------------------
+
     app.config.from_object(Config)
 
     # Validate required environment variables.
     Config.validate()
 
-    # Initialize Supabase clients before registering routes.
+    # Initialize Supabase clients.
     init_extensions(app)
 
-    # Configure CORS for the Afya Smart frontend,
-    # local development and Hoppscotch API testing.
+    # --------------------------------------------------
+    # CORS CONFIGURATION
+    # --------------------------------------------------
+
+    frontend_url = app.config.get("FRONTEND_URL")
+
+    allowed_origins = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "https://hoppscotch.io",
+        "https://app.hoppscotch.io",
+    ]
+
+    if frontend_url:
+        allowed_origins.append(frontend_url)
+
     CORS(
         app,
         resources={
             r"/api/*": {
-                "origins": [
-                    app.config["FRONTEND_URL"],
-                    "http://localhost:5173",
-                    "http://127.0.0.1:5173",
-                    "https://hoppscotch.io",
-                    "https://app.hoppscotch.io",
-                ],
+                "origins": allowed_origins,
                 "methods": [
                     "GET",
                     "POST",
@@ -72,14 +82,14 @@ def create_app():
         },
     )
 
-    # Register application blueprints exactly once.
+    # --------------------------------------------------
+    # BLUEPRINT REGISTRATION
+    # --------------------------------------------------
+
     blueprints = (
         (auth_bp, "/api/auth"),
         (patient_bp, "/api/patients"),
-        (
-            patient_registration_bp,
-            "/api/patient-registration",
-        ),
+        (patient_registration_bp, "/api/patient-registration"),
         (appointment_bp, "/api/appointments"),
         (medical_record_bp, "/api/medical-records"),
         (prescription_bp, "/api/prescriptions"),
@@ -95,11 +105,62 @@ def create_app():
         (staff_bp, "/api/staff"),
     )
 
+    registered_blueprints = set()
+
     for blueprint, prefix in blueprints:
-        app.register_blueprint(
+
+        blueprint_name = getattr(
             blueprint,
-            url_prefix=prefix,
+            "name",
+            repr(blueprint),
         )
+
+        # Log the blueprint currently being registered.
+        app.logger.info(
+            "REGISTERING BLUEPRINT: %s | PREFIX: %s",
+            blueprint_name,
+            prefix,
+        )
+
+        # Prevent accidental duplicate registration.
+        if blueprint_name in registered_blueprints:
+            raise RuntimeError(
+                f"Duplicate blueprint registration detected: "
+                f"{blueprint_name}"
+            )
+
+        registered_blueprints.add(blueprint_name)
+
+        # Validate the URL prefix.
+        if prefix is not None:
+            if not isinstance(prefix, str) or not prefix.startswith("/"):
+                raise RuntimeError(
+                    f"Invalid URL prefix for blueprint "
+                    f"{blueprint_name}: {prefix!r}"
+                )
+
+        try:
+            app.register_blueprint(
+                blueprint,
+                url_prefix=prefix,
+            )
+
+        except Exception:
+            app.logger.exception(
+                "FAILED TO REGISTER BLUEPRINT: %s | PREFIX: %s",
+                blueprint_name,
+                prefix,
+            )
+            raise
+
+    app.logger.info(
+        "SUCCESSFULLY REGISTERED %s BLUEPRINTS",
+        len(registered_blueprints),
+    )
+
+    # --------------------------------------------------
+    # API ROOT
+    # --------------------------------------------------
 
     @app.get("/")
     def index():
@@ -107,6 +168,10 @@ def create_app():
             "success": True,
             "message": "Afya Smart API is running.",
         }), 200
+
+    # --------------------------------------------------
+    # HEALTH CHECKS
+    # --------------------------------------------------
 
     @app.get("/health/ready")
     def readiness():
@@ -123,6 +188,10 @@ def create_app():
             "status": "healthy",
             "service": "Afya Smart API",
         }), 200
+
+    # --------------------------------------------------
+    # ERROR HANDLERS
+    # --------------------------------------------------
 
     @app.errorhandler(404)
     def not_found(error):
