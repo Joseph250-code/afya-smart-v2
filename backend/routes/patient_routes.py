@@ -1,4 +1,3 @@
-
 from flask import Blueprint, request, jsonify, g, current_app
 
 from ..services.patient_service import PatientService
@@ -9,7 +8,6 @@ from ..middleware.permissions import permission_required
 
 
 patient_bp = Blueprint("patients", __name__)
-
 
 # ---------------------------------------------------------
 # PATIENT SELF-SERVICE ENDPOINTS
@@ -25,7 +23,6 @@ def get_my_patient_registrations():
     Does not require hospital staff membership or staff permissions.
     A patient may have registrations at multiple hospitals.
     """
-
     try:
         response = (
             get_supabase_admin()
@@ -40,7 +37,6 @@ def get_my_patient_registrations():
         )
 
         registrations = response.data or []
-
         return jsonify({
             "success": True,
             "message": "Your active hospital registrations were retrieved successfully.",
@@ -52,7 +48,6 @@ def get_my_patient_registrations():
         current_app.logger.exception(
             "Patient self-registration retrieval failed"
         )
-
         return jsonify({
             "success": False,
             "error": "Unable to retrieve your hospital registrations."
@@ -63,7 +58,7 @@ def get_my_patient_registrations():
 # STAFF PATIENT MANAGEMENT ENDPOINTS
 # ---------------------------------------------------------
 
-@patient_bp.get("")
+@patient_bp.get("/", strict_slashes=False)
 @authentication_required
 @hospital_access_required
 @permission_required("patients.view")
@@ -126,7 +121,7 @@ def get_patient(patient_id):
         }), 500
 
 
-@patient_bp.post("")
+@patient_bp.post("/", strict_slashes=False)
 @authentication_required
 @hospital_access_required
 @permission_required("patients.manage")
