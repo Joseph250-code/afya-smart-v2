@@ -126,8 +126,19 @@ export function AuthProvider({ children }) {
         null;
 
       if (profile) {
+        const membershipRole = currentMembership?.role?.code || null;
+        const membershipStatus = currentMembership?.membership_status || null;
+        const resolvedRole = membershipRole ||
+          (accountType === "staff" ? null : accountType) ||
+          (profile.is_platform_admin || payload.is_platform_admin ? "platform_admin" : null);
+
         setUser({
           ...profile,
+          role: resolvedRole,
+          active_role: membershipStatus === "active" ? membershipRole : null,
+          approval_status: membershipStatus && membershipStatus !== "active"
+            ? membershipStatus
+            : (membershipRole ? "approved" : null),
           account_type: accountType,
           user_metadata:
             profile.user_metadata ||
@@ -147,6 +158,7 @@ export function AuthProvider({ children }) {
             authUser.user_metadata?.name ||
             authUser.email,
           account_type: accountType,
+          role: accountType === "staff" ? null : accountType,
           user_metadata: authUser.user_metadata || {},
           is_platform_admin: false
         });
