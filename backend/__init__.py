@@ -13,14 +13,15 @@ from .routes import (
     hospital_bp,
     laboratory_bp,
     medical_record_bp,
+    notification_bp,
     patient_bp,
     patient_registration_bp,
     payment_bp,
     pharmacy_bp,
     platform_bp,
     prescription_bp,
+    report_bp,
     staff_bp,
-    notification_bp,
 )
 
 
@@ -82,15 +83,16 @@ def create_app():
         (appointment_bp, "/api/appointments"),
         (medical_record_bp, "/api/medical-records"),
         (prescription_bp, "/api/prescriptions"),
-        (pharmacy_bp, "/api/pharmacy"),
-        (payment_bp, "/api/payments"),
-        (billing_bp, "/api/billing"),
+        (pharmacy_bp, None),
+        (payment_bp, None),
+        (billing_bp, None),
+        (notification_bp, "/api/notifications"),
+        (report_bp, "/api/reports"),
         (hospital_bp, "/api/hospitals"),
         (platform_bp, "/api/platform"),
         (admin_bp, "/api/admin"),
         (laboratory_bp, "/api/laboratory"),
         (staff_bp, "/api/staff"),
-        (notification_bp, "/api/notifications"),
     )
 
     for blueprint, prefix in blueprints:
@@ -106,8 +108,15 @@ def create_app():
             "message": "Afya Smart API is running.",
         }), 200
 
-    @app.get("/health")
     @app.get("/health/ready")
+    def readiness():
+        return jsonify({
+            "success": True,
+            "status": "ready",
+            "service": "Afya Smart API",
+        }), 200
+
+    @app.get("/health")
     def health():
         return jsonify({
             "success": True,
