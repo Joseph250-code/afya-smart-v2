@@ -4,7 +4,7 @@ from flask import (
     jsonify,
     request,
     g,
-    current_app
+    current_app,
 )
 
 from ..services.pharmacy_service import PharmacyService
@@ -16,26 +16,26 @@ from ..middleware.permissions import permission_required
 pharmacy_bp = Blueprint(
     "pharmacy",
     __name__,
-    url_prefix="/api/pharmacy"
+    url_prefix="/api/pharmacy",
 )
 
 
 def success(
     data,
     message="Request completed successfully",
-    status=200
+    status=200,
 ):
     return jsonify({
         "success": True,
         "message": message,
-        "data": data
+        "data": data,
     }), status
 
 
 def failure(message, status=400):
     return jsonify({
         "success": False,
-        "message": str(message)
+        "message": str(message),
     }), status
 
 
@@ -102,7 +102,7 @@ def list_medicines():
         medicines = PharmacyService.list_medicines(
             current_hospital(),
             search=request.args.get("search"),
-            active_only=query_boolean("active_only")
+            active_only=query_boolean("active_only"),
         )
 
         return success(medicines)
@@ -116,7 +116,7 @@ def list_medicines():
         )
         return failure(
             "Unable to retrieve medicines",
-            500
+            500,
         )
 
 
@@ -129,13 +129,13 @@ def create_medicine():
         medicine = PharmacyService.create_medicine(
             current_hospital(),
             current_user(),
-            request_data()
+            request_data(),
         )
 
         return success(
             medicine,
             "Medicine created",
-            201
+            201,
         )
 
     except ValueError as error:
@@ -147,7 +147,7 @@ def create_medicine():
         )
         return failure(
             "Unable to create medicine",
-            500
+            500,
         )
 
 
@@ -159,7 +159,7 @@ def get_medicine(medicine_id):
     try:
         medicine = PharmacyService.get_medicine(
             current_hospital(),
-            medicine_id
+            medicine_id,
         )
 
         return success(medicine)
@@ -173,7 +173,7 @@ def get_medicine(medicine_id):
         )
         return failure(
             "Unable to retrieve medicine",
-            500
+            500,
         )
 
 
@@ -186,12 +186,12 @@ def update_medicine(medicine_id):
         medicine = PharmacyService.update_medicine(
             current_hospital(),
             medicine_id,
-            request_data()
+            request_data(),
         )
 
         return success(
             medicine,
-            "Medicine updated"
+            "Medicine updated",
         )
 
     except ValueError as error:
@@ -203,7 +203,7 @@ def update_medicine(medicine_id):
         )
         return failure(
             "Unable to update medicine",
-            500
+            500,
         )
 
 
@@ -215,7 +215,7 @@ def list_suppliers():
     try:
         suppliers = PharmacyService.list_suppliers(
             current_hospital(),
-            active_only=query_boolean("active_only")
+            active_only=query_boolean("active_only"),
         )
 
         return success(suppliers)
@@ -229,7 +229,7 @@ def list_suppliers():
         )
         return failure(
             "Unable to retrieve suppliers",
-            500
+            500,
         )
 
 
@@ -241,13 +241,13 @@ def create_supplier():
     try:
         supplier = PharmacyService.create_supplier(
             current_hospital(),
-            request_data()
+            request_data(),
         )
 
         return success(
             supplier,
             "Supplier created",
-            201
+            201,
         )
 
     except ValueError as error:
@@ -259,7 +259,7 @@ def create_supplier():
         )
         return failure(
             "Unable to create supplier",
-            500
+            500,
         )
 
 
@@ -272,12 +272,12 @@ def update_supplier(supplier_id):
         supplier = PharmacyService.update_supplier(
             current_hospital(),
             supplier_id,
-            request_data()
+            request_data(),
         )
 
         return success(
             supplier,
-            "Supplier updated"
+            "Supplier updated",
         )
 
     except ValueError as error:
@@ -289,7 +289,7 @@ def update_supplier(supplier_id):
         )
         return failure(
             "Unable to update supplier",
-            500
+            500,
         )
 
 
@@ -302,13 +302,13 @@ def receive_stock():
         result = PharmacyService.receive_stock(
             current_hospital(),
             current_user(),
-            request_data()
+            request_data(),
         )
 
         return success(
             result,
             "Stock received",
-            201
+            201,
         )
 
     except ValueError as error:
@@ -320,7 +320,7 @@ def receive_stock():
         )
         return failure(
             "Unable to receive stock",
-            500
+            500,
         )
 
 
@@ -333,12 +333,12 @@ def adjust_stock():
         result = PharmacyService.adjust_stock(
             current_hospital(),
             current_user(),
-            request_data()
+            request_data(),
         )
 
         return success(
             result,
-            "Stock adjusted"
+            "Stock adjusted",
         )
 
     except ValueError as error:
@@ -350,7 +350,7 @@ def adjust_stock():
         )
         return failure(
             "Unable to adjust stock",
-            500
+            500,
         )
 
 
@@ -364,8 +364,8 @@ def stock_levels():
             current_hospital(),
             low_stock_only=query_boolean(
                 "low_stock",
-                False
-            )
+                False,
+            ),
         )
 
         return success(rows)
@@ -379,7 +379,7 @@ def stock_levels():
         )
         return failure(
             "Unable to retrieve stock levels",
-            500
+            500,
         )
 
 
@@ -394,8 +394,8 @@ def stock_batches():
             medicine_id=request.args.get("medicine_id"),
             include_expired=query_boolean(
                 "include_expired",
-                False
-            )
+                False,
+            ),
         )
 
         return success(rows)
@@ -409,7 +409,7 @@ def stock_batches():
         )
         return failure(
             "Unable to retrieve stock batches",
-            500
+            500,
         )
 
 
@@ -422,7 +422,7 @@ def stock_movements():
         rows = PharmacyService.get_stock_movements(
             current_hospital(),
             medicine_id=request.args.get("medicine_id"),
-            limit=request.args.get("limit", 100)
+            limit=request.args.get("limit", 100),
         )
 
         return success(rows)
@@ -436,7 +436,7 @@ def stock_movements():
         )
         return failure(
             "Unable to retrieve stock movements",
-            500
+            500,
         )
 
 
@@ -458,7 +458,7 @@ def low_stock_alerts():
         )
         return failure(
             "Unable to retrieve low-stock alerts",
-            500
+            500,
         )
 
 
@@ -470,7 +470,7 @@ def expiry_alerts():
     try:
         rows = PharmacyService.get_expiry_alerts(
             current_hospital(),
-            days=request.args.get("days", 30)
+            days=request.args.get("days", 30),
         )
 
         return success(rows)
@@ -484,7 +484,7 @@ def expiry_alerts():
         )
         return failure(
             "Unable to retrieve expiry alerts",
-            500
+            500,
         )
 
 
@@ -506,7 +506,7 @@ def expired_stock():
         )
         return failure(
             "Unable to retrieve expired stock",
-            500
+            500,
         )
 
 
@@ -526,12 +526,12 @@ def dispense_prescription():
         result = PharmacyService.dispense(
             current_hospital(),
             current_user(),
-            data
+            data,
         )
 
         return success(
             result,
-            "Prescription dispensed successfully"
+            "Prescription dispensed successfully",
         )
 
     except ValueError as error:
@@ -543,7 +543,7 @@ def dispense_prescription():
         )
         return failure(
             "Unable to dispense prescription",
-            500
+            500,
         )
 
 
@@ -560,12 +560,12 @@ def link_prescription_medicine(prescription_item_id):
         result = PharmacyService.link_prescription_item(
             current_hospital(),
             prescription_item_id,
-            data.get("medicine_id")
+            data.get("medicine_id"),
         )
 
         return success(
             result,
-            "Medicine linked to prescription item"
+            "Medicine linked to prescription item",
         )
 
     except ValueError as error:
@@ -577,5 +577,5 @@ def link_prescription_medicine(prescription_item_id):
         )
         return failure(
             "Unable to link prescription medicine",
-            500
+            500,
         )
