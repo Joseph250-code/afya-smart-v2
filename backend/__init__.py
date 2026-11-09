@@ -20,6 +20,7 @@ from .routes import (
     platform_bp,
     prescription_bp,
     staff_bp,
+    notification_bp,
 )
 
 
@@ -62,6 +63,7 @@ def create_app():
                     "Accept",
                     "Origin",
                     "X-Requested-With",
+                    "X-Hospital-ID",
                 ],
                 "supports_credentials": True,
                 "max_age": 600,
@@ -88,6 +90,7 @@ def create_app():
         (admin_bp, "/api/admin"),
         (laboratory_bp, "/api/laboratory"),
         (staff_bp, "/api/staff"),
+        (notification_bp, "/api/notifications"),
     )
 
     for blueprint, prefix in blueprints:
@@ -104,6 +107,7 @@ def create_app():
         }), 200
 
     @app.get("/health")
+    @app.get("/health/ready")
     def health():
         return jsonify({
             "success": True,
