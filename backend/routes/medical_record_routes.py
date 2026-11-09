@@ -1,11 +1,9 @@
-
 from flask import Blueprint, request, jsonify, g, current_app
 
 from ..services.medical_record_service import MedicalRecordService
 from ..middleware.authentication import authentication_required
 from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
-
 
 # URL prefix is registered centrally in backend/__init__.py
 medical_record_bp = Blueprint("medical_records", __name__)
@@ -37,7 +35,7 @@ def _record_allowed(record, access_scope):
     )
 
 
-@medical_record_bp.get("")
+@medical_record_bp.get("/", strict_slashes=False)
 @authentication_required
 @hospital_access_required
 @permission_required("medical_records.view")
@@ -52,7 +50,6 @@ def list_medical_records():
             }), 400
 
         access_scope = _record_access_scope()
-
         scope = access_scope["scope"]
 
         patient_ids = None
@@ -92,6 +89,7 @@ def list_medical_records():
         current_app.logger.exception(
             "Medical record listing failed"
         )
+
         return jsonify({
             "error": "Unable to retrieve medical records"
         }), 500
@@ -128,12 +126,13 @@ def get_medical_record(record_id):
         current_app.logger.exception(
             "Medical record retrieval failed"
         )
+
         return jsonify({
             "error": "Unable to retrieve medical record"
         }), 500
 
 
-@medical_record_bp.post("")
+@medical_record_bp.post("/", strict_slashes=False)
 @authentication_required
 @hospital_access_required
 @permission_required("medical_records.create")
@@ -224,6 +223,7 @@ def create_medical_record():
         current_app.logger.exception(
             "Medical record creation failed"
         )
+
         return jsonify({
             "error": "Unable to create medical record"
         }), 500
@@ -285,6 +285,7 @@ def update_medical_record(record_id):
         current_app.logger.exception(
             "Medical record update failed"
         )
+
         return jsonify({
             "error": "Unable to update medical record"
         }), 500
@@ -335,6 +336,7 @@ def finalize_medical_record(record_id):
         current_app.logger.exception(
             "Medical record finalization failed"
         )
+
         return jsonify({
             "error": "Unable to finalize medical record"
         }), 500
