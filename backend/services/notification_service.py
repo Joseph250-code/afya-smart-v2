@@ -28,16 +28,23 @@ class NotificationService:
     @staticmethod
     def _client():
         client = get_supabase_admin()
+
         if client is None:
-            raise RuntimeError("Notification database is unavailable.")
+            raise RuntimeError(
+                "Notification database is unavailable."
+            )
+
         return client
 
     @staticmethod
     def _uuid(value, field="ID"):
         try:
             return str(UUID(str(value)))
+
         except (TypeError, ValueError, AttributeError):
-            raise ValueError(f"A valid {field} is required.")
+            raise ValueError(
+                f"A valid {field} is required."
+            )
 
     @staticmethod
     def create_notification(
@@ -51,17 +58,24 @@ class NotificationService:
     ):
         """Create a persisted in-app notification using migration 021 fields."""
         recipient_id = NotificationService._uuid(
-            recipient_id, "recipient ID"
+            recipient_id,
+            "recipient ID",
         )
 
         if not isinstance(title, str) or not title.strip():
-            raise ValueError("Notification title is required.")
+            raise ValueError(
+                "Notification title is required."
+            )
 
         if not isinstance(message, str) or not message.strip():
-            raise ValueError("Notification message is required.")
+            raise ValueError(
+                "Notification message is required."
+            )
 
         if data is not None and not isinstance(data, dict):
-            raise ValueError("Notification data must be an object.")
+            raise ValueError(
+                "Notification data must be an object."
+            )
 
         payload = {
             "recipient_id": recipient_id,
@@ -74,7 +88,8 @@ class NotificationService:
 
         if hospital_id:
             payload["hospital_id"] = NotificationService._uuid(
-                hospital_id, "hospital ID"
+                hospital_id,
+                "hospital ID",
             )
 
         result = (
@@ -87,7 +102,9 @@ class NotificationService:
         if result.data:
             return result.data[0]
 
-        raise RuntimeError("Notification could not be created.")
+        raise RuntimeError(
+            "Notification could not be created."
+        )
 
     @staticmethod
     def list_notifications(
@@ -104,9 +121,13 @@ class NotificationService:
             NotificationService._client()
             .table("notifications")
             .select("*")
-            .eq("recipient_id", NotificationService._uuid(
-                user_id, "user ID"
-            ))
+            .eq(
+                "recipient_id",
+                NotificationService._uuid(
+                    user_id,
+                    "user ID",
+                ),
+            )
             .order("created_at", desc=True)
             .range(offset, offset + limit - 1)
         )
@@ -116,8 +137,10 @@ class NotificationService:
 
         if hospital_id:
             hospital_id = NotificationService._uuid(
-                hospital_id, "hospital ID"
+                hospital_id,
+                "hospital ID",
             )
+
             query = query.or_(
                 f"hospital_id.eq.{hospital_id},hospital_id.is.null"
             )
@@ -133,16 +156,21 @@ class NotificationService:
             .eq(
                 "id",
                 NotificationService._uuid(
-                    notification_id, "notification ID"
+                    notification_id,
+                    "notification ID",
                 ),
             )
             .eq(
                 "recipient_id",
-                NotificationService._uuid(user_id, "user ID"),
+                NotificationService._uuid(
+                    user_id,
+                    "user ID",
+                ),
             )
             .limit(1)
             .execute()
         )
+
         return result.data[0] if result.data else None
 
     @staticmethod
@@ -153,36 +181,51 @@ class NotificationService:
             .select("id", count="exact")
             .eq(
                 "recipient_id",
-                NotificationService._uuid(user_id, "user ID"),
+                NotificationService._uuid(
+                    user_id,
+                    "user ID",
+                ),
             )
             .is_("read_at", "null")
         )
 
         if hospital_id:
             hospital_id = NotificationService._uuid(
-                hospital_id, "hospital ID"
+                hospital_id,
+                "hospital ID",
             )
+
             query = query.or_(
                 f"hospital_id.eq.{hospital_id},hospital_id.is.null"
             )
 
         result = query.execute()
-        return result.count if result.count is not None else len(
-            result.data or []
+
+        return (
+            result.count
+            if result.count is not None
+            else len(result.data or [])
         )
 
     @staticmethod
     def mark_read(user_id, notification_id):
-        user_id = NotificationService._uuid(user_id, "user ID")
+        user_id = NotificationService._uuid(
+            user_id,
+            "user ID",
+        )
+
         notification_id = NotificationService._uuid(
-            notification_id, "notification ID"
+            notification_id,
+            "notification ID",
         )
 
         result = (
             NotificationService._client()
             .table("notifications")
             .update({
-                "read_at": datetime.now(timezone.utc).isoformat()
+                "read_at": datetime.now(
+                    timezone.utc
+                ).isoformat()
             })
             .eq("id", notification_id)
             .eq("recipient_id", user_id)
@@ -194,7 +237,8 @@ class NotificationService:
             result.data[0]
             if result.data
             else NotificationService.get_notification(
-                user_id, notification_id
+                user_id,
+                notification_id,
             )
         )
 
@@ -204,24 +248,32 @@ class NotificationService:
             NotificationService._client()
             .table("notifications")
             .update({
-                "read_at": datetime.now(timezone.utc).isoformat()
+                "read_at": datetime.now(
+                    timezone.utc
+                ).isoformat()
             })
             .eq(
                 "recipient_id",
-                NotificationService._uuid(user_id, "user ID"),
+                NotificationService._uuid(
+                    user_id,
+                    "user ID",
+                ),
             )
             .is_("read_at", "null")
         )
 
         if hospital_id:
             hospital_id = NotificationService._uuid(
-                hospital_id, "hospital ID"
+                hospital_id,
+                "hospital ID",
             )
+
             query = query.or_(
                 f"hospital_id.eq.{hospital_id},hospital_id.is.null"
             )
 
         result = query.execute()
+
         return len(result.data or [])
 
     @staticmethod
@@ -233,20 +285,29 @@ class NotificationService:
             .eq(
                 "id",
                 NotificationService._uuid(
-                    notification_id, "notification ID"
+                    notification_id,
+                    "notification ID",
                 ),
             )
             .eq(
                 "recipient_id",
-                NotificationService._uuid(user_id, "user ID"),
+                NotificationService._uuid(
+                    user_id,
+                    "user ID",
+                ),
             )
             .execute()
         )
+
         return bool(result.data)
 
     @staticmethod
     def get_preferences(user_id):
-        user_id = NotificationService._uuid(user_id, "user ID")
+        user_id = NotificationService._uuid(
+            user_id,
+            "user ID",
+        )
+
         client = NotificationService._client()
 
         result = (
@@ -262,21 +323,31 @@ class NotificationService:
 
         created = (
             client.table("notification_preferences")
-            .insert({"profile_id": user_id})
+            .insert({
+                "profile_id": user_id
+            })
             .execute()
         )
 
-        return created.data[0] if created.data else {
-            "profile_id": user_id,
-            "in_app_enabled": True,
-            "email_enabled": True,
-            "sms_enabled": False,
-            "push_enabled": False,
-        }
+        return (
+            created.data[0]
+            if created.data
+            else {
+                "profile_id": user_id,
+                "in_app_enabled": True,
+                "email_enabled": True,
+                "sms_enabled": False,
+                "push_enabled": False,
+            }
+        )
 
     @staticmethod
     def update_preferences(user_id, data):
-        user_id = NotificationService._uuid(user_id, "user ID")
+        user_id = NotificationService._uuid(
+            user_id,
+            "user ID",
+        )
+
         payload = {
             key: value
             for key, value in data.items()
@@ -287,7 +358,9 @@ class NotificationService:
             "language" in payload
             and payload["language"] not in {"en", "sw"}
         ):
-            raise ValueError("Language must be 'en' or 'sw'.")
+            raise ValueError(
+                "Language must be 'en' or 'sw'."
+            )
 
         for key in (
             "in_app_enabled",
@@ -296,14 +369,19 @@ class NotificationService:
             "push_enabled",
         ):
             if key in payload and not isinstance(payload[key], bool):
-                raise ValueError(f"{key} must be a boolean.")
+                raise ValueError(
+                    f"{key} must be a boolean."
+                )
 
         payload["profile_id"] = user_id
 
         result = (
             NotificationService._client()
             .table("notification_preferences")
-            .upsert(payload, on_conflict="profile_id")
+            .upsert(
+                payload,
+                on_conflict="profile_id",
+            )
             .execute()
         )
 
@@ -321,9 +399,14 @@ class NotificationService:
             "sms_enabled",
             "push_enabled",
         }
+
         return NotificationService.update_preferences(
             user_id,
-            {key: value for key, value in data.items() if key in allowed},
+            {
+                key: value
+                for key, value in data.items()
+                if key in allowed
+            },
         )
 
     @staticmethod
@@ -336,7 +419,10 @@ class NotificationService:
             .select("*")
             .eq(
                 "profile_id",
-                NotificationService._uuid(user_id, "user ID"),
+                NotificationService._uuid(
+                    user_id,
+                    "user ID",
+                ),
             )
             .order("reminder_at")
             .limit(limit)
@@ -344,7 +430,10 @@ class NotificationService:
 
         if status:
             if status not in NotificationService.REMINDER_STATUSES:
-                raise ValueError("Invalid medication reminder status.")
+                raise ValueError(
+                    "Invalid medication reminder status."
+                )
+
             query = query.eq("status", status)
 
         return query.execute().data or []
@@ -357,32 +446,50 @@ class NotificationService:
             .select("*")
             .eq(
                 "id",
-                NotificationService._uuid(reminder_id, "reminder ID"),
+                NotificationService._uuid(
+                    reminder_id,
+                    "reminder ID",
+                ),
             )
             .eq(
                 "profile_id",
-                NotificationService._uuid(user_id, "user ID"),
+                NotificationService._uuid(
+                    user_id,
+                    "user ID",
+                ),
             )
             .limit(1)
             .execute()
         )
+
         return result.data[0] if result.data else None
 
     @staticmethod
     def update_reminder(user_id, reminder_id, data):
-        allowed = {"status", "reminder_at", "instructions"}
+        allowed = {
+            "status",
+            "reminder_at",
+            "instructions",
+        }
+
         payload = {
-            key: value for key, value in data.items() if key in allowed
+            key: value
+            for key, value in data.items()
+            if key in allowed
         }
 
         if not payload:
-            raise ValueError("No supported reminder fields were supplied.")
+            raise ValueError(
+                "No supported reminder fields were supplied."
+            )
 
         if (
             "status" in payload
             and payload["status"] not in NotificationService.REMINDER_STATUSES
         ):
-            raise ValueError("Invalid medication reminder status.")
+            raise ValueError(
+                "Invalid medication reminder status."
+            )
 
         result = (
             NotificationService._client()
@@ -390,11 +497,17 @@ class NotificationService:
             .update(payload)
             .eq(
                 "id",
-                NotificationService._uuid(reminder_id, "reminder ID"),
+                NotificationService._uuid(
+                    reminder_id,
+                    "reminder ID",
+                ),
             )
             .eq(
                 "profile_id",
-                NotificationService._uuid(user_id, "user ID"),
+                NotificationService._uuid(
+                    user_id,
+                    "user ID",
+                ),
             )
             .execute()
         )
@@ -402,12 +515,26 @@ class NotificationService:
         return result.data[0] if result.data else None
 
     @staticmethod
-    def record_reminder_event(user_id, reminder_id, event, reason=None):
+    def record_reminder_event(
+        user_id,
+        reminder_id,
+        event,
+        reason=None,
+    ):
         if event not in {"taken", "skipped"}:
-            raise ValueError("Reminder event must be 'taken' or 'skipped'.")
+            raise ValueError(
+                "Reminder event must be 'taken' or 'skipped'."
+            )
 
-        user_id = NotificationService._uuid(user_id, "user ID")
-        reminder = NotificationService.get_reminder(user_id, reminder_id)
+        user_id = NotificationService._uuid(
+            user_id,
+            "user ID",
+        )
+
+        reminder = NotificationService.get_reminder(
+            user_id,
+            reminder_id,
+        )
 
         if not reminder:
             return None
@@ -428,7 +555,9 @@ class NotificationService:
             (
                 NotificationService._client()
                 .table("medication_reminders")
-                .update({"status": "completed"})
+                .update({
+                    "status": "completed"
+                })
                 .eq("id", reminder["id"])
                 .eq("profile_id", user_id)
                 .execute()
@@ -456,7 +585,8 @@ class NotificationService:
             .upsert(
                 {
                     "profile_id": NotificationService._uuid(
-                        user_id, "user ID"
+                        user_id,
+                        "user ID",
                     ),
                     "device_token": token.strip(),
                     "platform": platform,
@@ -481,11 +611,17 @@ class NotificationService:
             .delete()
             .eq(
                 "id",
-                NotificationService._uuid(device_id, "device ID"),
+                NotificationService._uuid(
+                    device_id,
+                    "device ID",
+                ),
             )
             .eq(
                 "profile_id",
-                NotificationService._uuid(user_id, "user ID"),
+                NotificationService._uuid(
+                    user_id,
+                    "user ID",
+                ),
             )
             .execute()
         )
