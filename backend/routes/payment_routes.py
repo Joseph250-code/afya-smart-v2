@@ -6,7 +6,7 @@ from flask import (
     jsonify,
     request,
     g,
-    current_app
+    current_app,
 )
 
 from ..services.payment_service import PaymentService
@@ -26,14 +26,14 @@ def success(data, message="Request completed successfully", status=200):
     return jsonify({
         "success": True,
         "message": message,
-        "data": data
+        "data": data,
     }), status
 
 
 def failure(message, status=400):
     return jsonify({
         "success": False,
-        "message": str(message)
+        "message": str(message),
     }), status
 
 
@@ -95,44 +95,66 @@ def extract_role_code(membership):
 def has_hospital_financial_access():
     """Use the verified permission context, not a hospital-admin-only shortcut."""
     memberships = getattr(g, "current_memberships", []) or []
+
     role_ids = list({
         item.get("role_id")
         for item in memberships
         if isinstance(item, dict) and item.get("role_id")
     })
+
     if not role_ids:
         return False
+
     response = (
-        get_supabase_admin().table("roles")
-        .select("id,code").in_("id", role_ids).execute()
+        get_supabase_admin()
+        .table("roles")
+        .select("id,code")
+        .in_("id", role_ids)
+        .execute()
     )
+
     codes = {
         str(item.get("code", "")).strip().lower()
         for item in (response.data or [])
     }
+
     if "hospital_admin" in codes:
         return True
+
     if codes and codes.issubset({"patient"}):
         return False
+
     permissions = getattr(g, "current_permissions", set()) or set()
-    return bool({"payments.view", "payments.manage"} & set(permissions))
+
+    return bool({
+        "payments.view",
+        "payments.manage",
+    } & set(permissions))
 
 
 def request_data():
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
-        raise ValueError("Request body must be a valid JSON object")
+        raise ValueError(
+            "Request body must be a valid JSON object"
+        )
 
     return data
 
 
 def require_identity():
     if not current_user():
-        return failure("Authenticated user could not be identified", 401)
+        return failure(
+            "Authenticated user could not be identified",
+            401,
+        )
 
     if not current_hospital():
-        return failure("Hospital context is missing", 403)
+        return failure(
+            "Hospital context is missing",
+            403,
+        )
 
     return None
 
@@ -156,40 +178,50 @@ def create_my_payment():
 
         supplied_patient = data.get("patient_profile_id")
 
-        if supplied_patient and str(supplied_patient) != str(current_user()):
+        if (
+            supplied_patient
+            and str(supplied_patient) != str(current_user())
+        ):
             return failure(
                 "You can only create payments for your own account",
-                403
+                403,
             )
 
-        # Support both payment method field names.
         payment_method = (
-            data.get("method") or data.get("payment_method")
+            data.get("method")
+            or data.get("payment_method")
         )
 
         if not payment_method:
-            return failure("Payment method is required", 400)
+            return failure(
+                "Payment method is required",
+                400,
+            )
 
-        # Pass both names for compatibility with service validation.
         data["method"] = payment_method
         data["payment_method"] = payment_method
-
-        # Never allow a patient to create a payment for another patient.
         data["patient_profile_id"] = current_user()
 
         payment = PaymentService.create_payment(
             current_hospital(),
             current_user(),
-            data
+            data,
         )
 
         if str(payment.get("patient_profile_id")) != str(current_user()):
             current_app.logger.error(
                 "Patient payment ownership validation failed"
             )
-            return failure("Unable to create payment", 500)
+            return failure(
+                "Unable to create payment",
+                500,
+            )
 
-        return success(payment, "Payment created", 201)
+        return success(
+            payment,
+            "Payment created",
+            201,
+        )
 
     except ValueError as error:
         return failure(error)
@@ -198,7 +230,10 @@ def create_my_payment():
         current_app.logger.exception(
             "Unable to create patient payment"
         )
-        return failure("Unable to create payment", 500)
+        return failure(
+            "Unable to create payment",
+            500,
+        )
 
 
 @payment_bp.get("/mine")
@@ -216,12 +251,12 @@ def list_my_payments():
             current_hospital(),
             patient_profile_id=current_user(),
             payment_status=request.args.get("payment_status"),
-            limit=request.args.get("limit", 100)
+            limit=request.args.get("limit", 100),
         )
 
         return success(
             rows,
-            "Your payments retrieved successfully"
+            "Your payments retrieved successfully",
         )
 
     except ValueError as error:
@@ -231,7 +266,10 @@ def list_my_payments():
         current_app.logger.exception(
             "Unable to retrieve patient payments"
         )
-        return failure("Unable to retrieve your payments", 500)
+        return failure(
+            "Unable to retrieve your payments",
+            500,
+        )
 
 
 @payment_bp.get("/mine/<payment_id>")
@@ -247,22 +285,31 @@ def get_my_payment(payment_id):
 
         payment = PaymentService.get_payment(
             current_hospital(),
-            payment_id
+            payment_id,
         )
 
         if str(payment.get("patient_profile_id")) != str(current_user()):
-            return failure("Payment not found", 404)
+            return failure(
+                "Payment not found",
+                404,
+            )
 
         return success(payment)
 
     except ValueError:
-        return failure("Payment not found", 404)
+        return failure(
+            "Payment not found",
+            404,
+        )
 
     except Exception:
         current_app.logger.exception(
             "Unable to retrieve patient payment"
         )
-        return failure("Unable to retrieve payment", 500)
+        return failure(
+            "Unable to retrieve payment",
+            500,
+        )
 
 
 @payment_bp.post("/mine/<payment_id>/mpesa/stk-push")
@@ -282,12 +329,12 @@ def initiate_my_stk_push(payment_id):
             current_hospital(),
             current_user(),
             payment_id,
-            data.get("phone_number")
+            data.get("phone_number"),
         )
 
         return success(
             result,
-            "M-Pesa payment prompt initiated"
+            "M-Pesa payment prompt initiated",
         )
 
     except ValueError as error:
@@ -297,14 +344,17 @@ def initiate_my_stk_push(payment_id):
         current_app.logger.exception(
             "Unable to initiate patient M-Pesa STK Push"
         )
-        return failure("Unable to initiate M-Pesa payment", 500)
+        return failure(
+            "Unable to initiate M-Pesa payment",
+            500,
+        )
 
 
 # ============================================================
 # STAFF PAYMENT ENDPOINTS
 # ============================================================
 
-@payment_bp.post("")
+@payment_bp.post("/", strict_slashes=False)
 @authentication_required
 @hospital_access_required
 @permission_required("payments.manage")
@@ -318,10 +368,14 @@ def create_payment():
         payment = PaymentService.create_staff_payment(
             current_hospital(),
             current_user(),
-            request_data()
+            request_data(),
         )
 
-        return success(payment, "Payment created", 201)
+        return success(
+            payment,
+            "Payment created",
+            201,
+        )
 
     except ValueError as error:
         return failure(error)
@@ -330,10 +384,13 @@ def create_payment():
         current_app.logger.exception(
             "Unable to create staff payment"
         )
-        return failure("Unable to create payment", 500)
+        return failure(
+            "Unable to create payment",
+            500,
+        )
 
 
-@payment_bp.get("")
+@payment_bp.get("/", strict_slashes=False)
 @authentication_required
 @hospital_access_required
 @permission_required("payments.view")
@@ -353,7 +410,7 @@ def list_payments():
             current_hospital(),
             patient_profile_id=patient_profile_id,
             payment_status=request.args.get("payment_status"),
-            limit=request.args.get("limit", 100)
+            limit=request.args.get("limit", 100),
         )
 
         return success(rows)
@@ -365,7 +422,10 @@ def list_payments():
         current_app.logger.exception(
             "Unable to retrieve hospital payments"
         )
-        return failure("Unable to retrieve payments", 500)
+        return failure(
+            "Unable to retrieve payments",
+            500,
+        )
 
 
 @payment_bp.get("/<payment_id>")
@@ -381,23 +441,32 @@ def get_payment(payment_id):
 
         payment = PaymentService.get_payment(
             current_hospital(),
-            payment_id
+            payment_id,
         )
 
         if not has_hospital_financial_access():
             if str(payment.get("patient_profile_id")) != str(current_user()):
-                return failure("Payment not found", 404)
+                return failure(
+                    "Payment not found",
+                    404,
+                )
 
         return success(payment)
 
     except ValueError:
-        return failure("Payment not found", 404)
+        return failure(
+            "Payment not found",
+            404,
+        )
 
     except Exception:
         current_app.logger.exception(
             "Unable to retrieve payment"
         )
-        return failure("Unable to retrieve payment", 500)
+        return failure(
+            "Unable to retrieve payment",
+            500,
+        )
 
 
 @payment_bp.post("/<payment_id>/mpesa/stk-push")
@@ -418,12 +487,12 @@ def initiate_stk_push(payment_id):
             current_user(),
             payment_id,
             data.get("phone_number"),
-            initiated_by_staff=True
+            initiated_by_staff=True,
         )
 
         return success(
             result,
-            "M-Pesa payment prompt initiated"
+            "M-Pesa payment prompt initiated",
         )
 
     except ValueError as error:
@@ -433,7 +502,10 @@ def initiate_stk_push(payment_id):
         current_app.logger.exception(
             "Unable to initiate staff M-Pesa STK Push"
         )
-        return failure("Unable to initiate M-Pesa payment", 500)
+        return failure(
+            "Unable to initiate M-Pesa payment",
+            500,
+        )
 
 
 # ============================================================
@@ -450,14 +522,20 @@ def mpesa_callback():
 
     if not configured_token or not hmac.compare_digest(
         str(configured_token),
-        str(received_token)
+        str(received_token),
     ):
-        return failure("Unauthorized callback", 401)
+        return failure(
+            "Unauthorized callback",
+            401,
+        )
 
     callback = request.get_json(silent=True)
 
     if not isinstance(callback, dict):
-        return failure("Invalid callback payload", 400)
+        return failure(
+            "Invalid callback payload",
+            400,
+        )
 
     try:
         result = PaymentService.process_mpesa_callback(callback)
@@ -466,19 +544,19 @@ def mpesa_callback():
             "ResultCode": 0,
             "ResultDesc": result.get(
                 "message",
-                "Callback processed"
-            )
+                "Callback processed",
+            ),
         }), 200
 
     except ValueError as error:
         current_app.logger.warning(
             "M-Pesa callback rejected: %s",
-            error
+            error,
         )
 
         return jsonify({
             "ResultCode": 1,
-            "ResultDesc": "Callback could not be processed"
+            "ResultDesc": "Callback could not be processed",
         }), 200
 
     except Exception:
@@ -488,7 +566,7 @@ def mpesa_callback():
 
         return jsonify({
             "ResultCode": 1,
-            "ResultDesc": "Internal callback processing error"
+            "ResultDesc": "Internal callback processing error",
         }), 200
 
 
@@ -513,12 +591,12 @@ def confirm_cash_payment(payment_id):
             current_hospital(),
             current_user(),
             payment_id,
-            data.get("reference")
+            data.get("reference"),
         )
 
         return success(
             result,
-            "Cash payment confirmed"
+            "Cash payment confirmed",
         )
 
     except ValueError as error:
@@ -528,7 +606,10 @@ def confirm_cash_payment(payment_id):
         current_app.logger.exception(
             "Unable to confirm cash payment"
         )
-        return failure("Unable to confirm cash payment", 500)
+        return failure(
+            "Unable to confirm cash payment",
+            500,
+        )
 
 
 @payment_bp.post("/<payment_id>/external-reference")
@@ -548,13 +629,13 @@ def record_external_payment(payment_id):
             current_hospital(),
             current_user(),
             payment_id,
-            data.get("provider_reference")
+            data.get("provider_reference"),
         )
 
         return success(
             result,
             "External payment reference recorded",
-            201
+            201,
         )
 
     except ValueError as error:
@@ -564,7 +645,10 @@ def record_external_payment(payment_id):
         current_app.logger.exception(
             "Unable to record external payment"
         )
-        return failure("Unable to record external payment", 500)
+        return failure(
+            "Unable to record external payment",
+            500,
+        )
 
 
 @payment_bp.post("/<payment_id>/refunds")
@@ -585,13 +669,13 @@ def request_refund(payment_id):
             current_user(),
             payment_id,
             data.get("amount"),
-            data.get("reason")
+            data.get("reason"),
         )
 
         return success(
             refund,
             "Refund requested",
-            201
+            201,
         )
 
     except ValueError as error:
@@ -601,7 +685,10 @@ def request_refund(payment_id):
         current_app.logger.exception(
             "Unable to request refund"
         )
-        return failure("Unable to request refund", 500)
+        return failure(
+            "Unable to request refund",
+            500,
+        )
 
 
 @payment_bp.patch("/refunds/<refund_id>")
@@ -622,10 +709,13 @@ def process_refund(refund_id):
             current_user(),
             refund_id,
             data.get("decision"),
-            data.get("provider_reference")
+            data.get("provider_reference"),
         )
 
-        return success(result, "Refund updated")
+        return success(
+            result,
+            "Refund updated",
+        )
 
     except ValueError as error:
         return failure(error)
@@ -634,4 +724,7 @@ def process_refund(refund_id):
         current_app.logger.exception(
             "Unable to process refund"
         )
-        return failure("Unable to update refund", 500)
+        return failure(
+            "Unable to update refund",
+            500,
+        )
