@@ -33,11 +33,7 @@ def create_app():
     # --------------------------------------------------
 
     app.config.from_object(Config)
-
-    # Validate required environment variables.
     Config.validate()
-
-    # Initialize Supabase clients and other extensions.
     init_extensions(app)
 
     # --------------------------------------------------
@@ -58,7 +54,6 @@ def create_app():
     if frontend_url:
         allowed_origins.append(frontend_url)
 
-    # Remove duplicate origins while preserving order.
     allowed_origins = list(dict.fromkeys(allowed_origins))
 
     CORS(
@@ -103,10 +98,8 @@ def create_app():
         # pharmacy_bp already defines /api/pharmacy internally.
         (pharmacy_bp, None),
 
-        # These blueprints do not define their own URL prefixes.
         (payment_bp, "/api/payments"),
         (billing_bp, "/api/billing"),
-
         (notification_bp, "/api/notifications"),
         (report_bp, "/api/reports"),
         (hospital_bp, "/api/hospitals"),
@@ -119,7 +112,6 @@ def create_app():
     registered_blueprints = set()
 
     for blueprint, prefix in blueprints:
-
         blueprint_name = getattr(
             blueprint,
             "name",
@@ -132,7 +124,6 @@ def create_app():
             prefix,
         )
 
-        # Prevent duplicate blueprint registration.
         if blueprint_name in registered_blueprints:
             raise RuntimeError(
                 f"Duplicate blueprint registration detected: "
@@ -141,7 +132,6 @@ def create_app():
 
         registered_blueprints.add(blueprint_name)
 
-        # Validate URL prefixes.
         if prefix is not None:
             if (
                 not isinstance(prefix, str)
@@ -154,7 +144,6 @@ def create_app():
 
         try:
             if prefix is None:
-                # Preserve any prefix already defined by the blueprint.
                 app.register_blueprint(blueprint)
             else:
                 app.register_blueprint(
