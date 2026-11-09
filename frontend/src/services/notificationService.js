@@ -128,7 +128,7 @@ export const notificationService = {
     const query = buildQuery(filters);
 
     return apiRequest(
-      `/api/medication-reminders${query ? `?${query}` : ""}`,
+      `/api/notifications/medication-reminders${query ? `?${query}` : ""}`,
       {
         method: "GET",
         token: getToken()
@@ -139,7 +139,7 @@ export const notificationService = {
   async getMedicationReminder(reminderId) {
     const id = requireId(reminderId, "Medication reminder ID");
 
-    return apiRequest(`/api/medication-reminders/${id}`, {
+    return apiRequest(`/api/notifications/medication-reminders/${id}`, {
       method: "GET",
       token: getToken()
     });
@@ -148,7 +148,7 @@ export const notificationService = {
   async updateMedicationReminder(reminderId, reminderData) {
     const id = requireId(reminderId, "Medication reminder ID");
 
-    return apiRequest(`/api/medication-reminders/${id}`, {
+    return apiRequest(`/api/notifications/medication-reminders/${id}`, {
       method: "PATCH",
       body: reminderData,
       token: getToken()
@@ -158,7 +158,7 @@ export const notificationService = {
   async recordMedicationTaken(reminderId, takenData = {}) {
     const id = requireId(reminderId, "Medication reminder ID");
 
-    return apiRequest(`/api/medication-reminders/${id}/taken`, {
+    return apiRequest(`/api/notifications/medication-reminders/${id}/taken`, {
       method: "POST",
       body: takenData,
       token: getToken()
@@ -168,7 +168,7 @@ export const notificationService = {
   async recordMedicationSkipped(reminderId, reason = "") {
     const id = requireId(reminderId, "Medication reminder ID");
 
-    return apiRequest(`/api/medication-reminders/${id}/skipped`, {
+    return apiRequest(`/api/notifications/medication-reminders/${id}/skipped`, {
       method: "POST",
       body: { reason },
       token: getToken()
