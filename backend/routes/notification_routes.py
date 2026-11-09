@@ -46,7 +46,7 @@ def _hospital_id():
     return request.args.get("hospital_id") or None
 
 
-@notification_bp.get("/")
+@notification_bp.get("/", strict_slashes=False)
 @authentication_required
 def list_notifications():
     try:
@@ -144,6 +144,7 @@ def get_preferences():
 @authentication_required
 def update_preferences():
     data = request.get_json(silent=True) or {}
+
     if not isinstance(data, dict):
         return _error("Request body must be a JSON object.", 400)
 
@@ -163,6 +164,7 @@ def update_preferences():
 @authentication_required
 def update_channels():
     data = request.get_json(silent=True) or {}
+
     if not isinstance(data, dict):
         return _error("Request body must be a JSON object.", 400)
 
@@ -204,6 +206,7 @@ def delivery_history():
 @authentication_required
 def register_device():
     data = request.get_json(silent=True) or {}
+
     if not isinstance(data, dict):
         return _error("Request body must be a JSON object.", 400)
 
@@ -223,6 +226,7 @@ def remove_device(device_id):
     try:
         if not NotificationService.remove_device(_user_id(), device_id):
             return _error("Device not found.", 404)
+
         return _ok(None, "Device removed.")
     except ValueError as exc:
         return _error(exc, 400)
@@ -236,11 +240,13 @@ def remove_device(device_id):
 def list_medication_reminders():
     try:
         limit, _ = _limit()
+
         data = NotificationService.list_reminders(
             _user_id(),
             status=request.args.get("status"),
             limit=limit,
         )
+
         return _ok(data, "Medication reminders retrieved.")
     except ValueError as exc:
         return _error(exc, 400)
@@ -255,12 +261,14 @@ def list_medication_reminders():
 @authentication_required
 def get_medication_reminder(reminder_id):
     try:
-        item = NotificationService.get_reminder(_user_id(), reminder_id)
-        return (
-            _ok(item, "Medication reminder retrieved.")
-            if item
-            else _error("Reminder not found.", 404)
+        item = NotificationService.get_reminder(
+            _user_id(), reminder_id
         )
+
+        if not item:
+            return _error("Reminder not found.", 404)
+
+        return _ok(item, "Medication reminder retrieved.")
     except ValueError as exc:
         return _error(exc, 400)
     except Exception:
@@ -274,6 +282,7 @@ def get_medication_reminder(reminder_id):
 @authentication_required
 def update_medication_reminder(reminder_id):
     data = request.get_json(silent=True) or {}
+
     if not isinstance(data, dict):
         return _error("Request body must be a JSON object.", 400)
 
@@ -281,11 +290,11 @@ def update_medication_reminder(reminder_id):
         item = NotificationService.update_reminder(
             _user_id(), reminder_id, data
         )
-        return (
-            _ok(item, "Medication reminder updated.")
-            if item
-            else _error("Reminder not found.", 404)
-        )
+
+        if not item:
+            return _error("Reminder not found.", 404)
+
+        return _ok(item, "Medication reminder updated.")
     except ValueError as exc:
         return _error(exc, 400)
     except Exception:
@@ -302,11 +311,11 @@ def record_reminder_taken(reminder_id):
         item = NotificationService.record_reminder_event(
             _user_id(), reminder_id, "taken"
         )
-        return (
-            _ok(item, "Medication event recorded.")
-            if item
-            else _error("Reminder not found.", 404)
-        )
+
+        if not item:
+            return _error("Reminder not found.", 404)
+
+        return _ok(item, "Medication event recorded.")
     except ValueError as exc:
         return _error(exc, 400)
     except Exception:
@@ -318,6 +327,7 @@ def record_reminder_taken(reminder_id):
 @authentication_required
 def record_reminder_skipped(reminder_id):
     data = request.get_json(silent=True) or {}
+
     if not isinstance(data, dict):
         return _error("Request body must be a JSON object.", 400)
 
@@ -328,11 +338,11 @@ def record_reminder_skipped(reminder_id):
             "skipped",
             data.get("reason"),
         )
-        return (
-            _ok(item, "Medication event recorded.")
-            if item
-            else _error("Reminder not found.", 404)
-        )
+
+        if not item:
+            return _error("Reminder not found.", 404)
+
+        return _ok(item, "Medication event recorded.")
     except ValueError as exc:
         return _error(exc, 400)
     except Exception:
@@ -347,11 +357,11 @@ def get_notification(notification_id):
         item = NotificationService.get_notification(
             _user_id(), notification_id
         )
-        return (
-            _ok(item, "Notification retrieved.")
-            if item
-            else _error("Notification not found.", 404)
-        )
+
+        if not item:
+            return _error("Notification not found.", 404)
+
+        return _ok(item, "Notification retrieved.")
     except ValueError as exc:
         return _error(exc, 400)
     except Exception:
@@ -366,11 +376,11 @@ def mark_notification_read(notification_id):
         item = NotificationService.mark_read(
             _user_id(), notification_id
         )
-        return (
-            _ok(item, "Notification marked as read.")
-            if item
-            else _error("Notification not found.", 404)
-        )
+
+        if not item:
+            return _error("Notification not found.", 404)
+
+        return _ok(item, "Notification marked as read.")
     except ValueError as exc:
         return _error(exc, 400)
     except Exception:
@@ -381,12 +391,13 @@ def mark_notification_read(notification_id):
 @notification_bp.post("/<notification_id>/retry")
 @authentication_required
 def retry_notification(notification_id):
-    # External delivery is intentionally not claimed until a provider/worker
+    # External delivery is not claimed until a provider/worker
     # is configured. In-app persistence alone does not send SMS/email/push.
     try:
         item = NotificationService.get_notification(
             _user_id(), notification_id
         )
+
         if not item:
             return _error("Notification not found.", 404)
 
@@ -407,6 +418,7 @@ def delete_notification(notification_id):
     try:
         if not NotificationService.delete(_user_id(), notification_id):
             return _error("Notification not found.", 404)
+
         return _ok(None, "Notification deleted.")
     except ValueError as exc:
         return _error(exc, 400)
