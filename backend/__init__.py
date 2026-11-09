@@ -1,3 +1,4 @@
+
 from flask import Flask, jsonify
 from flask_cors import CORS
 
@@ -36,14 +37,16 @@ def create_app():
     # Validate required environment variables.
     Config.validate()
 
-    # Initialize Supabase clients.
+    # Initialize Supabase clients and other extensions.
     init_extensions(app)
 
     # --------------------------------------------------
     # CORS CONFIGURATION
     # --------------------------------------------------
 
-    frontend_url = app.config.get("FRONTEND_URL")
+    frontend_url = (
+        app.config.get("FRONTEND_URL") or ""
+    ).strip().rstrip("/")
 
     allowed_origins = [
         "http://localhost:5173",
@@ -54,6 +57,9 @@ def create_app():
 
     if frontend_url:
         allowed_origins.append(frontend_url)
+
+    # Remove duplicate origins while preserving order.
+    allowed_origins = list(dict.fromkeys(allowed_origins))
 
     CORS(
         app,
@@ -93,9 +99,14 @@ def create_app():
         (appointment_bp, "/api/appointments"),
         (medical_record_bp, "/api/medical-records"),
         (prescription_bp, "/api/prescriptions"),
+
+        # pharmacy_bp already defines /api/pharmacy internally.
         (pharmacy_bp, None),
-        (payment_bp, None),
-        (billing_bp, None),
+
+        # These blueprints do not define their own URL prefixes.
+        (payment_bp, "/api/payments"),
+        (billing_bp, "/api/billing"),
+
         (notification_bp, "/api/notifications"),
         (report_bp, "/api/reports"),
         (hospital_bp, "/api/hospitals"),
@@ -115,14 +126,13 @@ def create_app():
             repr(blueprint),
         )
 
-        # Log the blueprint currently being registered.
         app.logger.info(
             "REGISTERING BLUEPRINT: %s | PREFIX: %s",
             blueprint_name,
             prefix,
         )
 
-        # Prevent accidental duplicate registration.
+        # Prevent duplicate blueprint registration.
         if blueprint_name in registered_blueprints:
             raise RuntimeError(
                 f"Duplicate blueprint registration detected: "
@@ -131,19 +141,26 @@ def create_app():
 
         registered_blueprints.add(blueprint_name)
 
-        # Validate the URL prefix.
+        # Validate URL prefixes.
         if prefix is not None:
-            if not isinstance(prefix, str) or not prefix.startswith("/"):
+            if (
+                not isinstance(prefix, str)
+                or not prefix.startswith("/")
+            ):
                 raise RuntimeError(
                     f"Invalid URL prefix for blueprint "
                     f"{blueprint_name}: {prefix!r}"
                 )
 
         try:
-            app.register_blueprint(
-                blueprint,
-                url_prefix=prefix,
-            )
+            if prefix is None:
+                # Preserve any prefix already defined by the blueprint.
+                app.register_blueprint(blueprint)
+            else:
+                app.register_blueprint(
+                    blueprint,
+                    url_prefix=prefix,
+                )
 
         except Exception:
             app.logger.exception(
