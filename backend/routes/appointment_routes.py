@@ -294,11 +294,41 @@ def update_appointment_status(appointment_id):
         }), 400
 
     try:
+        # Only the assigned doctor or a hospital administrator may make
+        # the clinical approval decision. Receptionists can manage bookings
+        # operationally but cannot approve a doctor's appointment request.
+        current = AppointmentService.get_appointment(
+            appointment_id, g.current_hospital_id
+        )
+        if not current:
+            return jsonify({"error": "Appointment not found"}), 404
+        memberships = getattr(g, "current_memberships", []) or []
+        allowed = False
+        for membership in memberships:
+            if not isinstance(membership, dict):
+                continue
+            role_response = (
+                get_supabase_admin().table("roles").select("code")
+                .eq("id", membership.get("role_id")).limit(1).execute()
+            )
+            role_rows = role_response.data or []
+            role_code = role_rows[0].get("code") if role_rows else None
+            if role_code == "hospital_admin":
+                allowed = True
+                break
+            if (role_code == "doctor" and
+                    str(membership.get("id")) == str(current.get("doctor_membership_id"))):
+                allowed = True
+                break
+        if new_status in {"confirmed", "cancelled"} and not allowed:
+            return jsonify({"error": "Only the assigned doctor or hospital administrator can approve or decline this request"}), 403
+
         appointment = AppointmentService.update_appointment_status(
             appointment_id=appointment_id,
             hospital_id=g.current_hospital_id,
             new_status=new_status,
-            cancellation_reason=data.get("cancellation_reason")
+            cancellation_reason=data.get("cancellation_reason"),
+            updated_by=g.current_user_id
         )
 
         if not appointment:

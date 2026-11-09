@@ -260,7 +260,11 @@ def register_staff():
             email=data.get("email"),
             password=data.get("password"),
             full_name=data.get("full_name"),
-            phone=data.get("phone")
+            phone=data.get("phone"),
+            hospital_id=data.get("hospital_id"),
+            requested_role=data.get("requested_role"),
+            professional_registration_number=data.get("professional_registration_number"),
+            department=data.get("department")
         )
 
         return registration_response(result, "staff")
@@ -354,7 +358,7 @@ def logout():
                 401
             )
 
-        AuthService.logout(access_token)
+        AuthService.logout()
 
         return jsonify({
             "success": True,
