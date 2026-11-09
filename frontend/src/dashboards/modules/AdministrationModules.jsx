@@ -88,6 +88,7 @@ function DataTable({ columns, rows, emptyMessage = "No records found." }) {
 
 function useAdminResource(path) {
   const [items, setItems] = useState([]);
+  const [meta, setMeta] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -96,17 +97,30 @@ function useAdminResource(path) {
     setError("");
     try {
       const response = await apiRequest(path);
-      const records =
-        response?.data ||
-        response?.items ||
-        response?.results ||
-        response?.applications ||
-        response?.hospitals ||
-        response?.departments ||
-        response?.staff ||
-        response?.logs ||
-        [];
+      const payload = response?.data ?? response;
+      const records = Array.isArray(payload)
+        ? payload
+        : (
+            payload?.items ||
+            payload?.results ||
+            payload?.applications ||
+            payload?.hospitals ||
+            payload?.departments ||
+            payload?.staff ||
+            payload?.logs ||
+            payload?.invoices ||
+            payload?.requests ||
+            payload?.prescriptions ||
+            payload?.medicines ||
+            []
+          );
       setItems(Array.isArray(records) ? records : []);
+      setMeta({
+        availablePermissions:
+          response?.available_permissions ||
+          payload?.available_permissions ||
+          []
+      });
     } catch (err) {
       setError(err.message || "Unable to load records.");
     } finally {
@@ -118,7 +132,7 @@ function useAdminResource(path) {
     refresh();
   }, [path]);
 
-  return { items, setItems, loading, error, refresh };
+  return { items, setItems, meta, loading, error, refresh };
 }
 
 function OverviewTab() {
@@ -130,6 +144,18 @@ function OverviewTab() {
 
   const { items: staff, loading: staffLoading } =
     useAdminResource("/api/admin/staff");
+
+  const { items: laboratory, loading: laboratoryLoading } =
+    useAdminResource("/api/laboratory/requests");
+
+  const { items: prescriptions, loading: prescriptionsLoading } =
+    useAdminResource("/api/prescriptions");
+
+  const { items: medicines, loading: medicinesLoading } =
+    useAdminResource("/api/pharmacy/medicines");
+
+  const { items: invoices, loading: invoicesLoading } =
+    useAdminResource("/api/billing/invoices");
 
   const pending = applications.filter(
     (item) => item.status === "pending"
@@ -147,6 +173,22 @@ function OverviewTab() {
     {
       label: "Departments",
       value: departmentsLoading ? "…" : departments.length
+    },
+    {
+      label: "Laboratory requests",
+      value: laboratoryLoading ? "…" : laboratory.length
+    },
+    {
+      label: "Prescriptions",
+      value: prescriptionsLoading ? "…" : prescriptions.length
+    },
+    {
+      label: "Active medicines",
+      value: medicinesLoading ? "…" : medicines.length
+    },
+    {
+      label: "Hospital invoices",
+      value: invoicesLoading ? "…" : invoices.length
     }
   ];
 
@@ -167,8 +209,9 @@ function OverviewTab() {
       >
         <p>
           Use the sections above to review staff applications, maintain
-          departments, manage role assignments and inspect hospital audit
-          activity.
+          departments, inspect laboratory requests, prescriptions, pharmacy
+          stock, hospital billing and audit activity. All records are scoped
+          to the selected hospital.
         </p>
       </Panel>
     </div>
@@ -374,7 +417,7 @@ function DepartmentsTab() {
 }
 
 function RolesTab() {
-  const { items, loading, error, refresh } =
+  const { items, meta, loading, error, refresh } =
     useAdminResource("/api/admin/roles");
 
   const [selectedRole, setSelectedRole] = useState("");
@@ -382,23 +425,23 @@ function RolesTab() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
+  const availablePermissions = meta.availablePermissions || [];
+  const selectedRoleRecord = items.find((item) => item.code === selectedRole);
+
   useEffect(() => {
-    const role = items.find((item) => item.code === selectedRole);
-    setPermissions(role?.permissions || []);
+    setPermissions(selectedRoleRecord?.permissions || []);
   }, [selectedRole, items]);
 
   const savePermissions = async () => {
     if (!selectedRole) return;
-
     setSaving(true);
     setMessage("");
-
     try {
-      await apiRequest(`/api/admin/roles/${selectedRole}/permissions`, {
+      await apiRequest(`/api/admin/roles/${encodeURIComponent(selectedRole)}/permissions`, {
         method: "PUT",
         body: JSON.stringify({ permissions })
       });
-      setMessage("Role permissions updated.");
+      setMessage("Hospital-specific role permissions saved.");
       await refresh();
     } catch (err) {
       setMessage(err.message || "Unable to update permissions.");
@@ -407,19 +450,29 @@ function RolesTab() {
     }
   };
 
-  const togglePermission = (permission) => {
+  const togglePermission = (permissionCode) => {
     setPermissions((current) =>
-      current.includes(permission)
-        ? current.filter((item) => item !== permission)
-        : [...current, permission]
+      current.includes(permissionCode)
+        ? current.filter((item) => item !== permissionCode)
+        : [...current, permissionCode]
     );
   };
+
+  const protectedAdminPermissions = new Set([
+    "hospitals.view",
+    "staff.manage",
+    "memberships.manage",
+    "audit_logs.view",
+    "payments.view"
+  ]);
 
   return (
     <div className="module-content-stack">
       <Panel
-        title="Role assignments"
-        description="Review the roles configured for this hospital."
+        title="Hospital role templates"
+        description="Review the role templates available to this hospital."
+        action="Refresh"
+        onAction={refresh}
       >
         {error && <p className="module-error">{error}</p>}
         {loading ? (
@@ -434,6 +487,13 @@ function RolesTab() {
                 key: "role_scope",
                 label: "Scope",
                 render: (row) => row.role_scope || "hospital"
+              },
+              {
+                key: "has_hospital_override",
+                label: "Configuration",
+                render: (row) => row.has_hospital_override
+                  ? "Customized for this hospital"
+                  : "Using platform defaults"
               }
             ]}
           />
@@ -441,18 +501,21 @@ function RolesTab() {
       </Panel>
 
       <Panel
-        title="Permission management"
-        description="Only authorised hospital administrators should be able to change hospital role permissions."
+        title="Hospital-specific permissions"
+        description="Changes apply only to this hospital. The platform's global role templates are not modified."
       >
         <label className="module-field">
           Select role
           <select
             value={selectedRole}
-            onChange={(event) => setSelectedRole(event.target.value)}
+            onChange={(event) => {
+              setSelectedRole(event.target.value);
+              setMessage("");
+            }}
           >
-            <option value="">Choose a role</option>
+            <option value="">Choose a hospital role</option>
             {items
-              .filter((item) => item.role_scope !== "platform")
+              .filter((item) => item.role_scope === "hospital")
               .map((item) => (
                 <option key={item.id} value={item.code}>
                   {item.name || item.code}
@@ -461,25 +524,47 @@ function RolesTab() {
           </select>
         </label>
 
-        {permissions.map((permission) => (
-          <label className="module-check-row" key={permission}>
-            <input
-              type="checkbox"
-              checked
-              onChange={() => togglePermission(permission)}
-            />
-            {permission}
-          </label>
-        ))}
+        {selectedRoleRecord && (
+          <>
+            <p className="module-help">
+              {selectedRoleRecord.has_hospital_override
+                ? "This role has a hospital-specific permission configuration."
+                : "This role currently inherits the platform's default permissions. Saving creates a hospital-specific override."}
+            </p>
 
-        <button
-          className="primary-button"
-          type="button"
-          disabled={!selectedRole || saving}
-          onClick={savePermissions}
-        >
-          {saving ? "Saving..." : "Save permissions"}
-        </button>
+            <div className="module-permission-list">
+              {availablePermissions.map((permission) => {
+                const protectedPermission =
+                  selectedRole === "hospital_admin" &&
+                  protectedAdminPermissions.has(permission.code);
+                return (
+                  <label className="module-check-row" key={permission.code}>
+                    <input
+                      type="checkbox"
+                      checked={permissions.includes(permission.code)}
+                      disabled={protectedPermission}
+                      onChange={() => togglePermission(permission.code)}
+                    />
+                    <span>
+                      <strong>{permission.name || permission.code}</strong>
+                      <small>{permission.code}</small>
+                      {permission.description && <small>{permission.description}</small>}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <button
+              className="primary-button"
+              type="button"
+              disabled={!selectedRole || saving}
+              onClick={savePermissions}
+            >
+              {saving ? "Saving..." : "Save hospital permissions"}
+            </button>
+          </>
+        )}
         {message && <p className="module-feedback">{message}</p>}
       </Panel>
     </div>
