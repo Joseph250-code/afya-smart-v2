@@ -98,24 +98,58 @@ def permission_required(permission_code):
                     for membership in active_memberships
                 })
 
-                assignments_response = (
+                override_response = (
                     database
-                    .table("role_permissions")
-                    .select("permission_id")
+                    .table("hospital_role_permission_overrides")
+                    .select("role_id")
+                    .eq("hospital_id", hospital_id)
                     .in_("role_id", role_ids)
                     .execute()
                 )
+                overridden_role_ids = {
+                    row["role_id"]
+                    for row in (override_response.data or [])
+                    if row.get("role_id")
+                }
 
-                assignments = assignments_response.data or []
+                permission_ids = set()
 
-                permission_ids = list({
-                    assignment["permission_id"]
-                    for assignment in assignments
-                    if (
-                        isinstance(assignment, dict)
-                        and assignment.get("permission_id")
+                if overridden_role_ids:
+                    local_assignments = (
+                        database
+                        .table("hospital_role_permissions")
+                        .select("permission_id")
+                        .eq("hospital_id", hospital_id)
+                        .in_("role_id", list(overridden_role_ids))
+                        .execute()
+                        .data or []
                     )
-                })
+                    permission_ids.update(
+                        row["permission_id"]
+                        for row in local_assignments
+                        if row.get("permission_id")
+                    )
+
+                global_role_ids = [
+                    role_id for role_id in role_ids
+                    if role_id not in overridden_role_ids
+                ]
+                if global_role_ids:
+                    global_assignments = (
+                        database
+                        .table("role_permissions")
+                        .select("permission_id")
+                        .in_("role_id", global_role_ids)
+                        .execute()
+                        .data or []
+                    )
+                    permission_ids.update(
+                        row["permission_id"]
+                        for row in global_assignments
+                        if row.get("permission_id")
+                    )
+
+                permission_ids = list(permission_ids)
 
                 if not permission_ids:
                     return _error(
@@ -141,6 +175,22 @@ def permission_required(permission_code):
                         and permission.get("code")
                     )
                 }
+
+                # Hospital administrators retain hospital-wide financial
+                # visibility even if an old/custom role override accidentally
+                # omitted payments.view. Database RLS applies the same rule.
+                if permission_code == "payments.view":
+                    role_rows = (
+                        database.table("roles")
+                        .select("code")
+                        .in_("id", role_ids)
+                        .execute().data or []
+                    )
+                    if any(
+                        str(row.get("code", "")).strip().lower() == "hospital_admin"
+                        for row in role_rows
+                    ):
+                        available_permissions.add("payments.view")
 
                 if permission_code not in available_permissions:
                     return _error(
