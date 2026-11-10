@@ -1,6 +1,7 @@
 
 from decimal import Decimal, InvalidOperation
 from datetime import date, timedelta
+from uuid import UUID
 
 from ..extensions import get_supabase_admin
 
@@ -42,6 +43,20 @@ class PharmacyService:
         return value
 
     @staticmethod
+    def _validate_uuid(value, field_name):
+        """
+        Validate UUID input before passing it to PostgreSQL.
+        """
+        try:
+            parsed = UUID(str(value).strip())
+        except (ValueError, TypeError, AttributeError):
+            raise ValueError(
+                f"{field_name} must be a valid UUID"
+            )
+
+        return str(parsed)
+
+    @staticmethod
     def _single(response):
         if not response.data:
             return None
@@ -56,9 +71,6 @@ class PharmacyService:
         """
         Resolve the authenticated user's active membership
         within the selected hospital.
-
-        Stock batches, stock movements and dispensing records
-        reference hospital_memberships.id rather than profiles.id.
         """
         response = (
             PharmacyService._client()
@@ -86,16 +98,11 @@ class PharmacyService:
         user_id
     ):
         """
-        Resolve an active membership specifically assigned
-        the hospital pharmacist role.
-
-        The database function independently validates this role
-        as a second security boundary.
+        Resolve an active hospital membership specifically
+        assigned the pharmacist role.
         """
-        client = PharmacyService._client()
-
-        memberships_response = (
-            client
+        response = (
+            PharmacyService._client()
             .table("hospital_memberships")
             .select("id, role_id")
             .eq("hospital_id", hospital_id)
@@ -104,50 +111,50 @@ class PharmacyService:
             .execute()
         )
 
-        memberships = memberships_response.data or []
+        memberships = response.data or []
 
         if not memberships:
             raise ValueError(
-                "No active hospital membership found for this user"
+                "An active hospital pharmacist membership "
+                "is required to dispense prescriptions"
             )
 
         role_ids = list({
-            membership["role_id"]
+            membership.get("role_id")
             for membership in memberships
             if membership.get("role_id")
         })
 
         if not role_ids:
             raise ValueError(
-                "No role is assigned to this hospital membership"
+                "An active hospital pharmacist membership "
+                "is required to dispense prescriptions"
             )
 
         roles_response = (
-            client
+            PharmacyService._client()
             .table("roles")
-            .select("id, code, role_scope")
+            .select("id, code, scope")
             .in_("id", role_ids)
             .execute()
         )
 
-        roles = {
-            role["id"]: role
-            for role in (roles_response.data or [])
+        roles = roles_response.data or []
+
+        pharmacist_role_ids = {
+            role["id"]
+            for role in roles
+            if role.get("code") == "pharmacist"
+            and role.get("scope") == "hospital"
         }
 
         for membership in memberships:
-            role = roles.get(membership.get("role_id"))
-
-            if (
-                role
-                and role.get("code") == "pharmacist"
-                and role.get("role_scope") == "hospital"
-            ):
+            if membership.get("role_id") in pharmacist_role_ids:
                 return membership["id"]
 
         raise ValueError(
-            "An active hospital pharmacist membership is required "
-            "to dispense prescriptions"
+            "An active hospital pharmacist membership "
+            "is required to dispense prescriptions"
         )
 
     @staticmethod
@@ -677,20 +684,11 @@ class PharmacyService:
 
     @staticmethod
     def dispense(hospital_id, user_id, data):
-        """
-        Dispense an issued prescription through the atomic
-        Supabase database function.
-
-        The database function performs the authoritative checks:
-        pharmacist role, appointment completion, verified
-        consultation payment, finalized medical record, stock,
-        medication records and pharmacy invoice creation.
-
-        Pharmacy medicine charges remain outstanding until
-        a separately verified payment is recorded.
-        """
-        prescription_id = PharmacyService._required(
-            data,
+        prescription_id = PharmacyService._validate_uuid(
+            PharmacyService._required(
+                data,
+                "prescription_id"
+            ),
             "prescription_id"
         )
 
