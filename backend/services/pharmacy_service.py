@@ -19,7 +19,6 @@ class PharmacyService:
             raise ValueError(
                 f"{field_name} must be a valid number"
             )
-
         if not number.is_finite():
             raise ValueError(
                 f"{field_name} must be a finite number"
@@ -35,7 +34,6 @@ class PharmacyService:
     @staticmethod
     def _required(data, field):
         value = data.get(field)
-
         if value is None or str(value).strip() == "":
             raise ValueError(f"{field} is required")
 
@@ -52,10 +50,38 @@ class PharmacyService:
         return response.data
 
     @staticmethod
+    def _get_active_membership_id(hospital_id, user_id):
+        """
+        Resolve the authenticated user's active membership
+        within the selected hospital.
+
+        Some pharmacy tables reference hospital_memberships.id,
+        not profiles.id or the authenticated user's ID.
+        """
+        response = (
+            PharmacyService._client()
+            .table("hospital_memberships")
+            .select("id")
+            .eq("hospital_id", hospital_id)
+            .eq("user_id", user_id)
+            .eq("membership_status", "active")
+            .limit(1)
+            .execute()
+        )
+
+        membership = PharmacyService._single(response)
+
+        if not membership:
+            raise ValueError(
+                "No active hospital membership found for this user"
+            )
+
+        return membership["id"]
+
+    @staticmethod
     def _validate_date(value, field_name):
         if not value:
             return None
-
         try:
             parsed_date = date.fromisoformat(str(value))
         except (TypeError, ValueError):
@@ -78,7 +104,6 @@ class PharmacyService:
         )
 
         medicine = PharmacyService._single(response)
-
         if not medicine:
             raise ValueError(
                 "Medicine was not found in this hospital"
@@ -104,7 +129,6 @@ class PharmacyService:
         )
 
         batch = PharmacyService._single(response)
-
         if not batch:
             raise ValueError(
                 "Stock batch was not found in this hospital"
@@ -120,7 +144,6 @@ class PharmacyService:
                 "medicine_code"
             )
         ).strip()
-
         medicine_name = str(
             PharmacyService._required(
                 data,
@@ -137,7 +160,6 @@ class PharmacyService:
             data.get("reorder_level", 0),
             "reorder_level"
         )
-
         payload = {
             "hospital_id": hospital_id,
             "medicine_code": medicine_code,
@@ -156,7 +178,6 @@ class PharmacyService:
             "is_active": True,
             "created_by": user_id
         }
-
         response = (
             PharmacyService._client()
             .table("pharmacy_medicines")
@@ -209,7 +230,6 @@ class PharmacyService:
 
         if search:
             search_value = str(search).strip()
-
             if search_value:
                 search_value = (
                     search_value
@@ -244,7 +264,6 @@ class PharmacyService:
             "description",
             "is_active"
         }
-
         payload = {
             key: value
             for key, value in data.items()
@@ -258,7 +277,6 @@ class PharmacyService:
                     "reorder_level"
                 )
             )
-
         for field in (
             "medicine_code",
             "medicine_name"
@@ -277,7 +295,6 @@ class PharmacyService:
             raise ValueError(
                 "No valid medicine fields were supplied"
             )
-
         response = (
             PharmacyService._client()
             .table("pharmacy_medicines")
@@ -305,7 +322,6 @@ class PharmacyService:
 
         if not supplier_name:
             raise ValueError("Supplier name cannot be empty")
-
         payload = {
             "hospital_id": hospital_id,
             "supplier_name": supplier_name,
@@ -318,7 +334,6 @@ class PharmacyService:
             ),
             "is_active": True
         }
-
         response = (
             PharmacyService._client()
             .table("pharmacy_suppliers")
@@ -369,7 +384,6 @@ class PharmacyService:
             for key, value in data.items()
             if key in allowed_fields
         }
-
         if "supplier_name" in payload:
             payload["supplier_name"] = str(
                 payload["supplier_name"]
@@ -384,7 +398,6 @@ class PharmacyService:
             raise ValueError(
                 "No valid supplier fields were supplied"
             )
-
         response = (
             PharmacyService._client()
             .table("pharmacy_suppliers")
@@ -418,7 +431,6 @@ class PharmacyService:
             "quantity",
             allow_zero=False
         )
-
         unit_cost = PharmacyService._number(
             data.get("unit_cost"),
             "unit_cost"
@@ -438,7 +450,6 @@ class PharmacyService:
 
         if not batch_number:
             raise ValueError("Batch number cannot be empty")
-
         expiry_date = PharmacyService._validate_date(
             data.get("expiry_date"),
             "expiry_date"
@@ -452,7 +463,6 @@ class PharmacyService:
             )
 
         supplier_id = data.get("supplier_id")
-
         if supplier_id:
             response = (
                 PharmacyService._client()
@@ -464,12 +474,20 @@ class PharmacyService:
                 .limit(1)
                 .execute()
             )
-
             if not PharmacyService._single(response):
                 raise ValueError(
                     "Supplier not found or inactive "
                     "in this hospital"
                 )
+
+        # pharmacy_stock_batches.received_by references
+        # hospital_memberships.id, not profiles.id.
+        membership_id = (
+            PharmacyService._get_active_membership_id(
+                hospital_id,
+                user_id
+            )
+        )
 
         result = PharmacyService._client().rpc(
             "receive_pharmacy_stock",
@@ -482,11 +500,10 @@ class PharmacyService:
                 "p_unit_cost": unit_cost,
                 "p_selling_price": selling_price,
                 "p_expiry_date": expiry_date,
-                "p_received_by": user_id,
+                "p_received_by": membership_id,
                 "p_notes": data.get("notes")
             }
         ).execute()
-
         return result.data
 
     @staticmethod
@@ -508,7 +525,6 @@ class PharmacyService:
         )
 
         direction = data.get("direction")
-
         if direction not in {"in", "out"}:
             raise ValueError(
                 "Direction must be in or out"
@@ -523,7 +539,6 @@ class PharmacyService:
 
         if not reason:
             raise ValueError("Adjustment reason cannot be empty")
-
         result = PharmacyService._client().rpc(
             "adjust_pharmacy_stock",
             {
@@ -549,7 +564,6 @@ class PharmacyService:
 
         if notes is not None:
             notes = str(notes).strip() or None
-
         result = PharmacyService._client().rpc(
             "dispense_prescription_atomic",
             {
@@ -583,7 +597,6 @@ class PharmacyService:
         )
 
         rows = response.data or []
-
         if low_stock_only:
             rows = [
                 row
@@ -613,7 +626,6 @@ class PharmacyService:
             .eq("hospital_id", hospital_id)
             .order("expiry_date")
         )
-
         if medicine_id:
             query = query.eq(
                 "medicine_id",
@@ -648,7 +660,6 @@ class PharmacyService:
             )
 
         limit = max(1, min(limit, 500))
-
         query = (
             PharmacyService._client()
             .table("pharmacy_stock_movements")
@@ -683,12 +694,10 @@ class PharmacyService:
             )
 
         days = max(1, min(days, 365))
-
         today = date.today()
         cutoff = (
             today + timedelta(days=days)
         ).isoformat()
-
         response = (
             PharmacyService._client()
             .table("pharmacy_stock_batches")
@@ -703,13 +712,11 @@ class PharmacyService:
             .order("expiry_date")
             .execute()
         )
-
         return response.data or []
 
     @staticmethod
     def get_expired_stock(hospital_id):
         today = date.today().isoformat()
-
         response = (
             PharmacyService._client()
             .table("pharmacy_stock_batches")
@@ -739,7 +746,6 @@ class PharmacyService:
             hospital_id,
             medicine_id
         )
-
         response = (
             PharmacyService._client()
             .table("prescription_items")
@@ -756,7 +762,6 @@ class PharmacyService:
             .limit(1)
             .execute()
         )
-
         item = PharmacyService._single(response)
 
         if not item:
@@ -771,7 +776,6 @@ class PharmacyService:
                 "Medicine can only be linked while "
                 "the prescription is a draft"
             )
-
         updated = (
             PharmacyService._client()
             .table("prescription_items")
@@ -789,5 +793,4 @@ class PharmacyService:
             raise ValueError(
                 "Unable to link medicine to prescription item"
             )
-
         return result
