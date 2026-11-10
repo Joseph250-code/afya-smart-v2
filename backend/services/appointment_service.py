@@ -1,10 +1,15 @@
-from datetime import date, datetime
+
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
+import logging
 
 from ..extensions import get_supabase_admin
 from .billing_service import BillingService
 from .notification_service import NotificationService
+
+
+logger = logging.getLogger(__name__)
 
 
 class AppointmentService:
@@ -17,11 +22,22 @@ class AppointmentService:
 
     VALID_STATUSES = {
         "pending",
+        "approved_awaiting_payment",
+        "reschedule_proposed",
         "confirmed",
         "completed",
         "cancelled",
         "no_show",
     }
+
+    VALID_PAYMENT_METHODS = {"mpesa", "cash", "card"}
+
+    @staticmethod
+    def _client():
+        client = get_supabase_admin()
+        if client is None:
+            raise RuntimeError("Database service is unavailable.")
+        return client
 
     @staticmethod
     def _single(response):
@@ -32,9 +48,43 @@ class AppointmentService:
         return response.data
 
     @staticmethod
+    def _now():
+        return datetime.now(timezone.utc).isoformat()
+
+    @staticmethod
+    def _parse_time(value):
+        """Accept HH:MM or HH:MM:SS and return a time object."""
+        if not isinstance(value, str):
+            raise ValueError("Appointment times must be provided as text.")
+
+        for fmt in ("%H:%M", "%H:%M:%S"):
+            try:
+                return datetime.strptime(value.strip(), fmt).time()
+            except ValueError:
+                continue
+
+        raise ValueError("Times must use HH:MM format.")
+
+    @staticmethod
+    def _format_time(value):
+        return value.strftime("%H:%M:%S")
+
+    @staticmethod
+    def _validate_time_range(start_time, end_time):
+        start = AppointmentService._parse_time(str(start_time))
+        end = AppointmentService._parse_time(str(end_time))
+
+        if end <= start:
+            raise ValueError(
+                "Appointment end time must be later than its start time."
+            )
+
+        return start, end
+
+    @staticmethod
     def get_appointment(appointment_id, hospital_id):
         response = (
-            get_supabase_admin()
+            AppointmentService._client()
             .table("appointments")
             .select("*")
             .eq("id", appointment_id)
@@ -58,7 +108,7 @@ class AppointmentService:
         offset = max(0, int(offset))
 
         query = (
-            get_supabase_admin()
+            AppointmentService._client()
             .table("appointments")
             .select("*")
             .eq("hospital_id", hospital_id)
@@ -88,7 +138,7 @@ class AppointmentService:
     @staticmethod
     def validate_patient(patient_id, hospital_id):
         response = (
-            get_supabase_admin()
+            AppointmentService._client()
             .table("patients")
             .select("id, patient_status")
             .eq("id", patient_id)
@@ -111,7 +161,7 @@ class AppointmentService:
 
     @staticmethod
     def validate_doctor(doctor_membership_id, hospital_id):
-        client = get_supabase_admin()
+        client = AppointmentService._client()
 
         membership_response = (
             client.table("hospital_memberships")
@@ -134,7 +184,7 @@ class AppointmentService:
 
         role_response = (
             client.table("roles")
-            .select("code, role_scope")
+            .select("code, scope")
             .eq("id", membership["role_id"])
             .limit(1)
             .execute()
@@ -147,7 +197,7 @@ class AppointmentService:
 
         if (
             role.get("code") != "doctor"
-            or role.get("role_scope") != "hospital"
+            or role.get("scope") != "hospital"
         ):
             raise ValueError(
                 "The selected staff member is not a hospital doctor."
@@ -158,7 +208,7 @@ class AppointmentService:
     @staticmethod
     def get_service_fee(hospital_id, appointment_type):
         response = (
-            get_supabase_admin()
+            AppointmentService._client()
             .table("hospital_service_fees")
             .select(
                 "id, hospital_id, service_type, amount, currency, is_active"
@@ -183,83 +233,156 @@ class AppointmentService:
         if not amount.is_finite() or amount <= 0:
             raise ValueError("The configured appointment fee is invalid.")
 
-        currency = fee.get("currency", "KES")
-        if currency != "KES":
+        if fee.get("currency", "KES") != "KES":
             raise ValueError("Appointment billing currently supports KES only.")
 
         return fee
 
     @staticmethod
-    def _cleanup_failed_booking(appointment_id, hospital_id):
-        """Remove an unpaid booking only when its billing cleanup is safe."""
-        client = get_supabase_admin()
+    def _notify_profile(
+        recipient_id,
+        hospital_id,
+        title,
+        message,
+        notification_type="appointment",
+        data=None,
+    ):
+        if not recipient_id:
+            return False
 
         try:
-            items_response = (
-                client.table("invoice_items")
-                .select("invoice_id")
-                .eq("hospital_id", hospital_id)
-                .eq("service_type", "appointment")
-                .eq("service_reference_id", appointment_id)
-                .execute()
-            )
-
-            invoice_ids = list({
-                item["invoice_id"]
-                for item in (items_response.data or [])
-            })
-
-            for invoice_id in invoice_ids:
-                invoice_response = (
-                    client.table("invoices")
-                    .select("id, invoice_status, amount_paid")
-                    .eq("id", invoice_id)
-                    .eq("hospital_id", hospital_id)
-                    .limit(1)
-                    .execute()
-                )
-
-                invoice = AppointmentService._single(invoice_response)
-                if not invoice:
-                    continue
-
-                if Decimal(str(invoice.get("amount_paid", 0))) != Decimal("0.00"):
-                    return False
-
-                if invoice.get("invoice_status") == "issued":
-                    BillingService.cancel_invoice(hospital_id, invoice_id)
-
-                elif invoice.get("invoice_status") == "draft":
-                    (
-                        client.table("invoice_items")
-                        .delete()
-                        .eq("invoice_id", invoice_id)
-                        .eq("hospital_id", hospital_id)
-                        .execute()
-                    )
-                    (
-                        client.table("invoices")
-                        .delete()
-                        .eq("id", invoice_id)
-                        .eq("hospital_id", hospital_id)
-                        .eq("invoice_status", "draft")
-                        .execute()
-                    )
-                else:
-                    return False
-
-            (
-                client.table("appointments")
-                .delete()
-                .eq("id", appointment_id)
-                .eq("hospital_id", hospital_id)
-                .eq("payment_status", "pending")
-                .execute()
+            NotificationService.create_notification(
+                recipient_id=recipient_id,
+                hospital_id=hospital_id,
+                notification_type=notification_type,
+                title=title,
+                message=message,
+                data=data or {},
             )
             return True
-
         except Exception:
+            logger.exception("Appointment notification could not be created.")
             return False
+
+    @staticmethod
+    def _notify_patient(appointment, hospital_id, title, message, event):
+        patient_response = (
+            AppointmentService._client()
+            .table("patients")
+            .select("profile_id")
+            .eq("id", appointment["patient_id"])
+            .eq("hospital_id", hospital_id)
+            .limit(1)
+            .execute()
+        )
+
+        patient = AppointmentService._single(patient_response)
+        if not patient:
+            return False
+
+        return AppointmentService._notify_profile(
+            recipient_id=patient.get("profile_id"),
+            hospital_id=hospital_id,
+            title=title,
+            message=message,
+            data={
+                "event": event,
+                "appointment_id": appointment["id"],
+                "appointment_number": appointment.get("appointment_number"),
+            },
+        )
+
+    @staticmethod
+    def _notify_doctor(appointment, hospital_id, title, message, event):
+        membership_response = (
+            AppointmentService._client()
+            .table("hospital_memberships")
+            .select("user_id")
+            .eq("id", appointment["doctor_membership_id"])
+            .eq("hospital_id", hospital_id)
+            .limit(1)
+            .execute()
+        )
+
+        membership = AppointmentService._single(membership_response)
+        if not membership:
+            return False
+
+        return AppointmentService._notify_profile(
+            recipient_id=membership.get("user_id"),
+            hospital_id=hospital_id,
+            title=title,
+            message=message,
+            data={
+                "event": event,
+                "appointment_id": appointment["id"],
+                "appointment_number": appointment.get("appointment_number"),
+            },
+        )
+
+    @staticmethod
+    def _check_doctor_time_conflict(
+        hospital_id,
+        doctor_membership_id,
+        appointment_date,
+        start_time,
+        end_time,
+        exclude_appointment_id=None,
+    ):
+        """
+        Check for overlapping active bookings.
+
+        The database exclusion constraint remains the final protection
+        against simultaneous requests.
+        """
+        query = (
+            AppointmentService._client()
+            .table("appointments")
+            .select(
+                "id, start_time, end_time, status"
+            )
+            .eq("hospital_id", hospital_id)
+            .eq("doctor_membership_id", doctor_membership_id)
+            .eq("appointment_date", appointment_date)
+            .in_(
+                "status",
+                [
+                    "pending",
+                    "approved_awaiting_payment",
+                    "reschedule_proposed",
+                    "confirmed",
+                ],
+            )
+        )
+
+        response = query.execute()
+        requested_start, requested_end = (
+            AppointmentService._validate_time_range(
+                start_time, end_time
+            )
+        )
+
+        for existing in response.data or []:
+            if (
+                exclude_appointment_id
+                and str(existing.get("id")) == str(exclude_appointment_id)
+            ):
+                continue
+
+            existing_start = AppointmentService._parse_time(
+                existing["start_time"]
+            )
+            existing_end = AppointmentService._parse_time(
+                existing["end_time"]
+            )
+
+            if (
+                requested_start < existing_end
+                and requested_end > existing_start
+            ):
+                raise ValueError(
+                    "The doctor already has an appointment request or booking during this time. Please choose another time."
+                )
 
     @staticmethod
     def create_appointment(
@@ -285,33 +408,44 @@ class AppointmentService:
                 "Do not submit an emergency as a routine appointment request."
             )
 
-        if payment_method not in {
-            None, "mpesa", "cash", "card", "bank", "insurance"
-        }:
-            raise ValueError("Invalid payment method.")
+        # Payment is selected only after the doctor approves the request.
+        if payment_method not in {None, "mpesa", "cash", "card"}:
+            raise ValueError(
+                "Payment method must be selected after appointment approval."
+            )
 
         try:
             appointment_day = date.fromisoformat(str(appointment_date))
-            start = datetime.strptime(str(start_time), "%H:%M").time()
-            end = datetime.strptime(str(end_time), "%H:%M").time()
         except (TypeError, ValueError):
-            raise ValueError(
-                "Date must use YYYY-MM-DD and times must use HH:MM."
-            )
+            raise ValueError("Appointment date must use YYYY-MM-DD.")
+
+        start, end = AppointmentService._validate_time_range(
+            start_time, end_time
+        )
 
         if appointment_day < date.today():
             raise ValueError("Appointments cannot be scheduled in the past.")
 
-        if end <= start:
-            raise ValueError("Appointment end time must be after start time.")
+        if appointment_day == date.today() and start <= datetime.now().time():
+            raise ValueError(
+                "The requested appointment start time must be in the future."
+            )
 
         AppointmentService.validate_patient(patient_id, hospital_id)
         AppointmentService.validate_doctor(
             doctor_membership_id, hospital_id
         )
 
-        # Validate that the hospital has a fee, but do not invoice a pending request.
+        # Ensure the hospital has configured a fee before accepting requests.
         AppointmentService.get_service_fee(hospital_id, appointment_type)
+
+        AppointmentService._check_doctor_time_conflict(
+            hospital_id=hospital_id,
+            doctor_membership_id=doctor_membership_id,
+            appointment_date=appointment_day.isoformat(),
+            start_time=AppointmentService._format_time(start),
+            end_time=AppointmentService._format_time(end),
+        )
 
         appointment_number = (
             "AFY-"
@@ -327,11 +461,11 @@ class AppointmentService:
             "appointment_number": appointment_number,
             "appointment_type": appointment_type,
             "appointment_date": appointment_day.isoformat(),
-            "start_time": start.strftime("%H:%M:%S"),
-            "end_time": end.strftime("%H:%M:%S"),
+            "start_time": AppointmentService._format_time(start),
+            "end_time": AppointmentService._format_time(end),
             "status": "pending",
             "payment_status": "pending",
-            "payment_method": payment_method,
+            "payment_method": None,
             "created_by": created_by,
             "reason": reason,
             "notes": notes,
@@ -339,7 +473,7 @@ class AppointmentService:
 
         try:
             response = (
-                get_supabase_admin()
+                AppointmentService._client()
                 .table("appointments")
                 .insert(data)
                 .execute()
@@ -358,72 +492,363 @@ class AppointmentService:
 
         appointment = AppointmentService._single(response)
         if not appointment:
-            raise RuntimeError("Appointment could not be created.")
+            raise RuntimeError("Appointment request could not be created.")
 
         appointment["invoice"] = None
         appointment["amount_due"] = None
         appointment["currency"] = "KES"
+
+        AppointmentService._notify_doctor(
+            appointment,
+            hospital_id,
+            "New appointment request",
+            (
+                f"A patient has requested an appointment for "
+                f"{appointment['appointment_date']} from "
+                f"{appointment['start_time']} to {appointment['end_time']}."
+            ),
+            "appointment_request_created",
+        )
+
         return appointment
 
     @staticmethod
-    def _notify_patient_invoice_ready(
-        appointment, hospital_id, invoice
+    def _create_or_get_appointment_invoice(
+        appointment, hospital_id, created_by
     ):
-        """
-        Send an invoice-ready in-app notification after invoice creation.
-        Migration 021 already sends a generic status notification.
-        This additional alert contains invoice/payment information.
-        """
-        client = get_supabase_admin()
+        client = AppointmentService._client()
 
-        patient_response = (
-            client.table("patients")
-            .select("profile_id")
-            .eq("id", appointment["patient_id"])
+        existing_items = (
+            client.table("invoice_items")
+            .select("invoice_id")
             .eq("hospital_id", hospital_id)
+            .eq("service_reference_id", appointment["id"])
+            .eq("service_type", "appointment")
             .limit(1)
+            .execute()
+        ).data or []
+
+        if existing_items:
+            invoice_response = (
+                client.table("invoices")
+                .select("*")
+                .eq("id", existing_items[0]["invoice_id"])
+                .eq("hospital_id", hospital_id)
+                .limit(1)
+                .execute()
+            )
+            invoice = AppointmentService._single(invoice_response)
+            if invoice:
+                return invoice
+
+        fee = AppointmentService.get_service_fee(
+            hospital_id,
+            appointment.get("appointment_type", "consultation"),
+        )
+
+        return BillingService.create_invoice(
+            hospital_id=hospital_id,
+            user_id=created_by,
+            data={
+                "patient_id": appointment["patient_id"],
+                "description": (
+                    "Approved appointment "
+                    f"{appointment.get('appointment_number', '')}"
+                ),
+                "items": [{
+                    "description": "Approved appointment",
+                    "service_type": "appointment",
+                    "service_reference_id": appointment["id"],
+                    "quantity": 1,
+                    "unit_price": fee["amount"],
+                }],
+            },
+        )
+
+    @staticmethod
+    def approve_appointment(
+        appointment_id, hospital_id, approved_by
+    ):
+        appointment = AppointmentService.get_appointment(
+            appointment_id, hospital_id
+        )
+
+        if not appointment:
+            raise ValueError("Appointment not found.")
+
+        if appointment.get("status") != "pending":
+            raise ValueError(
+                "Only pending appointment requests can be approved."
+            )
+
+        AppointmentService._check_doctor_time_conflict(
+            hospital_id=hospital_id,
+            doctor_membership_id=appointment["doctor_membership_id"],
+            appointment_date=appointment["appointment_date"],
+            start_time=appointment["start_time"],
+            end_time=appointment["end_time"],
+            exclude_appointment_id=appointment_id,
+        )
+
+        # Create the invoice at approval, but do not mark it paid.
+        invoice = AppointmentService._create_or_get_appointment_invoice(
+            appointment, hospital_id, approved_by
+        )
+
+        update_data = {
+            "status": "approved_awaiting_payment",
+            "doctor_approved_at": AppointmentService._now(),
+            "payment_status": "pending",
+            "payment_method": None,
+        }
+
+        response = (
+            AppointmentService._client()
+            .table("appointments")
+            .update(update_data)
+            .eq("id", appointment_id)
+            .eq("hospital_id", hospital_id)
+            .eq("status", "pending")
             .execute()
         )
 
-        patient = AppointmentService._single(patient_response)
-        if not patient or not patient.get("profile_id"):
-            return False
-
-        balance = invoice.get("balance_due")
-        if balance is None:
-            balance = invoice.get("total_amount", invoice.get("total", 0))
-
-        try:
-            NotificationService.create_notification(
-                recipient_id=patient["profile_id"],
-                hospital_id=hospital_id,
-                notification_type="billing",
-                title="Appointment approved: payment required",
-                message=(
-                    f"Your appointment {appointment.get('appointment_number', '')} "
-                    f"has been approved. Your invoice is ready. "
-                    f"Outstanding amount: KES {balance}."
-                ),
-                data={
-                    "event": "appointment_invoice_ready",
-                    "appointment_id": appointment["id"],
-                    "appointment_number": appointment.get(
-                        "appointment_number"
-                    ),
-                    "appointment_status": "confirmed",
-                    "invoice_id": invoice.get("id"),
-                    "balance_due": str(balance),
-                    "currency": invoice.get("currency", "KES"),
-                    "payment_required": True,
-                },
+        updated = AppointmentService._single(response)
+        if not updated:
+            raise RuntimeError(
+                "Appointment approval could not be saved. Refresh and check its current status."
             )
-            return True
-        except Exception:
-            import logging
-            logging.getLogger(__name__).exception(
-                "Invoice-ready notification could not be created."
+
+        updated["invoice"] = invoice
+        updated["amount_due"] = invoice.get("balance_due")
+        updated["currency"] = invoice.get("currency", "KES")
+
+        AppointmentService._notify_patient(
+            updated,
+            hospital_id,
+            "Your appointment has been approved",
+            "Your doctor approved the appointment. Choose a payment method to complete the booking.",
+            "appointment_approved",
+        )
+
+        return updated
+
+    @staticmethod
+    def propose_new_time(
+        appointment_id,
+        hospital_id,
+        start_time,
+        end_time,
+        proposed_by,
+    ):
+        appointment = AppointmentService.get_appointment(
+            appointment_id, hospital_id
+        )
+
+        if not appointment:
+            raise ValueError("Appointment not found.")
+
+        if appointment.get("status") != "pending":
+            raise ValueError(
+                "An alternative time can only be proposed for a pending request."
             )
-            return False
+
+        start, end = AppointmentService._validate_time_range(
+            start_time, end_time
+        )
+
+        AppointmentService._check_doctor_time_conflict(
+            hospital_id=hospital_id,
+            doctor_membership_id=appointment["doctor_membership_id"],
+            appointment_date=appointment["appointment_date"],
+            start_time=AppointmentService._format_time(start),
+            end_time=AppointmentService._format_time(end),
+            exclude_appointment_id=appointment_id,
+        )
+
+        update_data = {
+            "status": "reschedule_proposed",
+            "proposed_start_time": AppointmentService._format_time(start),
+            "proposed_end_time": AppointmentService._format_time(end),
+            "reschedule_proposed_by": proposed_by,
+            "reschedule_proposed_at": AppointmentService._now(),
+        }
+
+        response = (
+            AppointmentService._client()
+            .table("appointments")
+            .update(update_data)
+            .eq("id", appointment_id)
+            .eq("hospital_id", hospital_id)
+            .eq("status", "pending")
+            .execute()
+        )
+
+        updated = AppointmentService._single(response)
+        if not updated:
+            raise RuntimeError("The alternative time could not be saved.")
+
+        AppointmentService._notify_patient(
+            updated,
+            hospital_id,
+            "Your doctor proposed another appointment time",
+            (
+                f"Your doctor proposed {updated['proposed_start_time']} "
+                f"to {updated['proposed_end_time']}. Review and accept "
+                "the proposed time in your appointments page."
+            ),
+            "appointment_reschedule_proposed",
+        )
+
+        return updated
+
+    @staticmethod
+    def accept_proposed_time(
+        appointment_id, hospital_id, patient_id, accepted_by
+    ):
+        appointment = AppointmentService.get_appointment(
+            appointment_id, hospital_id
+        )
+
+        if not appointment or str(appointment.get("patient_id")) != str(patient_id):
+            raise ValueError("Appointment not found.")
+
+        if appointment.get("status") != "reschedule_proposed":
+            raise ValueError("There is no proposed time awaiting acceptance.")
+
+        proposed_start = appointment.get("proposed_start_time")
+        proposed_end = appointment.get("proposed_end_time")
+
+        if not proposed_start or not proposed_end:
+            raise ValueError("The proposed appointment time is incomplete.")
+
+        AppointmentService._validate_time_range(
+            proposed_start, proposed_end
+        )
+
+        AppointmentService._check_doctor_time_conflict(
+            hospital_id=hospital_id,
+            doctor_membership_id=appointment["doctor_membership_id"],
+            appointment_date=appointment["appointment_date"],
+            start_time=proposed_start,
+            end_time=proposed_end,
+            exclude_appointment_id=appointment_id,
+        )
+
+        update_data = {
+            "start_time": proposed_start,
+            "end_time": proposed_end,
+            "status": "approved_awaiting_payment",
+            "patient_accepted_at": AppointmentService._now(),
+            "patient_accepted_by": accepted_by,
+        }
+
+        response = (
+            AppointmentService._client()
+            .table("appointments")
+            .update(update_data)
+            .eq("id", appointment_id)
+            .eq("hospital_id", hospital_id)
+            .eq("status", "reschedule_proposed")
+            .execute()
+        )
+
+        updated = AppointmentService._single(response)
+        if not updated:
+            raise RuntimeError("The proposed appointment time could not be accepted.")
+
+        updated["invoice"] = None
+
+        AppointmentService._notify_doctor(
+            updated,
+            hospital_id,
+            "Patient accepted the proposed appointment time",
+            "The patient accepted your proposed appointment time.",
+            "appointment_reschedule_accepted",
+        )
+
+        return updated
+
+    @staticmethod
+    def select_payment_method(
+        appointment_id,
+        hospital_id,
+        patient_id,
+        payment_method,
+        selected_by,
+    ):
+        if payment_method not in AppointmentService.VALID_PAYMENT_METHODS:
+            raise ValueError("Choose M-Pesa, cash or card.")
+
+        appointment = AppointmentService.get_appointment(
+            appointment_id, hospital_id
+        )
+
+        if not appointment or str(appointment.get("patient_id")) != str(patient_id):
+            raise ValueError("Appointment not found.")
+
+        if appointment.get("status") != "approved_awaiting_payment":
+            raise ValueError(
+                "Payment method can only be selected after doctor approval."
+            )
+
+        if appointment.get("payment_status") == "paid":
+            raise ValueError("This appointment has already been paid.")
+
+        # Cash confirms the booking, but never settles the invoice.
+        # Electronic methods remain unconfirmed until their provider callback
+        # verifies a successful transaction.
+        new_status = (
+            "confirmed" if payment_method == "cash"
+            else "approved_awaiting_payment"
+        )
+
+        update_data = {
+            "payment_method": payment_method,
+            "status": new_status,
+        }
+
+        response = (
+            AppointmentService._client()
+            .table("appointments")
+            .update(update_data)
+            .eq("id", appointment_id)
+            .eq("hospital_id", hospital_id)
+            .eq("patient_id", patient_id)
+            .eq("status", "approved_awaiting_payment")
+            .execute()
+        )
+
+        updated = AppointmentService._single(response)
+        if not updated:
+            raise RuntimeError(
+                "Payment method could not be saved. Refresh and try again."
+            )
+
+        if payment_method == "cash":
+            AppointmentService._notify_doctor(
+                updated,
+                hospital_id,
+                "Appointment confirmed: cash payment",
+                "The patient selected cash. The appointment is confirmed, but payment is still outstanding.",
+                "appointment_confirmed_cash",
+            )
+            AppointmentService._notify_patient(
+                updated,
+                hospital_id,
+                "Appointment confirmed",
+                "Your appointment is confirmed. Please pay at the hospital when you arrive.",
+                "appointment_confirmed_cash",
+            )
+        else:
+            AppointmentService._notify_patient(
+                updated,
+                hospital_id,
+                "Complete your appointment payment",
+                f"You selected {payment_method.upper()}. Complete payment to confirm your appointment.",
+                "appointment_payment_method_selected",
+            )
+
+        return updated
 
     @staticmethod
     def update_appointment_status(
@@ -433,45 +858,47 @@ class AppointmentService:
         cancellation_reason=None,
         updated_by=None,
     ):
-        if new_status not in AppointmentService.VALID_STATUSES:
-            raise ValueError("Invalid appointment status.")
+        if new_status not in {"completed", "cancelled", "no_show"}:
+            raise ValueError("Invalid appointment status transition.")
 
         appointment = AppointmentService.get_appointment(
             appointment_id, hospital_id
         )
+
         if not appointment:
             raise ValueError("Appointment not found.")
 
-        current_status = appointment["status"]
+        current_status = appointment.get("status")
+
         allowed_transitions = {
-            "pending": {"confirmed", "cancelled", "no_show"},
+            "pending": {"cancelled"},
+            "approved_awaiting_payment": {"cancelled"},
+            "reschedule_proposed": {"cancelled"},
             "confirmed": {"completed", "cancelled", "no_show"},
             "completed": set(),
             "cancelled": set(),
             "no_show": set(),
         }
 
-        if new_status not in allowed_transitions[current_status]:
+        if new_status not in allowed_transitions.get(current_status, set()):
             raise ValueError(
-                f"Cannot change appointment from {current_status} "
-                f"to {new_status}."
+                f"Cannot change appointment from {current_status} to {new_status}."
             )
 
-        # Clinical completion is independent from billing settlement.
-        # An unpaid invoice remains outstanding until a verified payment
-        # callback settles it; completing care must never alter payment data.
         update_data = {"status": new_status}
+
         if new_status == "completed":
             if not updated_by:
                 raise ValueError(
                     "The authenticated staff profile is required to complete an appointment."
                 )
             update_data["completed_by"] = updated_by
+
         if new_status == "cancelled":
             update_data["cancellation_reason"] = cancellation_reason
 
         response = (
-            get_supabase_admin()
+            AppointmentService._client()
             .table("appointments")
             .update(update_data)
             .eq("id", appointment_id)
@@ -483,78 +910,13 @@ class AppointmentService:
         if not updated:
             raise RuntimeError("Appointment status could not be updated.")
 
-        if new_status == "confirmed":
-            client = get_supabase_admin()
-
-            # Reuse an existing appointment invoice if one already exists.
-            existing_items = (
-                client.table("invoice_items")
-                .select("invoice_id")
-                .eq("hospital_id", hospital_id)
-                .eq("service_reference_id", appointment_id)
-                .eq("service_type", "appointment")
-                .limit(1)
-                .execute()
-            ).data or []
-
-            invoice = None
-
-            if existing_items:
-                invoice_response = (
-                    client.table("invoices")
-                    .select("*")
-                    .eq("id", existing_items[0]["invoice_id"])
-                    .eq("hospital_id", hospital_id)
-                    .limit(1)
-                    .execute()
-                )
-                invoice = AppointmentService._single(invoice_response)
-
-            else:
-                fee = AppointmentService.get_service_fee(
-                    hospital_id,
-                    appointment.get("appointment_type", "consultation"),
-                )
-
-                try:
-                    invoice = BillingService.create_invoice(
-                        hospital_id=hospital_id,
-                        user_id=updated_by,
-                        data={
-                            "patient_id": appointment["patient_id"],
-                            "description": (
-                                "Approved appointment "
-                                f"{appointment.get('appointment_number', '')}"
-                            ),
-                            "items": [{
-                                "description": "Approved appointment",
-                                "service_type": "appointment",
-                                "service_reference_id": appointment_id,
-                                "quantity": 1,
-                                "unit_price": fee["amount"],
-                            }],
-                        },
-                    )
-                except Exception:
-                    client.table("appointments").update({
-                        "status": "pending"
-                    }).eq("id", appointment_id).eq(
-                        "hospital_id", hospital_id
-                    ).execute()
-                    raise
-
-            if not invoice:
-                raise RuntimeError(
-                    "Appointment was approved, but its invoice could not "
-                    "be retrieved. Check billing records before retrying."
-                )
-
-            updated["invoice"] = invoice
-            updated["amount_due"] = invoice.get("balance_due")
-            updated["currency"] = invoice.get("currency", "KES")
-
-            AppointmentService._notify_patient_invoice_ready(
-                appointment, hospital_id, invoice
+        if new_status == "cancelled":
+            AppointmentService._notify_patient(
+                updated,
+                hospital_id,
+                "Appointment cancelled",
+                cancellation_reason or "Your appointment has been cancelled.",
+                "appointment_cancelled",
             )
 
         return updated
@@ -564,7 +926,7 @@ class AppointmentService:
         appointment_id, hospital_id, notes
     ):
         response = (
-            get_supabase_admin()
+            AppointmentService._client()
             .table("appointments")
             .update({"notes": notes})
             .eq("id", appointment_id)
