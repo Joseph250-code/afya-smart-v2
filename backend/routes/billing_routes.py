@@ -10,10 +10,7 @@ from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
 
 
-billing_bp = Blueprint(
-    "billing",
-    __name__,
-)
+billing_bp = Blueprint("billing", __name__)
 
 
 def _user_id():
@@ -37,11 +34,69 @@ def _user_id():
     return None
 
 
+def _is_patient():
+    return getattr(g, "current_access_type", None) == "patient"
+
+
+def _current_patient():
+    patient = getattr(g, "current_patient", None)
+
+    if not isinstance(patient, dict):
+        return None
+
+    if str(patient.get("hospital_id")) != str(g.current_hospital_id):
+        return None
+
+    if patient.get("patient_status") != "active":
+        return None
+
+    return patient
+
+
+def _current_patient_id():
+    patient = _current_patient()
+    return patient.get("id") if patient else None
+
+
+def _invoice_belongs_to_current_patient(invoice):
+    patient = _current_patient()
+
+    if not patient or not isinstance(invoice, dict):
+        return False
+
+    patient_id = str(patient.get("id"))
+    profile_id = str(patient.get("profile_id"))
+
+    invoice_patient_id = invoice.get("patient_id")
+
+    if invoice_patient_id is not None:
+        return str(invoice_patient_id) == patient_id
+
+    # Support responses that return the related patient instead
+    # of a top-level patient_id.
+    related_patient = invoice.get("patients")
+
+    if isinstance(related_patient, list):
+        related_patient = (
+            related_patient[0] if related_patient else None
+        )
+
+    if not isinstance(related_patient, dict):
+        return False
+
+    related_id = related_patient.get("id")
+    related_profile_id = related_patient.get("profile_id")
+
+    return (
+        str(related_id) == patient_id
+        or (
+            related_profile_id is not None
+            and str(related_profile_id) == profile_id
+        )
+    )
+
+
 def _role_codes():
-    """
-    Resolve role codes from the membership context populated by
-    hospital_access_required.
-    """
     memberships = getattr(g, "current_memberships", []) or []
 
     role_ids = list({
@@ -69,14 +124,14 @@ def _role_codes():
 
 
 def _has_hospital_financial_access():
-    """True only for hospital admins or staff explicitly granted finance access."""
+    # Patient access must never become hospital-wide financial access.
+    if _is_patient():
+        return False
+
     roles = _role_codes()
 
     if "hospital_admin" in roles:
         return True
-
-    if roles and roles.issubset({"patient"}):
-        return False
 
     permissions = getattr(g, "current_permissions", set()) or set()
 
@@ -141,11 +196,26 @@ def _limit(default=100, maximum=500):
 
 
 def _patient_invoices():
-    return BillingService.get_patient_invoices(
+    patient = _current_patient()
+
+    if not patient:
+        raise PermissionError(
+            "Active patient registration is required."
+        )
+
+    invoices = BillingService.get_patient_invoices(
         g.current_hospital_id,
         _require_user(),
         _limit(),
     )
+
+    # Fail closed: never return an invoice unless ownership
+    # can be established from the invoice's patient relationship.
+    return [
+        invoice
+        for invoice in (invoices or [])
+        if _invoice_belongs_to_current_patient(invoice)
+    ]
 
 
 def _outstanding_patient_invoices():
@@ -182,6 +252,12 @@ def _outstanding_patient_invoices():
 @hospital_access_required
 @permission_required("payments.manage")
 def create_invoice():
+    if _is_patient():
+        return _error(
+            "Patients cannot create invoices.",
+            403,
+        )
+
     try:
         invoice = BillingService.create_invoice(
             g.current_hospital_id,
@@ -225,6 +301,7 @@ def list_invoices():
                 limit=_limit(),
             )
         else:
+            # Patient IDs supplied by the frontend are ignored.
             invoices = _patient_invoices()
 
         return _success({
@@ -295,10 +372,7 @@ def get_invoice(invoice_id):
             )
 
         if not _has_hospital_financial_access():
-            user_id = _require_user()
-            patient = invoice.get("patients") or {}
-
-            if str(patient.get("profile_id")) != str(user_id):
+            if not _invoice_belongs_to_current_patient(invoice):
                 return _error(
                     "Invoice not found",
                     404,
@@ -373,6 +447,12 @@ def outstanding_balances():
 @hospital_access_required
 @permission_required("payments.manage")
 def cancel_invoice(invoice_id):
+    if _is_patient():
+        return _error(
+            "Patients cannot cancel invoices.",
+            403,
+        )
+
     try:
         invoice = BillingService.cancel_invoice(
             g.current_hospital_id,
