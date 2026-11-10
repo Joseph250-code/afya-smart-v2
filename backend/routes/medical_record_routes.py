@@ -1,3 +1,4 @@
+
 from flask import Blueprint, request, jsonify, g, current_app
 
 from ..services.medical_record_service import MedicalRecordService
@@ -5,7 +6,7 @@ from ..middleware.authentication import authentication_required
 from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
 
-# URL prefix is registered centrally in backend/__init__.py
+
 medical_record_bp = Blueprint("medical_records", __name__)
 
 
@@ -18,6 +19,25 @@ def _current_user_id():
         user_id = getattr(current_user, "id", None)
 
     return user_id or getattr(g, "current_user_id", None)
+
+
+def _is_patient():
+    return getattr(g, "current_access_type", None) == "patient"
+
+
+def _current_patient_id():
+    patient = getattr(g, "current_patient", None)
+
+    if not isinstance(patient, dict):
+        return None
+
+    if str(patient.get("hospital_id")) != str(g.current_hospital_id):
+        return None
+
+    if patient.get("patient_status") != "active":
+        return None
+
+    return patient.get("id")
 
 
 def _record_access_scope():
@@ -35,6 +55,16 @@ def _record_allowed(record, access_scope):
     )
 
 
+def _patient_owns_record(record):
+    patient_id = _current_patient_id()
+
+    return bool(
+        patient_id
+        and record
+        and str(record.get("patient_id")) == str(patient_id)
+    )
+
+
 @medical_record_bp.get("/", strict_slashes=False)
 @authentication_required
 @hospital_access_required
@@ -49,23 +79,38 @@ def list_medical_records():
                 "error": "Invalid pagination values"
             }), 400
 
-        access_scope = _record_access_scope()
-        scope = access_scope["scope"]
-
         patient_ids = None
         doctor_membership_ids = None
 
-        if scope == "doctor":
-            doctor_membership_ids = (
-                access_scope["doctor_membership_ids"]
-            )
+        if _is_patient():
+            patient_id = _current_patient_id()
 
-        elif scope == "patient":
-            patient_ids = access_scope["patient_ids"]
+            if not patient_id:
+                return jsonify({
+                    "error": "Active patient registration is required."
+                }), 403
+
+            # Never trust a patient_id supplied by the frontend.
+            patient_ids = [patient_id]
+
+        else:
+            access_scope = _record_access_scope()
+            scope = access_scope["scope"]
+
+            if scope == "doctor":
+                doctor_membership_ids = (
+                    access_scope["doctor_membership_ids"]
+                )
+
+            elif scope == "patient":
+                patient_ids = access_scope["patient_ids"]
 
         records = MedicalRecordService.list_records(
             hospital_id=g.current_hospital_id,
-            patient_id=request.args.get("patient_id"),
+            patient_id=(
+                None if _is_patient()
+                else request.args.get("patient_id")
+            ),
             doctor_membership_id=request.args.get(
                 "doctor_membership_id"
             ),
@@ -76,6 +121,13 @@ def list_medical_records():
             limit=limit,
             offset=offset
         )
+
+        # Additional ownership check before returning patient data.
+        if _is_patient():
+            records = [
+                record for record in records
+                if _patient_owns_record(record)
+            ]
 
         return jsonify({
             "medical_records": records,
@@ -111,12 +163,19 @@ def get_medical_record(record_id):
                 "error": "Medical record not found"
             }), 404
 
-        access_scope = _record_access_scope()
+        if _is_patient():
+            if not _patient_owns_record(record):
+                return jsonify({
+                    "error": "Medical record not found"
+                }), 404
 
-        if not _record_allowed(record, access_scope):
-            return jsonify({
-                "error": "Medical record not found"
-            }), 404
+        else:
+            access_scope = _record_access_scope()
+
+            if not _record_allowed(record, access_scope):
+                return jsonify({
+                    "error": "Medical record not found"
+                }), 404
 
         return jsonify({
             "medical_record": record
@@ -138,6 +197,11 @@ def get_medical_record(record_id):
 @permission_required("medical_records.create")
 def create_medical_record():
     data = request.get_json(silent=True) or {}
+
+    if _is_patient():
+        return jsonify({
+            "error": "Patient accounts cannot create medical records"
+        }), 403
 
     required_fields = [
         "patient_id",
@@ -162,10 +226,7 @@ def create_medical_record():
                 access_scope["doctor_membership_ids"]
             )
 
-            if (
-                data["doctor_membership_id"]
-                not in allowed_memberships
-            ):
+            if data["doctor_membership_id"] not in allowed_memberships:
                 return jsonify({
                     "error": (
                         "You can only create medical records "
@@ -175,9 +236,7 @@ def create_medical_record():
 
         if access_scope["scope"] == "patient":
             return jsonify({
-                "error": (
-                    "Patient accounts cannot create medical records"
-                )
+                "error": "Patient accounts cannot create medical records"
             }), 403
 
         user_id = _current_user_id()
@@ -196,9 +255,7 @@ def create_medical_record():
             record_type=data.get("record_type", "consultation"),
             chief_complaint=data.get("chief_complaint"),
             symptoms=data.get("symptoms"),
-            examination_findings=data.get(
-                "examination_findings"
-            ),
+            examination_findings=data.get("examination_findings"),
             diagnosis=data.get("diagnosis"),
             assessment=data.get("assessment"),
             treatment_plan=data.get("treatment_plan"),
@@ -234,6 +291,11 @@ def create_medical_record():
 @hospital_access_required
 @permission_required("medical_records.update")
 def update_medical_record(record_id):
+    if _is_patient():
+        return jsonify({
+            "error": "Patient accounts cannot update medical records"
+        }), 403
+
     data = request.get_json(silent=True) or {}
 
     try:
@@ -296,6 +358,11 @@ def update_medical_record(record_id):
 @hospital_access_required
 @permission_required("medical_records.update")
 def finalize_medical_record(record_id):
+    if _is_patient():
+        return jsonify({
+            "error": "Patient accounts cannot finalize medical records"
+        }), 403
+
     try:
         existing_record = MedicalRecordService.get_record(
             record_id,
