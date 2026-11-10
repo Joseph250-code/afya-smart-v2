@@ -1,4 +1,3 @@
-
 from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, jsonify, request, g, current_app
@@ -44,10 +43,16 @@ def _current_patient():
     if not isinstance(patient, dict):
         return None
 
-    if str(patient.get("profile_id")) != str(_user_id()):
+    user_id = _user_id()
+    hospital_id = getattr(g, "current_hospital_id", None)
+
+    if not user_id or not hospital_id:
         return None
 
-    if str(patient.get("hospital_id")) != str(g.current_hospital_id):
+    if str(patient.get("profile_id")) != str(user_id):
+        return None
+
+    if str(patient.get("hospital_id")) != str(hospital_id):
         return None
 
     if patient.get("patient_status") != "active":
@@ -116,7 +121,7 @@ def _role_codes():
     return {
         str(role.get("code")).strip().lower()
         for role in (response.data or [])
-        if role.get("code")
+        if isinstance(role, dict) and role.get("code")
     }
 
 
@@ -131,6 +136,9 @@ def _has_hospital_financial_access():
         return True
 
     permissions = getattr(g, "current_permissions", set()) or set()
+
+    if not isinstance(permissions, (set, list, tuple)):
+        permissions = set()
 
     return bool({
         "payments.view",
@@ -206,6 +214,8 @@ def _patient_invoices():
         _limit(),
     )
 
+    # Enforce the active hospital-specific patient record again
+    # before returning any invoice data.
     return [
         invoice
         for invoice in (invoices or [])
@@ -296,7 +306,7 @@ def list_invoices():
                 limit=_limit(),
             )
         else:
-            # Ignore client-supplied patient IDs for patient accounts.
+            # Patient accounts cannot select another patient's ID.
             invoices = _patient_invoices()
 
         return _success({
