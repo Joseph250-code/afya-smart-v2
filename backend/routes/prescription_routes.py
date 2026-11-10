@@ -1,3 +1,4 @@
+
 from flask import Blueprint, request, jsonify, g, current_app
 
 from ..services.prescription_service import PrescriptionService
@@ -6,15 +7,10 @@ from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
 
 
-# URL prefix is registered centrally in backend/__init__.py
 prescription_bp = Blueprint("prescriptions", __name__)
 
 
 def _current_user_id():
-    """
-    Return the authenticated user's Supabase profile ID.
-    Supports both object-based and dictionary-based user contexts.
-    """
     user_id = getattr(g, "current_user_id", None)
 
     if user_id:
@@ -49,6 +45,35 @@ def _request_data():
     return data
 
 
+def _is_patient():
+    return getattr(g, "current_access_type", None) == "patient"
+
+
+def _current_patient_id():
+    patient = getattr(g, "current_patient", None)
+
+    if not isinstance(patient, dict):
+        return None
+
+    if str(patient.get("hospital_id")) != str(g.current_hospital_id):
+        return None
+
+    if patient.get("patient_status") != "active":
+        return None
+
+    return patient.get("id")
+
+
+def _patient_owns_prescription(prescription):
+    patient_id = _current_patient_id()
+
+    return bool(
+        patient_id
+        and prescription
+        and str(prescription.get("patient_id")) == str(patient_id)
+    )
+
+
 @prescription_bp.get("/", strict_slashes=False)
 @authentication_required
 @hospital_access_required
@@ -63,13 +88,34 @@ def list_prescriptions():
                 "error": "Invalid pagination values"
             }), 400
 
+        if _is_patient():
+            patient_id = _current_patient_id()
+
+            if not patient_id:
+                return jsonify({
+                    "error": "Active patient registration is required."
+                }), 403
+
+            # Ignore any patient_id supplied by the frontend.
+            requested_patient_id = patient_id
+
+        else:
+            requested_patient_id = request.args.get("patient_id")
+
         prescriptions = PrescriptionService.list_prescriptions(
             hospital_id=g.current_hospital_id,
-            patient_id=request.args.get("patient_id"),
+            patient_id=requested_patient_id,
             prescription_status=request.args.get("status"),
             limit=limit,
             offset=offset,
         )
+
+        if _is_patient():
+            prescriptions = [
+                prescription
+                for prescription in prescriptions
+                if _patient_owns_prescription(prescription)
+            ]
 
         return jsonify({
             "prescriptions": prescriptions,
@@ -107,6 +153,11 @@ def get_prescription(prescription_id):
                 "error": "Prescription not found"
             }), 404
 
+        if _is_patient() and not _patient_owns_prescription(prescription):
+            return jsonify({
+                "error": "Prescription not found"
+            }), 404
+
         return jsonify({
             "prescription": prescription
         }), 200
@@ -132,6 +183,11 @@ def get_prescription(prescription_id):
 @permission_required("prescriptions.create")
 def create_prescription():
     try:
+        if _is_patient():
+            return jsonify({
+                "error": "Patient accounts cannot create prescriptions"
+            }), 403
+
         data = _request_data()
 
         required_fields = [
@@ -188,6 +244,11 @@ def create_prescription():
 @hospital_access_required
 @permission_required("prescriptions.create")
 def issue_prescription(prescription_id):
+    if _is_patient():
+        return jsonify({
+            "error": "Patient accounts cannot issue prescriptions"
+        }), 403
+
     try:
         prescription = PrescriptionService.issue_prescription(
             prescription_id,
@@ -219,6 +280,11 @@ def issue_prescription(prescription_id):
 @hospital_access_required
 @permission_required("prescriptions.create")
 def cancel_prescription(prescription_id):
+    if _is_patient():
+        return jsonify({
+            "error": "Patient accounts cannot cancel prescriptions"
+        }), 403
+
     try:
         data = _request_data()
 
