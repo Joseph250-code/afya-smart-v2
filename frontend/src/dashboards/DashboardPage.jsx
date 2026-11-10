@@ -12,6 +12,7 @@ import {
   Activity,
   Building2,
   CalendarDays,
+  ClipboardCheck,
   ClipboardList,
   CreditCard,
   FileText,
@@ -224,6 +225,11 @@ const navigationByRole = {
       icon: Users
     },
     {
+      label: "Patient Registration Requests",
+      path: "patient-registration-requests",
+      icon: ClipboardCheck
+    },
+    {
       label: "Medical records",
       path: "records",
       icon: FileText
@@ -337,6 +343,42 @@ function DashboardOverview({
           <strong>Role:</strong>{" "}
           {roleNames[role] || "Member"}
         </p>
+      </div>
+    </section>
+  );
+}
+
+/* =========================================================
+   PATIENT REGISTRATION REQUESTS
+   Temporary page until the API-backed approval module
+   is connected.
+   ========================================================= */
+
+function PatientRegistrationRequestsPage() {
+  return (
+    <section className="module-page">
+      <div className="dashboard-page-heading">
+        <div>
+          <h1>Patient Registration Requests</h1>
+          <p>
+            Review requests from patients who want to join your hospital.
+          </p>
+        </div>
+      </div>
+
+      <div className="module-panel">
+        <div className="dashboard-empty-state">
+          <ClipboardCheck size={28} />
+
+          <strong>Registration request management</strong>
+
+          <span>
+            This section is ready for the patient registration
+            approval workflow. Pending requests, patient details,
+            emergency contacts, and approval actions will appear here
+            once the backend integration is connected.
+          </span>
+        </div>
       </div>
     </section>
   );
@@ -553,10 +595,7 @@ export default function DashboardPage() {
                 role === "patient" ? (
                   <HospitalRegistration />
                 ) : (
-                  <Navigate
-                    to="/dashboard"
-                    replace
-                  />
+                  <Navigate to="/dashboard" replace />
                 )
               }
             />
@@ -598,6 +637,18 @@ export default function DashboardPage() {
               element={<BillingModule />}
             />
 
+            {/* Patient registration approvals */}
+            <Route
+              path="patient-registration-requests"
+              element={
+                role === "hospital_admin" ? (
+                  <PatientRegistrationRequestsPage />
+                ) : (
+                  <Navigate to="/unauthorized" replace />
+                )
+              }
+            />
+
             {/* Hospital administration */}
             <Route
               path="administration"
@@ -605,10 +656,7 @@ export default function DashboardPage() {
                 role === "hospital_admin" ? (
                   <HospitalAdministrationModule />
                 ) : (
-                  <Navigate
-                    to="/dashboard"
-                    replace
-                  />
+                  <Navigate to="/unauthorized" replace />
                 )
               }
             />
@@ -620,10 +668,7 @@ export default function DashboardPage() {
                 role === "platform_admin" ? (
                   <PlatformAdminModule />
                 ) : (
-                  <Navigate
-                    to="/dashboard"
-                    replace
-                  />
+                  <Navigate to="/unauthorized" replace />
                 )
               }
             />
@@ -632,10 +677,7 @@ export default function DashboardPage() {
             <Route
               path="*"
               element={
-                <Navigate
-                  to="/dashboard"
-                  replace
-                />
+                <Navigate to="/dashboard" replace />
               }
             />
           </Routes>
