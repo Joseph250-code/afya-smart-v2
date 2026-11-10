@@ -6,25 +6,10 @@ from flask import jsonify, g, current_app
 from ..extensions import get_supabase_admin
 
 
-# Patient-facing permissions.
-# These grant read access only, never staff management privileges.
 PATIENT_READ_PERMISSIONS = {
     "medical_records.view",
-    "medical-records.view",
-    "records.view",
-    "medical_records.read",
-    "records.read",
-
     "prescriptions.view",
-    "prescription.view",
-    "prescriptions.read",
-
     "payments.view",
-    "billing.view",
-    "invoices.view",
-    "payments.read",
-    "billing.read",
-    "invoices.read",
 }
 
 
@@ -35,22 +20,7 @@ def _error(message, status):
     }), status
 
 
-def _is_patient_permission(permission_code):
-    return permission_code in PATIENT_READ_PERMISSIONS
-
-
-def _verify_patient_access(
-    permission_code,
-    user_id,
-    hospital_id
-):
-    """
-    Verify patient-level access without assigning a staff role.
-
-    The patient must have an active patient record belonging
-    to the selected hospital.
-    """
-
+def _verify_patient_access(permission_code, user_id, hospital_id):
     patient = getattr(g, "current_patient", None)
 
     if not isinstance(patient, dict):
@@ -77,21 +47,29 @@ def _verify_patient_access(
             403
         )
 
-    if not _is_patient_permission(permission_code):
+    patient_id = patient.get("id")
+
+    if not patient_id:
+        return _error(
+            "Patient registration could not be verified.",
+            403
+        )
+
+    if permission_code not in PATIENT_READ_PERMISSIONS:
         return _error(
             "This action requires staff permissions.",
             403
         )
 
-    # Record patient-specific context for downstream routes
-    # and services. They must use this patient ID to restrict
-    # records, invoices and prescriptions to this patient.
-    g.current_patient_id = patient.get("id")
+    # Reconfirm patient context for every protected request.
+    g.current_patient_id = patient_id
     g.current_role_ids = []
-    g.current_permissions = {
-        permission_code
-    }
+    g.current_permissions = {permission_code}
     g.current_access_type = "patient"
+
+    # Patient accounts must never be treated as staff.
+    g.current_memberships = []
+    g.current_membership = None
 
     return None
 
@@ -113,17 +91,8 @@ def permission_required(permission_code):
         @wraps(function)
         def decorated(*args, **kwargs):
 
-            user_id = getattr(
-                g,
-                "current_user_id",
-                None
-            )
-
-            hospital_id = getattr(
-                g,
-                "current_hospital_id",
-                None
-            )
+            user_id = getattr(g, "current_user_id", None)
+            hospital_id = getattr(g, "current_hospital_id", None)
 
             if not user_id:
                 return _error(
@@ -143,14 +112,8 @@ def permission_required(permission_code):
                 None
             )
 
-            # -------------------------------------------------
             # PATIENT ACCESS
-            # -------------------------------------------------
-            # Patients do not have staff role IDs. Their access
-            # is verified using their active hospital patient
-            # registration instead.
             if access_type == "patient":
-
                 patient_error = _verify_patient_access(
                     permission_code,
                     user_id,
@@ -162,11 +125,7 @@ def permission_required(permission_code):
 
                 return function(*args, **kwargs)
 
-            # -------------------------------------------------
             # STAFF ACCESS
-            # -------------------------------------------------
-            # Existing hospital staff authorization remains
-            # unchanged.
             memberships = getattr(
                 g,
                 "current_memberships",
@@ -233,7 +192,6 @@ def permission_required(permission_code):
                 permission_ids = set()
 
                 if overridden_role_ids:
-
                     local_assignments = (
                         database
                         .table("hospital_role_permissions")
@@ -260,7 +218,6 @@ def permission_required(permission_code):
                 ]
 
                 if global_role_ids:
-
                     global_assignments = (
                         database
                         .table("role_permissions")
@@ -306,10 +263,9 @@ def permission_required(permission_code):
                     )
                 }
 
-                # Preserve the hospital administrator billing
-                # visibility exception.
+                # Preserve the existing hospital administrator
+                # billing visibility exception.
                 if permission_code == "payments.view":
-
                     role_rows = (
                         database
                         .table("roles")
@@ -320,14 +276,11 @@ def permission_required(permission_code):
                     )
 
                     if any(
-                        str(
-                            row.get("code", "")
-                        ).strip().lower() == "hospital_admin"
+                        str(row.get("code", "")).strip().lower()
+                        == "hospital_admin"
                         for row in role_rows
                     ):
-                        available_permissions.add(
-                            "payments.view"
-                        )
+                        available_permissions.add("payments.view")
 
                 if permission_code not in available_permissions:
                     return _error(
@@ -340,7 +293,6 @@ def permission_required(permission_code):
                 g.current_access_type = "staff"
 
             except Exception:
-
                 current_app.logger.exception(
                     "Permission verification failed."
                 )
