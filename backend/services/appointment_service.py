@@ -1,4 +1,3 @@
-
 from datetime import date, datetime
 from decimal import Decimal
 from uuid import uuid4
@@ -388,7 +387,6 @@ class AppointmentService:
 
         patient = AppointmentService._single(patient_response)
         if not patient or not patient.get("profile_id"):
-            # The invoice remains valid even if notification delivery fails.
             return False
 
         balance = invoice.get("balance_due")
@@ -421,8 +419,6 @@ class AppointmentService:
             )
             return True
         except Exception:
-            # Do not undo a valid appointment/invoice because an alert failed.
-            # The dashboard must still load the invoice from billing records.
             import logging
             logging.getLogger(__name__).exception(
                 "Invoice-ready notification could not be created."
@@ -461,16 +457,16 @@ class AppointmentService:
                 f"to {new_status}."
             )
 
-        if (
-            new_status == "completed"
-            and appointment.get("payment_status") not in {"paid", "waived"}
-        ):
-            raise ValueError(
-                "Payment must be completed or waived before completing "
-                "the appointment."
-            )
-
+        # Clinical completion is independent from billing settlement.
+        # An unpaid invoice remains outstanding until a verified payment
+        # callback settles it; completing care must never alter payment data.
         update_data = {"status": new_status}
+        if new_status == "completed":
+            if not updated_by:
+                raise ValueError(
+                    "The authenticated staff profile is required to complete an appointment."
+                )
+            update_data["completed_by"] = updated_by
         if new_status == "cancelled":
             update_data["cancellation_reason"] = cancellation_reason
 
@@ -540,7 +536,6 @@ class AppointmentService:
                         },
                     )
                 except Exception:
-                    # Restore pending status if billing fails.
                     client.table("appointments").update({
                         "status": "pending"
                     }).eq("id", appointment_id).eq(
@@ -558,8 +553,6 @@ class AppointmentService:
             updated["amount_due"] = invoice.get("balance_due")
             updated["currency"] = invoice.get("currency", "KES")
 
-            # The DB trigger handles generic appointment status alerts.
-            # This sends the invoice-specific alert after billing succeeds.
             AppointmentService._notify_patient_invoice_ready(
                 appointment, hospital_id, invoice
             )
