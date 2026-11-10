@@ -16,10 +16,7 @@ from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
 
 
-payment_bp = Blueprint(
-    "payments",
-    __name__,
-)
+payment_bp = Blueprint("payments", __name__)
 
 
 def success(data, message="Request completed successfully", status=200):
@@ -34,6 +31,7 @@ def failure(message, status=400):
     return jsonify({
         "success": False,
         "message": str(message),
+        "data": None,
     }), status
 
 
@@ -58,42 +56,8 @@ def current_user():
     return None
 
 
-def extract_role_code(membership):
-    if not membership:
-        return None
-
-    if isinstance(membership, dict):
-        role_code = membership.get("role_code")
-
-        if role_code:
-            return role_code
-
-        role = membership.get("role")
-
-        if isinstance(role, dict):
-            return role.get("code")
-
-        if isinstance(role, str):
-            return role
-
-    role_code = getattr(membership, "role_code", None)
-
-    if role_code:
-        return role_code
-
-    role = getattr(membership, "role", None)
-
-    if isinstance(role, dict):
-        return role.get("code")
-
-    if isinstance(role, str):
-        return role
-
-    return getattr(role, "code", None) if role else None
-
-
 def has_hospital_financial_access():
-    """Use the verified permission context, not a hospital-admin-only shortcut."""
+    """Check the authenticated user's hospital financial permissions."""
     memberships = getattr(g, "current_memberships", []) or []
 
     role_ids = list({
@@ -105,9 +69,13 @@ def has_hospital_financial_access():
     if not role_ids:
         return False
 
+    supabase = get_supabase_admin()
+
+    if supabase is None:
+        return False
+
     response = (
-        get_supabase_admin()
-        .table("roles")
+        supabase.table("roles")
         .select("id,code")
         .in_("id", role_ids)
         .execute()
@@ -137,7 +105,7 @@ def request_data():
 
     if not isinstance(data, dict):
         raise ValueError(
-            "Request body must be a valid JSON object"
+            "Request body must be a valid JSON object."
         )
 
     return data
@@ -146,13 +114,13 @@ def request_data():
 def require_identity():
     if not current_user():
         return failure(
-            "Authenticated user could not be identified",
+            "Authenticated user could not be identified.",
             401,
         )
 
     if not current_hospital():
         return failure(
-            "Hospital context is missing",
+            "Hospital context is missing.",
             403,
         )
 
@@ -183,7 +151,7 @@ def create_my_payment():
             and str(supplied_patient) != str(current_user())
         ):
             return failure(
-                "You can only create payments for your own account",
+                "You can only create payments for your own account.",
                 403,
             )
 
@@ -194,7 +162,7 @@ def create_my_payment():
 
         if not payment_method:
             return failure(
-                "Payment method is required",
+                "Payment method is required.",
                 400,
             )
 
@@ -210,16 +178,17 @@ def create_my_payment():
 
         if str(payment.get("patient_profile_id")) != str(current_user()):
             current_app.logger.error(
-                "Patient payment ownership validation failed"
+                "Patient payment ownership validation failed."
             )
+
             return failure(
-                "Unable to create payment",
+                "Unable to create payment.",
                 500,
             )
 
         return success(
             payment,
-            "Payment created",
+            "Payment created successfully.",
             201,
         )
 
@@ -228,10 +197,11 @@ def create_my_payment():
 
     except Exception:
         current_app.logger.exception(
-            "Unable to create patient payment"
+            "Unable to create patient payment."
         )
+
         return failure(
-            "Unable to create payment",
+            "Unable to create payment.",
             500,
         )
 
@@ -256,7 +226,7 @@ def list_my_payments():
 
         return success(
             rows,
-            "Your payments retrieved successfully",
+            "Your payments retrieved successfully.",
         )
 
     except ValueError as error:
@@ -264,10 +234,11 @@ def list_my_payments():
 
     except Exception:
         current_app.logger.exception(
-            "Unable to retrieve patient payments"
+            "Unable to retrieve patient payments."
         )
+
         return failure(
-            "Unable to retrieve your payments",
+            "Unable to retrieve your payments.",
             500,
         )
 
@@ -290,7 +261,7 @@ def get_my_payment(payment_id):
 
         if str(payment.get("patient_profile_id")) != str(current_user()):
             return failure(
-                "Payment not found",
+                "Payment not found.",
                 404,
             )
 
@@ -298,16 +269,17 @@ def get_my_payment(payment_id):
 
     except ValueError:
         return failure(
-            "Payment not found",
+            "Payment not found.",
             404,
         )
 
     except Exception:
         current_app.logger.exception(
-            "Unable to retrieve patient payment"
+            "Unable to retrieve patient payment."
         )
+
         return failure(
-            "Unable to retrieve payment",
+            "Unable to retrieve payment.",
             500,
         )
 
@@ -334,7 +306,7 @@ def initiate_my_stk_push(payment_id):
 
         return success(
             result,
-            "M-Pesa payment prompt initiated",
+            "M-Pesa payment prompt initiated.",
         )
 
     except ValueError as error:
@@ -342,10 +314,11 @@ def initiate_my_stk_push(payment_id):
 
     except Exception:
         current_app.logger.exception(
-            "Unable to initiate patient M-Pesa STK Push"
+            "Unable to initiate patient M-Pesa STK Push."
         )
+
         return failure(
-            "Unable to initiate M-Pesa payment",
+            "Unable to initiate M-Pesa payment.",
             500,
         )
 
@@ -373,7 +346,7 @@ def create_payment():
 
         return success(
             payment,
-            "Payment created",
+            "Payment created successfully.",
             201,
         )
 
@@ -382,10 +355,11 @@ def create_payment():
 
     except Exception:
         current_app.logger.exception(
-            "Unable to create staff payment"
+            "Unable to create staff payment."
         )
+
         return failure(
-            "Unable to create payment",
+            "Unable to create payment.",
             500,
         )
 
@@ -420,10 +394,11 @@ def list_payments():
 
     except Exception:
         current_app.logger.exception(
-            "Unable to retrieve hospital payments"
+            "Unable to retrieve hospital payments."
         )
+
         return failure(
-            "Unable to retrieve payments",
+            "Unable to retrieve payments.",
             500,
         )
 
@@ -447,7 +422,7 @@ def get_payment(payment_id):
         if not has_hospital_financial_access():
             if str(payment.get("patient_profile_id")) != str(current_user()):
                 return failure(
-                    "Payment not found",
+                    "Payment not found.",
                     404,
                 )
 
@@ -455,16 +430,17 @@ def get_payment(payment_id):
 
     except ValueError:
         return failure(
-            "Payment not found",
+            "Payment not found.",
             404,
         )
 
     except Exception:
         current_app.logger.exception(
-            "Unable to retrieve payment"
+            "Unable to retrieve payment."
         )
+
         return failure(
-            "Unable to retrieve payment",
+            "Unable to retrieve payment.",
             500,
         )
 
@@ -492,7 +468,7 @@ def initiate_stk_push(payment_id):
 
         return success(
             result,
-            "M-Pesa payment prompt initiated",
+            "M-Pesa payment prompt initiated.",
         )
 
     except ValueError as error:
@@ -500,10 +476,11 @@ def initiate_stk_push(payment_id):
 
     except Exception:
         current_app.logger.exception(
-            "Unable to initiate staff M-Pesa STK Push"
+            "Unable to initiate staff M-Pesa STK Push."
         )
+
         return failure(
-            "Unable to initiate M-Pesa payment",
+            "Unable to initiate M-Pesa payment.",
             500,
         )
 
@@ -520,12 +497,15 @@ def mpesa_callback():
 
     received_token = request.args.get("token", "")
 
-    if not configured_token or not hmac.compare_digest(
-        str(configured_token),
-        str(received_token),
+    if (
+        not configured_token
+        or not hmac.compare_digest(
+            str(configured_token),
+            str(received_token),
+        )
     ):
         return failure(
-            "Unauthorized callback",
+            "Unauthorized callback.",
             401,
         )
 
@@ -533,7 +513,7 @@ def mpesa_callback():
 
     if not isinstance(callback, dict):
         return failure(
-            "Invalid callback payload",
+            "Invalid callback payload.",
             400,
         )
 
@@ -544,7 +524,7 @@ def mpesa_callback():
             "ResultCode": 0,
             "ResultDesc": result.get(
                 "message",
-                "Callback processed",
+                "Callback processed.",
             ),
         }), 200
 
@@ -556,17 +536,17 @@ def mpesa_callback():
 
         return jsonify({
             "ResultCode": 1,
-            "ResultDesc": "Callback could not be processed",
+            "ResultDesc": "Callback could not be processed.",
         }), 200
 
     except Exception:
         current_app.logger.exception(
-            "M-Pesa callback processing failed"
+            "M-Pesa callback processing failed."
         )
 
         return jsonify({
             "ResultCode": 1,
-            "ResultDesc": "Internal callback processing error",
+            "ResultDesc": "Internal callback processing error.",
         }), 200
 
 
@@ -596,7 +576,7 @@ def confirm_cash_payment(payment_id):
 
         return success(
             result,
-            "Cash payment confirmed",
+            "Cash payment confirmed and recorded.",
         )
 
     except ValueError as error:
@@ -604,10 +584,11 @@ def confirm_cash_payment(payment_id):
 
     except Exception:
         current_app.logger.exception(
-            "Unable to confirm cash payment"
+            "Unable to confirm cash payment."
         )
+
         return failure(
-            "Unable to confirm cash payment",
+            "Unable to confirm cash payment.",
             500,
         )
 
@@ -634,7 +615,7 @@ def record_external_payment(payment_id):
 
         return success(
             result,
-            "External payment reference recorded",
+            "External payment reference recorded. Payment remains unverified.",
             201,
         )
 
@@ -643,10 +624,11 @@ def record_external_payment(payment_id):
 
     except Exception:
         current_app.logger.exception(
-            "Unable to record external payment"
+            "Unable to record external payment."
         )
+
         return failure(
-            "Unable to record external payment",
+            "Unable to record external payment.",
             500,
         )
 
@@ -674,7 +656,7 @@ def request_refund(payment_id):
 
         return success(
             refund,
-            "Refund requested",
+            "Refund requested.",
             201,
         )
 
@@ -683,10 +665,11 @@ def request_refund(payment_id):
 
     except Exception:
         current_app.logger.exception(
-            "Unable to request refund"
+            "Unable to request refund."
         )
+
         return failure(
-            "Unable to request refund",
+            "Unable to request refund.",
             500,
         )
 
@@ -714,7 +697,7 @@ def process_refund(refund_id):
 
         return success(
             result,
-            "Refund updated",
+            "Refund updated.",
         )
 
     except ValueError as error:
@@ -722,9 +705,10 @@ def process_refund(refund_id):
 
     except Exception:
         current_app.logger.exception(
-            "Unable to process refund"
+            "Unable to process refund."
         )
+
         return failure(
-            "Unable to update refund",
+            "Unable to update refund.",
             500,
         )
