@@ -102,9 +102,6 @@ def _resolve_hospital_id(
     if len(primary_memberships) == 1:
         return str(primary_memberships[0]["hospital_id"])
 
-    if len(available_hospital_ids) > 1:
-        return None
-
     return None
 
 
@@ -126,14 +123,11 @@ def hospital_access_required(function):
                     503
                 )
 
-            # Staff access continues to use hospital_memberships.
             staff_memberships = _get_active_staff_memberships(
                 database,
                 user_id
             )
 
-            # Patient access is established by an active,
-            # hospital-specific patient record.
             patient_records = _get_active_patient_records(
                 database,
                 user_id
@@ -141,7 +135,7 @@ def hospital_access_required(function):
 
             if not staff_memberships and not patient_records:
                 return _error(
-                    "You do not have an active hospital membership.",
+                    "You do not have an active hospital registration.",
                     403
                 )
 
@@ -173,8 +167,6 @@ def hospital_access_required(function):
                 if str(patient.get("hospital_id")) == hospital_id
             ]
 
-            # The selected hospital must have either an active
-            # staff membership or an active patient record.
             if (
                 not selected_staff_memberships
                 and not selected_patient_records
@@ -206,37 +198,39 @@ def hospital_access_required(function):
                     403
                 )
 
-            # Preserve the existing staff membership context.
-            # Patient records do not receive staff roles or permissions.
             g.current_hospital_id = hospital_id
             g.current_hospital = hospital
-            g.current_patient = (
-                selected_patient_records[0]
-                if selected_patient_records
-                else None
-            )
 
+            # A user who has a genuine staff membership in this
+            # hospital continues through the staff permission system.
             if selected_staff_memberships:
                 g.current_memberships = selected_staff_memberships
                 g.current_membership = selected_staff_memberships[0]
                 g.current_access_type = "staff"
 
-            else:
-                # Patient-level access only. No staff role_id,
-                # staff permissions, or fabricated membership row.
-                patient_access = {
-                    "id": None,
-                    "user_id": user_id,
-                    "hospital_id": hospital_id,
-                    "role_id": None,
-                    "membership_status": "active",
-                    "membership_type": "patient",
-                    "is_primary": False,
-                    "patient_id": selected_patient_records[0]["id"]
-                }
+                # Keep patient context available if the same account
+                # also has a patient registration at this hospital.
+                g.current_patient = (
+                    selected_patient_records[0]
+                    if selected_patient_records
+                    else None
+                )
 
-                g.current_memberships = [patient_access]
-                g.current_membership = patient_access
+                g.current_patient_id = (
+                    selected_patient_records[0].get("id")
+                    if selected_patient_records
+                    else None
+                )
+
+            else:
+                # Patient access is independent of staff memberships.
+                # Never create a fake hospital_memberships record.
+                patient = selected_patient_records[0]
+
+                g.current_memberships = []
+                g.current_membership = None
+                g.current_patient = patient
+                g.current_patient_id = patient.get("id")
                 g.current_access_type = "patient"
 
             return function(*args, **kwargs)
