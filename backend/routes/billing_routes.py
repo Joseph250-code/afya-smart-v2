@@ -44,10 +44,16 @@ def _current_patient():
     if not isinstance(patient, dict):
         return None
 
+    if str(patient.get("profile_id")) != str(_user_id()):
+        return None
+
     if str(patient.get("hospital_id")) != str(g.current_hospital_id):
         return None
 
     if patient.get("patient_status") != "active":
+        return None
+
+    if not patient.get("id"):
         return None
 
     return patient
@@ -59,21 +65,16 @@ def _current_patient_id():
 
 
 def _invoice_belongs_to_current_patient(invoice):
-    patient = _current_patient()
+    patient_id = _current_patient_id()
 
-    if not patient or not isinstance(invoice, dict):
+    if not patient_id or not isinstance(invoice, dict):
         return False
-
-    patient_id = str(patient.get("id"))
-    profile_id = str(patient.get("profile_id"))
 
     invoice_patient_id = invoice.get("patient_id")
 
     if invoice_patient_id is not None:
-        return str(invoice_patient_id) == patient_id
+        return str(invoice_patient_id) == str(patient_id)
 
-    # Support responses that return the related patient instead
-    # of a top-level patient_id.
     related_patient = invoice.get("patients")
 
     if isinstance(related_patient, list):
@@ -84,16 +85,7 @@ def _invoice_belongs_to_current_patient(invoice):
     if not isinstance(related_patient, dict):
         return False
 
-    related_id = related_patient.get("id")
-    related_profile_id = related_patient.get("profile_id")
-
-    return (
-        str(related_id) == patient_id
-        or (
-            related_profile_id is not None
-            and str(related_profile_id) == profile_id
-        )
-    )
+    return str(related_patient.get("id")) == str(patient_id)
 
 
 def _role_codes():
@@ -108,8 +100,13 @@ def _role_codes():
     if not role_ids:
         return set()
 
+    database = get_supabase_admin()
+
+    if database is None:
+        return set()
+
     response = (
-        get_supabase_admin()
+        database
         .table("roles")
         .select("id,code")
         .in_("id", role_ids)
@@ -124,7 +121,7 @@ def _role_codes():
 
 
 def _has_hospital_financial_access():
-    # Patient access must never become hospital-wide financial access.
+    # Patients must never receive hospital-wide financial visibility.
     if _is_patient():
         return False
 
@@ -209,8 +206,6 @@ def _patient_invoices():
         _limit(),
     )
 
-    # Fail closed: never return an invoice unless ownership
-    # can be established from the invoice's patient relationship.
     return [
         invoice
         for invoice in (invoices or [])
@@ -301,7 +296,7 @@ def list_invoices():
                 limit=_limit(),
             )
         else:
-            # Patient IDs supplied by the frontend are ignored.
+            # Ignore client-supplied patient IDs for patient accounts.
             invoices = _patient_invoices()
 
         return _success({
@@ -310,7 +305,7 @@ def list_invoices():
         }, "Invoices retrieved successfully")
 
     except PermissionError as error:
-        return _error(error, 401)
+        return _error(error, 403)
 
     except ValueError as error:
         return _error(error)
@@ -339,7 +334,7 @@ def my_invoices():
         }, "Your invoices retrieved successfully")
 
     except PermissionError as error:
-        return _error(error, 401)
+        return _error(error, 403)
 
     except ValueError as error:
         return _error(error)
@@ -384,7 +379,7 @@ def get_invoice(invoice_id):
         )
 
     except PermissionError as error:
-        return _error(error, 401)
+        return _error(error, 403)
 
     except ValueError as error:
         status = (
@@ -424,7 +419,7 @@ def outstanding_balances():
         )
 
     except PermissionError as error:
-        return _error(error, 401)
+        return _error(error, 403)
 
     except (ValueError, InvalidOperation) as error:
         return _error(error)
