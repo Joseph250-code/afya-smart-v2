@@ -14,7 +14,7 @@ class BillingService:
         "partially_paid",
         "paid",
         "overdue",
-        "cancelled"
+        "cancelled",
     }
 
     VALID_SERVICE_TYPES = {
@@ -23,7 +23,7 @@ class BillingService:
         "laboratory",
         "prescription",
         "pharmacy",
-        "other"
+        "other",
     }
 
     MAX_INVOICE_AMOUNT = Decimal("10000000.00")
@@ -32,7 +32,14 @@ class BillingService:
 
     @staticmethod
     def _client():
-        return get_supabase_admin()
+        client = get_supabase_admin()
+
+        if client is None:
+            raise RuntimeError(
+                "Database connection is unavailable"
+            )
+
+        return client
 
     @staticmethod
     def _single(response):
@@ -53,7 +60,7 @@ class BillingService:
         try:
             amount = Decimal(str(value)).quantize(
                 Decimal("0.01"),
-                rounding=ROUND_HALF_UP
+                rounding=ROUND_HALF_UP,
             )
 
         except (InvalidOperation, TypeError, ValueError):
@@ -63,7 +70,9 @@ class BillingService:
             raise ValueError("Amount cannot be negative")
 
         if amount > BillingService.MAX_INVOICE_AMOUNT:
-            raise ValueError("Monetary amount exceeds the allowed limit")
+            raise ValueError(
+                "Monetary amount exceeds the allowed limit"
+            )
 
         return amount
 
@@ -76,7 +85,9 @@ class BillingService:
             raise ValueError("Invalid result limit")
 
         if limit < 1 or limit > 500:
-            raise ValueError("Result limit must be between 1 and 500")
+            raise ValueError(
+                "Result limit must be between 1 and 500"
+            )
 
         return limit
 
@@ -94,7 +105,10 @@ class BillingService:
     @staticmethod
     def _invoice_number():
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%d")
-        return f"INV-{timestamp}-{token_hex(4).upper()}"
+
+        return (
+            f"INV-{timestamp}-{token_hex(4).upper()}"
+        )
 
     @staticmethod
     def _validate_due_date(value):
@@ -110,11 +124,13 @@ class BillingService:
             normalized = value.replace("Z", "+00:00")
             parsed = datetime.fromisoformat(normalized)
 
-        except ValueError:
+        except (ValueError, TypeError):
             raise ValueError("Invalid invoice due date")
 
         if parsed.tzinfo is None:
-            raise ValueError("Invoice due date must include a timezone")
+            raise ValueError(
+                "Invoice due date must include a timezone"
+            )
 
         return parsed.astimezone(timezone.utc).isoformat()
 
@@ -122,7 +138,7 @@ class BillingService:
     def _patient(hospital_id, patient_id):
         patient_id = BillingService._uuid(
             patient_id,
-            "patient_id"
+            "patient_id",
         )
 
         response = (
@@ -140,10 +156,14 @@ class BillingService:
         patient = BillingService._single(response)
 
         if not patient:
-            raise ValueError("Patient not found in this hospital")
+            raise ValueError(
+                "Patient not found in this hospital"
+            )
 
         if patient.get("patient_status") != "active":
-            raise ValueError("Patient account is not active")
+            raise ValueError(
+                "Patient account is not active"
+            )
 
         return patient
 
@@ -151,7 +171,7 @@ class BillingService:
     def _invoice(hospital_id, invoice_id):
         invoice_id = BillingService._uuid(
             invoice_id,
-            "invoice_id"
+            "invoice_id",
         )
 
         response = (
@@ -188,10 +208,14 @@ class BillingService:
     @staticmethod
     def _calculate_items(items):
         if not isinstance(items, list) or not items:
-            raise ValueError("At least one invoice item is required")
+            raise ValueError(
+                "At least one invoice item is required"
+            )
 
         if len(items) > BillingService.MAX_INVOICE_ITEMS:
-            raise ValueError("An invoice cannot contain more than 100 items")
+            raise ValueError(
+                "An invoice cannot contain more than 100 items"
+            )
 
         calculated = []
         subtotal = Decimal("0.00")
@@ -214,7 +238,9 @@ class BillingService:
             ).strip().lower()
 
             if service_type not in BillingService.VALID_SERVICE_TYPES:
-                raise ValueError("Invalid invoice service type")
+                raise ValueError(
+                    "Invalid invoice service type"
+                )
 
             try:
                 quantity = Decimal(
@@ -222,42 +248,56 @@ class BillingService:
                 )
 
             except (InvalidOperation, TypeError, ValueError):
-                raise ValueError("Invalid invoice quantity")
+                raise ValueError(
+                    "Invalid invoice quantity"
+                )
 
             if not quantity.is_finite() or quantity <= 0:
-                raise ValueError("Invoice quantity must be positive")
+                raise ValueError(
+                    "Invoice quantity must be positive"
+                )
 
             if quantity > BillingService.MAX_QUANTITY:
-                raise ValueError("Invoice quantity exceeds the allowed limit")
+                raise ValueError(
+                    "Invoice quantity exceeds the allowed limit"
+                )
 
             unit_price = BillingService._money(
                 item.get("unit_price")
             )
 
             if unit_price <= 0:
-                raise ValueError("Unit price must be positive")
+                raise ValueError(
+                    "Unit price must be positive"
+                )
 
             line_total = (
                 quantity * unit_price
             ).quantize(
                 Decimal("0.01"),
-                rounding=ROUND_HALF_UP
+                rounding=ROUND_HALF_UP,
             )
 
             if not line_total.is_finite():
-                raise ValueError("Invalid invoice line total")
+                raise ValueError(
+                    "Invalid invoice line total"
+                )
 
             subtotal += line_total
 
             if subtotal > BillingService.MAX_INVOICE_AMOUNT:
-                raise ValueError("Invoice subtotal exceeds the allowed limit")
+                raise ValueError(
+                    "Invoice subtotal exceeds the allowed limit"
+                )
 
-            reference_id = item.get("service_reference_id")
+            reference_id = item.get(
+                "service_reference_id"
+            )
 
             if reference_id:
                 reference_id = BillingService._uuid(
                     reference_id,
-                    "service_reference_id"
+                    "service_reference_id",
                 )
 
             calculated.append({
@@ -266,7 +306,7 @@ class BillingService:
                 "description": description,
                 "quantity": float(quantity),
                 "unit_price": float(unit_price),
-                "line_total": float(line_total)
+                "line_total": float(line_total),
             })
 
         return calculated, subtotal
@@ -274,17 +314,23 @@ class BillingService:
     @staticmethod
     def create_invoice(hospital_id, user_id, data):
         if not isinstance(data, dict):
-            raise ValueError("Invoice data must be a valid object")
+            raise ValueError(
+                "Invoice data must be a valid object"
+            )
 
         if not hospital_id:
-            raise ValueError("Hospital identification is required")
+            raise ValueError(
+                "Hospital identification is required"
+            )
 
         if not user_id:
-            raise ValueError("Authenticated user is required")
+            raise ValueError(
+                "Authenticated user is required"
+            )
 
         patient = BillingService._patient(
             hospital_id,
-            data.get("patient_id")
+            data.get("patient_id"),
         )
 
         items, subtotal = BillingService._calculate_items(
@@ -298,10 +344,14 @@ class BillingService:
         total = subtotal + tax_amount
 
         if total <= 0:
-            raise ValueError("Invoice total must be positive")
+            raise ValueError(
+                "Invoice total must be positive"
+            )
 
         if total > BillingService.MAX_INVOICE_AMOUNT:
-            raise ValueError("Invoice total exceeds the allowed limit")
+            raise ValueError(
+                "Invoice total exceeds the allowed limit"
+            )
 
         description = data.get("description")
 
@@ -309,7 +359,9 @@ class BillingService:
             description = str(description).strip() or None
 
             if description and len(description) > 1000:
-                raise ValueError("Invoice description is too long")
+                raise ValueError(
+                    "Invoice description is too long"
+                )
 
         due_at = BillingService._validate_due_date(
             data.get("due_at")
@@ -331,7 +383,7 @@ class BillingService:
             "balance_due": float(total),
             "description": description,
             "due_at": due_at,
-            "created_by": user_id
+            "created_by": user_id,
         }
 
         response = (
@@ -344,7 +396,9 @@ class BillingService:
         invoice = BillingService._single(response)
 
         if not invoice:
-            raise RuntimeError("Unable to create invoice")
+            raise RuntimeError(
+                "Unable to create invoice"
+            )
 
         invoice_id = invoice["id"]
 
@@ -353,7 +407,7 @@ class BillingService:
                 {
                     **item,
                     "hospital_id": hospital_id,
-                    "invoice_id": invoice_id
+                    "invoice_id": invoice_id,
                 }
                 for item in items
             ]
@@ -367,7 +421,7 @@ class BillingService:
 
             saved_items = BillingService._items(
                 hospital_id,
-                invoice_id
+                invoice_id,
             )
 
             if len(saved_items) != len(items):
@@ -381,7 +435,7 @@ class BillingService:
                 .update({
                     "invoice_status": "issued",
                     "issued_at": now,
-                    "updated_at": now
+                    "updated_at": now,
                 })
                 .eq("id", invoice_id)
                 .eq("hospital_id", hospital_id)
@@ -389,12 +443,18 @@ class BillingService:
                 .execute()
             )
 
-            saved_invoice = BillingService._single(issued)
+            saved_invoice = BillingService._single(
+                issued
+            )
 
             if not saved_invoice:
-                raise RuntimeError("Unable to issue invoice")
+                raise RuntimeError(
+                    "Unable to issue invoice"
+                )
 
         except Exception:
+            # Remove only the incomplete draft invoice and its items.
+            # Issued invoices are never deleted by this rollback.
             try:
                 (
                     client
@@ -422,7 +482,7 @@ class BillingService:
 
         return BillingService.get_invoice(
             hospital_id,
-            invoice_id
+            invoice_id,
         )
 
     @staticmethod
@@ -430,15 +490,19 @@ class BillingService:
         hospital_id,
         patient_id=None,
         invoice_status=None,
-        limit=100
+        limit=100,
     ):
         limit = BillingService._limit(limit)
 
         if invoice_status:
-            invoice_status = str(invoice_status).strip().lower()
+            invoice_status = str(
+                invoice_status
+            ).strip().lower()
 
             if invoice_status not in BillingService.VALID_INVOICE_STATUSES:
-                raise ValueError("Invalid invoice status")
+                raise ValueError(
+                    "Invalid invoice status"
+                )
 
         query = (
             BillingService._client()
@@ -452,15 +516,18 @@ class BillingService:
         if patient_id:
             patient_id = BillingService._uuid(
                 patient_id,
-                "patient_id"
+                "patient_id",
             )
 
-            query = query.eq("patient_id", patient_id)
+            query = query.eq(
+                "patient_id",
+                patient_id,
+            )
 
         if invoice_status:
             query = query.eq(
                 "invoice_status",
-                invoice_status
+                invoice_status,
             )
 
         return query.execute().data or []
@@ -469,10 +536,12 @@ class BillingService:
     def get_patient_invoices(
         hospital_id,
         user_id,
-        limit=100
+        limit=100,
     ):
         if not user_id:
-            raise ValueError("Patient profile identification is required")
+            raise ValueError(
+                "Patient profile identification is required"
+            )
 
         limit = BillingService._limit(limit)
 
@@ -482,11 +551,14 @@ class BillingService:
             .select("id")
             .eq("hospital_id", hospital_id)
             .eq("profile_id", user_id)
+            .eq("patient_status", "active")
             .limit(1)
             .execute()
         )
 
-        patient = BillingService._single(patient_response)
+        patient = BillingService._single(
+            patient_response
+        )
 
         if not patient:
             return []
@@ -494,20 +566,22 @@ class BillingService:
         return BillingService.list_invoices(
             hospital_id,
             patient_id=patient["id"],
-            limit=limit
+            limit=limit,
         )
 
     @staticmethod
     def get_invoice(hospital_id, invoice_id):
         invoice = BillingService._invoice(
             hospital_id,
-            invoice_id
+            invoice_id,
         )
 
         patient_response = (
             BillingService._client()
             .table("patients")
-            .select("id, profile_id, patient_number")
+            .select(
+                "id, profile_id, patient_number"
+            )
             .eq("id", invoice["patient_id"])
             .eq("hospital_id", hospital_id)
             .limit(1)
@@ -520,9 +594,13 @@ class BillingService:
 
         invoice["items"] = BillingService._items(
             hospital_id,
-            invoice_id
+            invoice_id,
         )
 
+        # Include payment status so the patient dashboard can show
+        # pending, processing, failed and successful payment attempts.
+        # These records are read-only here. This method never settles
+        # payments or changes invoice balances.
         payment_response = (
             BillingService._client()
             .table("payments")
@@ -535,14 +613,16 @@ class BillingService:
             .execute()
         )
 
-        invoice["payments"] = payment_response.data or []
+        invoice["payments"] = (
+            payment_response.data or []
+        )
 
         return invoice
 
     @staticmethod
     def outstanding_balances(
         hospital_id,
-        patient_id=None
+        patient_id=None,
     ):
         query = (
             BillingService._client()
@@ -553,17 +633,20 @@ class BillingService:
             .eq("hospital_id", hospital_id)
             .in_(
                 "invoice_status",
-                ["issued", "partially_paid", "overdue"]
+                ["issued", "partially_paid", "overdue"],
             )
         )
 
         if patient_id:
             patient_id = BillingService._uuid(
                 patient_id,
-                "patient_id"
+                "patient_id",
             )
 
-            query = query.eq("patient_id", patient_id)
+            query = query.eq(
+                "patient_id",
+                patient_id,
+            )
 
         invoices = (
             query
@@ -574,24 +657,28 @@ class BillingService:
 
         total_outstanding = sum(
             (
-                Decimal(str(invoice.get("balance_due", 0)))
+                Decimal(
+                    str(invoice.get("balance_due", 0))
+                )
                 for invoice in invoices
             ),
-            Decimal("0.00")
+            Decimal("0.00"),
         )
 
         return {
             "count": len(invoices),
-            "total_outstanding": float(total_outstanding),
+            "total_outstanding": float(
+                total_outstanding
+            ),
             "currency": "KES",
-            "invoices": invoices
+            "invoices": invoices,
         }
 
     @staticmethod
     def cancel_invoice(hospital_id, invoice_id):
         invoice = BillingService._invoice(
             hospital_id,
-            invoice_id
+            invoice_id,
         )
 
         if invoice.get("invoice_status") != "issued":
@@ -626,7 +713,7 @@ class BillingService:
             .table("invoices")
             .update({
                 "invoice_status": "cancelled",
-                "updated_at": BillingService._now()
+                "updated_at": BillingService._now(),
             })
             .eq("id", invoice_id)
             .eq("hospital_id", hospital_id)
@@ -636,7 +723,9 @@ class BillingService:
             .execute()
         )
 
-        cancelled = BillingService._single(response)
+        cancelled = BillingService._single(
+            response
+        )
 
         if not cancelled:
             raise ValueError(
@@ -645,5 +734,5 @@ class BillingService:
 
         return BillingService.get_invoice(
             hospital_id,
-            invoice_id
+            invoice_id,
         )
