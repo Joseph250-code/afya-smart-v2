@@ -57,9 +57,8 @@ class PharmacyService:
         Resolve the authenticated user's active membership
         within the selected hospital.
 
-        Pharmacy stock batches, stock movements and dispensing
-        records reference hospital_memberships.id rather than
-        profiles.id.
+        Stock batches, stock movements and dispensing records
+        reference hospital_memberships.id rather than profiles.id.
         """
         response = (
             PharmacyService._client()
@@ -80,6 +79,76 @@ class PharmacyService:
             )
 
         return membership["id"]
+
+    @staticmethod
+    def _get_active_pharmacist_membership_id(
+        hospital_id,
+        user_id
+    ):
+        """
+        Resolve an active membership specifically assigned
+        the hospital pharmacist role.
+
+        The database function independently validates this role
+        as a second security boundary.
+        """
+        client = PharmacyService._client()
+
+        memberships_response = (
+            client
+            .table("hospital_memberships")
+            .select("id, role_id")
+            .eq("hospital_id", hospital_id)
+            .eq("user_id", user_id)
+            .eq("membership_status", "active")
+            .execute()
+        )
+
+        memberships = memberships_response.data or []
+
+        if not memberships:
+            raise ValueError(
+                "No active hospital membership found for this user"
+            )
+
+        role_ids = list({
+            membership["role_id"]
+            for membership in memberships
+            if membership.get("role_id")
+        })
+
+        if not role_ids:
+            raise ValueError(
+                "No role is assigned to this hospital membership"
+            )
+
+        roles_response = (
+            client
+            .table("roles")
+            .select("id, code, role_scope")
+            .in_("id", role_ids)
+            .execute()
+        )
+
+        roles = {
+            role["id"]: role
+            for role in (roles_response.data or [])
+        }
+
+        for membership in memberships:
+            role = roles.get(membership.get("role_id"))
+
+            if (
+                role
+                and role.get("code") == "pharmacist"
+                and role.get("role_scope") == "hospital"
+            ):
+                return membership["id"]
+
+        raise ValueError(
+            "An active hospital pharmacist membership is required "
+            "to dispense prescriptions"
+        )
 
     @staticmethod
     def _validate_date(value, field_name):
@@ -581,8 +650,6 @@ class PharmacyService:
                 "Adjustment reason cannot be empty"
             )
 
-        # pharmacy_stock_movements.performed_by references
-        # hospital_memberships.id.
         membership_id = (
             PharmacyService._get_active_membership_id(
                 hospital_id,
@@ -610,6 +677,18 @@ class PharmacyService:
 
     @staticmethod
     def dispense(hospital_id, user_id, data):
+        """
+        Dispense an issued prescription through the atomic
+        Supabase database function.
+
+        The database function performs the authoritative checks:
+        pharmacist role, appointment completion, verified
+        consultation payment, finalized medical record, stock,
+        medication records and pharmacy invoice creation.
+
+        Pharmacy medicine charges remain outstanding until
+        a separately verified payment is recorded.
+        """
         prescription_id = PharmacyService._required(
             data,
             "prescription_id"
@@ -620,10 +699,8 @@ class PharmacyService:
         if notes is not None:
             notes = str(notes).strip() or None
 
-        # pharmacy_dispenses.dispensed_by references
-        # hospital_memberships.id.
         membership_id = (
-            PharmacyService._get_active_membership_id(
+            PharmacyService._get_active_pharmacist_membership_id(
                 hospital_id,
                 user_id
             )
