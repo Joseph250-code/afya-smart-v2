@@ -21,16 +21,17 @@ class PatientRegistrationService:
         """
         Find an existing hospital-specific patient record.
 
-        This supports safe recovery when a previous approval
-        attempt created the patient but failed to finish
-        updating the registration request.
+        This supports recovery when patient creation succeeded
+        but finalizing the registration request failed.
         """
         client = get_supabase_admin()
 
         response = (
             client
             .table("patients")
-            .select("id, hospital_id, profile_id, patient_number")
+            .select(
+                "id, hospital_id, profile_id, patient_number"
+            )
             .eq("hospital_id", hospital_id)
             .eq("profile_id", profile_id)
             .limit(1)
@@ -43,10 +44,7 @@ class PatientRegistrationService:
         return response.data[0]
 
     @staticmethod
-    def _get_request(
-        request_id,
-        hospital_id
-    ):
+    def _get_request(request_id, hospital_id):
         client = get_supabase_admin()
 
         response = (
@@ -138,17 +136,18 @@ class PatientRegistrationService:
         client = get_supabase_admin()
 
         if not profile_id:
-            raise ValueError("Authenticated profile is required")
+            raise ValueError(
+                "Authenticated profile is required"
+            )
 
         if not hospital_id:
             raise ValueError("Hospital ID is required")
 
-        # Validate exactly three emergency contacts.
         contacts = PatientService.validate_emergency_contacts(
             emergency_contacts
         )
 
-        # Confirm the patient's general account exists.
+        # Confirm the general patient account exists.
         profile_response = (
             client
             .table("profiles")
@@ -159,12 +158,16 @@ class PatientRegistrationService:
         )
 
         if not profile_response.data:
-            raise ValueError("Patient account does not exist")
+            raise ValueError(
+                "Patient account does not exist"
+            )
 
         profile = profile_response.data[0]
 
         if profile.get("account_status") != "active":
-            raise ValueError("Your account is not active")
+            raise ValueError(
+                "Your account is not active"
+            )
 
         # Confirm the hospital is accepting registrations.
         hospital_response = (
@@ -182,7 +185,7 @@ class PatientRegistrationService:
                 "Hospital not found or not accepting registrations"
             )
 
-        # Prevent a patient from registering twice at one hospital.
+        # Prevent duplicate hospital-specific patient records.
         existing_patient = (
             PatientRegistrationService._get_existing_patient(
                 hospital_id,
@@ -195,7 +198,7 @@ class PatientRegistrationService:
                 "You are already registered at this hospital"
             )
 
-        # Prevent duplicate pending applications.
+        # Prevent duplicate pending requests.
         pending_response = (
             client
             .table("patient_registration_requests")
@@ -216,7 +219,11 @@ class PatientRegistrationService:
             "hospital_id": hospital_id,
             "profile_id": profile_id,
             "emergency_contacts": contacts,
-            "notes": notes.strip() if isinstance(notes, str) else None,
+            "notes": (
+                notes.strip()
+                if isinstance(notes, str)
+                else None
+            ),
             "status": "pending"
         }
 
@@ -310,16 +317,16 @@ class PatientRegistrationService:
                 item.get("profile_id")
             )
 
-            # A request with reviewed_at set but still pending
-            # represents an interrupted approval attempt.
-            item["review_in_progress"] = bool(
-                item.get("reviewed_at")
-            )
+            # Pending requests are never marked as processing
+            # through reviewed_by or reviewed_at.
+            item["review_in_progress"] = False
 
-        return requests
+        return PatientRegistrationService._attach_hospital(
+            requests
+        )
 
     # =====================================================
-    # APPROVAL CLAIM
+    # LOAD AND VALIDATE APPROVAL REQUEST
     # =====================================================
 
     @staticmethod
@@ -329,14 +336,16 @@ class PatientRegistrationService:
         reviewer_id
     ):
         """
-        Claim a pending request before creating the patient.
+        Load a pending request before approval.
 
-        reviewed_at is temporarily used as a processing marker.
-        A conditional update ensures that two reviewers cannot
-        simultaneously claim the same unclaimed request.
+        IMPORTANT:
+        Do not write reviewed_by or reviewed_at while the
+        request is pending.
+
+        The database valid_review_state constraint requires
+        review information to be written together with the
+        final approved or rejected status.
         """
-        client = get_supabase_admin()
-
         registration = (
             PatientRegistrationService._get_request(
                 request_id,
@@ -354,79 +363,21 @@ class PatientRegistrationService:
                 "This registration request has already been reviewed"
             )
 
-        existing_reviewer = registration.get("reviewed_by")
-        existing_review_time = registration.get("reviewed_at")
-
-        # Allow the same reviewer to resume an interrupted approval.
-        if existing_review_time:
-            if str(existing_reviewer) != str(reviewer_id):
-                raise ValueError(
-                    "This registration request is currently being "
-                    "processed by another reviewer"
-                )
-
-            return registration
-
-        claim_time = PatientRegistrationService._now()
-
-        claim_response = (
-            client
-            .table("patient_registration_requests")
-            .update({
-                "reviewed_by": reviewer_id,
-                "reviewed_at": claim_time,
-                "updated_at": claim_time
-            })
-            .eq("id", request_id)
-            .eq("hospital_id", hospital_id)
-            .eq("status", "pending")
-            .is_("reviewed_at", "null")
-            .execute()
-        )
-
-        if not claim_response.data:
+        if (
+            registration.get("reviewed_by")
+            or registration.get("reviewed_at")
+        ):
             raise ValueError(
-                "This registration request has already been "
-                "claimed or reviewed. Refresh the request list."
+                "This pending request has inconsistent review information. "
+                "It cannot be approved safely."
             )
 
-        return claim_response.data[0]
+        if not registration.get("profile_id"):
+            raise ValueError(
+                "The registration request has no linked patient profile"
+            )
 
-    # =====================================================
-    # RELEASE FAILED APPROVAL CLAIM
-    # =====================================================
-
-    @staticmethod
-    def _release_approval_claim(
-        request_id,
-        hospital_id,
-        reviewer_id
-    ):
-        """
-        Release a request when patient creation fails and
-        no patient record was created.
-        """
-        client = get_supabase_admin()
-
-        client.table(
-            "patient_registration_requests"
-        ).update({
-            "reviewed_by": None,
-            "reviewed_at": None,
-            "updated_at": PatientRegistrationService._now()
-        }).eq(
-            "id",
-            request_id
-        ).eq(
-            "hospital_id",
-            hospital_id
-        ).eq(
-            "status",
-            "pending"
-        ).eq(
-            "reviewed_by",
-            reviewer_id
-        ).execute()
+        return registration
 
     # =====================================================
     # REJECT REGISTRATION REQUEST
@@ -466,9 +417,12 @@ class PatientRegistrationService:
                 "This registration request has already been reviewed"
             )
 
-        if registration.get("reviewed_at"):
+        if (
+            registration.get("reviewed_by")
+            or registration.get("reviewed_at")
+        ):
             raise ValueError(
-                "This registration request is currently being processed"
+                "This request has inconsistent review information"
             )
 
         now = PatientRegistrationService._now()
@@ -482,6 +436,7 @@ class PatientRegistrationService:
                 "reviewed_at": now,
                 "rejection_reason": rejection_reason.strip(),
                 "patient_id": None,
+                "patient_number": None,
                 "updated_at": now
             })
             .eq("id", request_id)
@@ -493,7 +448,8 @@ class PatientRegistrationService:
 
         if not response.data:
             raise ValueError(
-                "This request has already been claimed or reviewed"
+                "This request has already been reviewed. "
+                "Refresh the request list."
             )
 
         return {
@@ -514,7 +470,19 @@ class PatientRegistrationService:
     ):
         client = get_supabase_admin()
 
-        # Claim the request before attempting patient creation.
+        # Validate the optional patient number before making changes.
+        if patient_number is not None:
+            if (
+                not isinstance(patient_number, str)
+                or not patient_number.strip()
+            ):
+                raise ValueError(
+                    "Invalid patient number"
+                )
+
+            patient_number = patient_number.strip()
+
+        # Load the pending request without changing its review fields.
         registration = (
             PatientRegistrationService._claim_approval(
                 request_id=request_id,
@@ -525,8 +493,7 @@ class PatientRegistrationService:
 
         profile_id = registration["profile_id"]
 
-        # Check whether an earlier attempt already created the
-        # hospital-specific patient record.
+        # Check for a patient created during an earlier attempt.
         existing_patient = (
             PatientRegistrationService._get_existing_patient(
                 hospital_id,
@@ -535,8 +502,6 @@ class PatientRegistrationService:
         )
 
         if existing_patient:
-            # Reuse the existing record instead of creating
-            # a duplicate patient.
             patient_id = existing_patient["id"]
 
             final_patient_number = (
@@ -546,23 +511,16 @@ class PatientRegistrationService:
             if not final_patient_number:
                 raise ValueError(
                     "An existing patient record was found without "
-                    "a patient number. Please resolve that record "
-                    "before approving this request."
+                    "a patient number. Resolve that record before "
+                    "approving this request."
                 )
 
         else:
-            if patient_number is None:
-                final_patient_number = (
-                    "PAT-" + uuid4().hex[:10].upper()
-                )
-            else:
-                if (
-                    not isinstance(patient_number, str)
-                    or not patient_number.strip()
-                ):
-                    raise ValueError("Invalid patient number")
-
-                final_patient_number = patient_number.strip()
+            final_patient_number = (
+                patient_number
+                if patient_number is not None
+                else "PAT-" + uuid4().hex[:10].upper()
+            )
 
             try:
                 patient = PatientService.create_patient(
@@ -583,16 +541,14 @@ class PatientRegistrationService:
 
                 patient_id = patient["id"]
 
-                # Use the actual patient number returned by the service.
                 final_patient_number = patient.get(
                     "patient_number",
                     final_patient_number
                 )
 
             except Exception:
-                # PatientService may have successfully inserted
-                # the patient before a later operation failed.
-                # Check before releasing the approval claim.
+                # Patient creation may have succeeded before a later
+                # operation failed. Check before returning the error.
                 recovered_patient = (
                     PatientRegistrationService._get_existing_patient(
                         hospital_id,
@@ -600,29 +556,23 @@ class PatientRegistrationService:
                     )
                 )
 
-                if recovered_patient:
-                    patient_id = recovered_patient["id"]
-                    final_patient_number = recovered_patient.get(
-                        "patient_number"
-                    )
-
-                    if not final_patient_number:
-                        raise ValueError(
-                            "A patient record was created, but its "
-                            "patient number could not be recovered. "
-                            "The request remains reserved for recovery."
-                        )
-
-                else:
-                    PatientRegistrationService._release_approval_claim(
-                        request_id=request_id,
-                        hospital_id=hospital_id,
-                        reviewer_id=reviewer_id
-                    )
-
+                if not recovered_patient:
                     raise
 
-        # Fetch the full patient record, including contacts.
+                patient_id = recovered_patient["id"]
+
+                final_patient_number = recovered_patient.get(
+                    "patient_number"
+                )
+
+                if not final_patient_number:
+                    raise ValueError(
+                        "A patient record was created, but its patient "
+                        "number could not be recovered. The registration "
+                        "request remains pending for recovery."
+                    )
+
+        # Retrieve the complete patient record, including contacts.
         patient = PatientService.get_patient(
             patient_id,
             hospital_id
@@ -630,13 +580,16 @@ class PatientRegistrationService:
 
         if not patient:
             raise ValueError(
-                "Patient record exists but could not be retrieved. "
-                "The registration request remains reserved for recovery."
+                "The patient record exists but could not be retrieved. "
+                "The registration request remains pending. "
+                "Retry approval using the same reviewer account."
             )
 
-        # Complete the request only after the patient record exists.
         now = PatientRegistrationService._now()
 
+        # Finalize the request in ONE update.
+        # This satisfies valid_review_state because status and
+        # review information are changed together.
         update_response = (
             client
             .table("patient_registration_requests")
@@ -652,13 +605,13 @@ class PatientRegistrationService:
             .eq("id", request_id)
             .eq("hospital_id", hospital_id)
             .eq("status", "pending")
-            .eq("reviewed_by", reviewer_id)
+            .is_("reviewed_at", "null")
             .execute()
         )
 
         if not update_response.data:
-            # Do not delete a valid patient record here. The
-            # request can be recovered by the same reviewer.
+            # Keep the patient record. A subsequent approval attempt
+            # will find and reuse it instead of creating another one.
             raise ValueError(
                 "The patient record exists, but the registration "
                 "request could not be finalized. Refresh and retry "
@@ -689,13 +642,19 @@ class PatientRegistrationService:
             )
 
         if not request_id:
-            raise ValueError("Registration request ID is required")
+            raise ValueError(
+                "Registration request ID is required"
+            )
 
         if not hospital_id:
-            raise ValueError("Hospital ID is required")
+            raise ValueError(
+                "Hospital ID is required"
+            )
 
         if not reviewer_id:
-            raise ValueError("Reviewer identity is required")
+            raise ValueError(
+                "Reviewer identity is required"
+            )
 
         if decision == "rejected":
             return PatientRegistrationService._reject_request(
