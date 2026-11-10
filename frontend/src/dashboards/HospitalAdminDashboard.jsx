@@ -5,7 +5,8 @@ import {
   Pill,
   CreditCard,
   FileText,
-  FlaskConical
+  FlaskConical,
+  ClipboardCheck
 } from "lucide-react";
 
 import RoleDashboard from "./RoleDashboard";
@@ -16,6 +17,7 @@ export default function HospitalAdminDashboard() {
       title="Hospital Administration"
       roleLabel="HOSPITAL MANAGEMENT"
       description="Oversee hospital operations, staff, patients and healthcare services."
+
       metrics={[
         {
           key: "staff",
@@ -42,6 +44,7 @@ export default function HospitalAdminDashboard() {
           icon: CreditCard
         }
       ]}
+
       actions={[
         {
           label: "Staff Management",
@@ -54,6 +57,12 @@ export default function HospitalAdminDashboard() {
           description: "Access hospital patient records",
           path: "/dashboard/patients",
           icon: Users
+        },
+        {
+          label: "Patient Registration Requests",
+          description: "Review, approve or reject patients requesting to join your hospital",
+          path: "/dashboard/patient-registration-requests",
+          icon: ClipboardCheck
         },
         {
           label: "Appointments",
@@ -86,6 +95,7 @@ export default function HospitalAdminDashboard() {
           icon: FileText
         }
       ]}
+
       sections={[
         {
           key: "staff",
