@@ -19,15 +19,33 @@ def _error(message, status):
 
 
 def _get_requested_hospital_id(kwargs):
+    """
+    Resolve the requested hospital context.
+
+    Priority:
+    1. Explicit route parameter
+    2. X-Hospital-ID request header
+    3. Query parameter
+    4. JSON request body
+
+    The resolved ID is never trusted until active membership
+    has been verified against the database.
+    """
+
     hospital_id = kwargs.get("hospital_id")
 
     if hospital_id:
-        return str(hospital_id)
+        return str(hospital_id).strip()
+
+    hospital_id = request.headers.get("X-Hospital-ID")
+
+    if hospital_id:
+        return str(hospital_id).strip()
 
     hospital_id = request.args.get("hospital_id")
 
     if hospital_id:
-        return str(hospital_id)
+        return str(hospital_id).strip()
 
     data = request.get_json(silent=True)
 
@@ -35,7 +53,7 @@ def _get_requested_hospital_id(kwargs):
         hospital_id = data.get("hospital_id")
 
         if hospital_id:
-            return str(hospital_id)
+            return str(hospital_id).strip()
 
     return None
 
@@ -107,6 +125,7 @@ def hospital_access_required(function):
                     400
                 )
 
+            # Confirm that the requested hospital exists.
             hospital_response = (
                 database
                 .table("hospitals")
@@ -130,6 +149,8 @@ def hospital_access_required(function):
                     403
                 )
 
+            # Never trust a hospital ID supplied by the frontend alone.
+            # The authenticated user must have an active membership.
             membership_response = (
                 database
                 .table("hospital_memberships")
@@ -151,6 +172,7 @@ def hospital_access_required(function):
                     403
                 )
 
+            # Make the verified context available to the route.
             g.current_hospital_id = str(hospital_id)
             g.current_hospital = hospital
             g.current_memberships = memberships
