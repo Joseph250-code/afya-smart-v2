@@ -7,6 +7,10 @@ const API_URL = (
   "https://afya-smart-v2.onrender.com"
 ).replace(/\/$/, "");
 
+const ACTIVE_HOSPITAL_STORAGE_KEY =
+  "afya_smart_active_hospital_id";
+
+
 async function getAccessToken() {
   const {
     data: { session },
@@ -20,15 +24,86 @@ async function getAccessToken() {
   return session?.access_token || null;
 }
 
+
+function getStoredHospitalId() {
+  try {
+    return localStorage.getItem(
+      ACTIVE_HOSPITAL_STORAGE_KEY
+    );
+  } catch {
+    return null;
+  }
+}
+
+
+function addHospitalContext(endpoint, hospitalId) {
+  if (!hospitalId) {
+    return endpoint;
+  }
+
+  // Authentication and platform-level routes do not need
+  // hospital-specific context.
+  if (
+    endpoint.startsWith("/api/auth/") ||
+    endpoint.startsWith("/api/platform/")
+  ) {
+    return endpoint;
+  }
+
+  const [path, fragment = ""] = endpoint.split("#");
+  const separatorIndex = path.indexOf("?");
+
+  const pathname = separatorIndex >= 0
+    ? path.slice(0, separatorIndex)
+    : path;
+
+  const queryString = separatorIndex >= 0
+    ? path.slice(separatorIndex + 1)
+    : "";
+
+  const params = new URLSearchParams(queryString);
+
+  // Respect an explicitly supplied hospital_id.
+  if (!params.has("hospital_id")) {
+    params.set("hospital_id", hospitalId);
+  }
+
+  const updatedEndpoint =
+    `${pathname}?${params.toString()}`;
+
+  return fragment
+    ? `${updatedEndpoint}#${fragment}`
+    : updatedEndpoint;
+}
+
+
 export async function apiRequest(endpoint, options = {}) {
+  const {
+    hospitalId: requestedHospitalId,
+    ...fetchOptions
+  } = options;
+
   const token = await getAccessToken();
+
+  const hospitalId =
+    requestedHospitalId ||
+    getStoredHospitalId();
+
+  const requestEndpoint = addHospitalContext(
+    endpoint,
+    hospitalId
+  );
 
   const headers = {
     Accept: "application/json",
-    ...options.headers
+    ...fetchOptions.headers
   };
 
-  if (!(options.body instanceof FormData)) {
+  const isFormData =
+    typeof FormData !== "undefined" &&
+    fetchOptions.body instanceof FormData;
+
+  if (!isFormData) {
     headers["Content-Type"] =
       headers["Content-Type"] || "application/json";
   }
@@ -37,10 +112,13 @@ export async function apiRequest(endpoint, options = {}) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_URL}${endpoint}`, {
-    ...options,
-    headers
-  });
+  const response = await fetch(
+    `${API_URL}${requestEndpoint}`,
+    {
+      ...fetchOptions,
+      headers
+    }
+  );
 
   const result = await response.json().catch(() => ({}));
 
@@ -56,6 +134,7 @@ export async function apiRequest(endpoint, options = {}) {
   return result;
 }
 
+
 export const authApi = {
   login: async (credentials) => {
     const identifier = (
@@ -65,7 +144,9 @@ export const authApi = {
     ).trim();
 
     if (!identifier) {
-      throw new Error("Enter your email address to sign in.");
+      throw new Error(
+        "Enter your email address to sign in."
+      );
     }
 
     const authCredentials = identifier.includes("@")
@@ -79,14 +160,18 @@ export const authApi = {
         };
 
     const { data, error } =
-      await supabase.auth.signInWithPassword(authCredentials);
+      await supabase.auth.signInWithPassword(
+        authCredentials
+      );
 
     if (error) {
       throw error;
     }
 
     if (!data.session) {
-      throw new Error("Unable to establish an authenticated session.");
+      throw new Error(
+        "Unable to establish an authenticated session."
+      );
     }
 
     return {
@@ -108,17 +193,30 @@ export const authApi = {
       method: "POST",
       body: JSON.stringify({
         full_name: fullName,
-        first_name: details.firstName || details.first_name || "",
-        last_name: details.lastName || details.last_name || "",
+        first_name:
+          details.firstName ||
+          details.first_name ||
+          "",
+        last_name:
+          details.lastName ||
+          details.last_name ||
+          "",
         date_of_birth:
-          details.dateOfBirth || details.date_of_birth || null,
+          details.dateOfBirth ||
+          details.date_of_birth ||
+          null,
         gender: details.gender || null,
-        email: (details.email || "").trim().toLowerCase(),
+        email: (details.email || "")
+          .trim()
+          .toLowerCase(),
         phone: details.phone,
         password: details.password,
-        preferred_language: details.preferredLanguage || "en",
-        needs_larger_text: Boolean(details.needsLargerText),
-        terms_accepted: Boolean(details.termsAccepted)
+        preferred_language:
+          details.preferredLanguage || "en",
+        needs_larger_text:
+          Boolean(details.needsLargerText),
+        terms_accepted:
+          Boolean(details.termsAccepted)
       })
     });
   },
@@ -135,18 +233,32 @@ export const authApi = {
       method: "POST",
       body: JSON.stringify({
         full_name: fullName,
-        first_name: details.firstName || details.first_name || "",
-        last_name: details.lastName || details.last_name || "",
-        email: (details.email || "").trim().toLowerCase(),
+        first_name:
+          details.firstName ||
+          details.first_name ||
+          "",
+        last_name:
+          details.lastName ||
+          details.last_name ||
+          "",
+        email: (details.email || "")
+          .trim()
+          .toLowerCase(),
         phone: details.phone,
         password: details.password,
-        hospital_id: details.hospitalId || details.hospital_id || null,
+        hospital_id:
+          details.hospitalId ||
+          details.hospital_id ||
+          null,
         requested_role:
           details.requestedRole ||
           details.requested_role ||
           details.role ||
           null,
-        staff_number: details.staffNumber || details.staff_number || null,
+        staff_number:
+          details.staffNumber ||
+          details.staff_number ||
+          null,
         professional_registration_number:
           details.professionalRegistrationNumber ||
           details.professional_registration_number ||
@@ -160,7 +272,8 @@ export const authApi = {
 
   profile: () => apiRequest("/api/auth/me"),
 
-  memberships: () => apiRequest("/api/auth/memberships"),
+  memberships: () =>
+    apiRequest("/api/auth/memberships"),
 
   forgotPassword: (email) =>
     apiRequest("/api/auth/forgot-password", {
@@ -189,11 +302,15 @@ export const authApi = {
   }
 };
 
-export const hospitalApi = {
-  memberships: () => apiRequest("/api/hospitals/my-memberships"),
 
-  getMemberships: () => apiRequest("/api/auth/memberships")
+export const hospitalApi = {
+  memberships: () =>
+    apiRequest("/api/hospitals/my-memberships"),
+
+  getMemberships: () =>
+    apiRequest("/api/auth/memberships")
 };
+
 
 export const patientApi = {
   getPatients: (params = "") =>
@@ -215,6 +332,7 @@ export const patientApi = {
     })
 };
 
+
 export const appointmentApi = {
   getAppointments: (params = "") =>
     apiRequest(`/api/appointments${params}`),
@@ -235,10 +353,14 @@ export const appointmentApi = {
     }),
 
   cancelAppointment: (appointmentId) =>
-    apiRequest(`/api/appointments/${appointmentId}/cancel`, {
-      method: "POST"
-    })
+    apiRequest(
+      `/api/appointments/${appointmentId}/cancel`,
+      {
+        method: "POST"
+      }
+    )
 };
+
 
 export const doctorApi = {
   getDoctors: (params = "") =>
@@ -247,6 +369,7 @@ export const doctorApi = {
   getDoctor: (doctorId) =>
     apiRequest(`/api/doctors/${doctorId}`)
 };
+
 
 export const prescriptionApi = {
   getPrescriptions: (params = "") =>
@@ -268,6 +391,7 @@ export const prescriptionApi = {
     })
 };
 
+
 export const pharmacyApi = {
   getStock: (params = "") =>
     apiRequest(`/api/pharmacy/stock${params}`),
@@ -276,11 +400,15 @@ export const pharmacyApi = {
     apiRequest("/api/pharmacy/prescriptions"),
 
   dispensePrescription: (prescriptionId, data = {}) =>
-    apiRequest(`/api/pharmacy/prescriptions/${prescriptionId}/dispense`, {
-      method: "POST",
-      body: JSON.stringify(data)
-    })
+    apiRequest(
+      `/api/pharmacy/prescriptions/${prescriptionId}/dispense`,
+      {
+        method: "POST",
+        body: JSON.stringify(data)
+      }
+    )
 };
+
 
 export const laboratoryApi = {
   getTests: (params = "") =>
@@ -301,6 +429,7 @@ export const laboratoryApi = {
       body: JSON.stringify(data)
     })
 };
+
 
 export const billingApi = {
   getInvoices: (params = "") =>
@@ -325,15 +454,20 @@ export const billingApi = {
     })
 };
 
+
 export const notificationApi = {
   getNotifications: (params = "") =>
     apiRequest(`/api/notifications${params}`),
 
   markAsRead: (notificationId) =>
-    apiRequest(`/api/notifications/${notificationId}/read`, {
-      method: "PATCH"
-    })
+    apiRequest(
+      `/api/notifications/${notificationId}/read`,
+      {
+        method: "PATCH"
+      }
+    )
 };
+
 
 export const hospitalAdminApi = {
   getHospital: (hospitalId) =>
@@ -345,28 +479,41 @@ export const hospitalAdminApi = {
       body: JSON.stringify(data)
     }),
 
-  getStaff: (hospitalId) =>
-    apiRequest(`/api/hospitals/${hospitalId}/memberships`),
+  // Hospital Administration staff directory.
+  // The backend route uses g.current_hospital_id.
+  getStaff: (hospitalId = null) =>
+    apiRequest("/api/admin/staff", {
+      hospitalId
+    }),
 
-  reviewStaffMembership: (hospitalId, membershipId, data) =>
+  reviewStaffMembership: (
+    hospitalId,
+    membershipId,
+    data
+  ) =>
     apiRequest(
       `/api/hospitals/${hospitalId}/memberships/${membershipId}/review`,
       {
         method: "PATCH",
-        body: JSON.stringify(data)
+        body: JSON.stringify(data),
+        hospitalId
       }
     )
 };
+
 
 export const platformAdminApi = {
   getHospitals: (params = "") =>
     apiRequest(`/api/platform/hospitals${params}`),
 
   reviewHospital: (hospitalId, data) =>
-    apiRequest(`/api/platform/hospitals/${hospitalId}/review`, {
-      method: "POST",
-      body: JSON.stringify(data)
-    }),
+    apiRequest(
+      `/api/platform/hospitals/${hospitalId}/review`,
+      {
+        method: "POST",
+        body: JSON.stringify(data)
+      }
+    ),
 
   getPlatformAdmins: () =>
     apiRequest("/api/platform/administrators"),
@@ -378,7 +525,10 @@ export const platformAdminApi = {
     }),
 
   removePlatformAdmin: (profileId) =>
-    apiRequest(`/api/platform/administrators/${profileId}`, {
-      method: "DELETE"
-    })
+    apiRequest(
+      `/api/platform/administrators/${profileId}`,
+      {
+        method: "DELETE"
+      }
+    )
 };
