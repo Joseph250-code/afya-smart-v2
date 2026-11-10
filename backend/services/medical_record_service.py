@@ -35,65 +35,170 @@ class MedicalRecordService:
     }
 
     @staticmethod
+    def _empty_scope():
+        return {
+            "scope": "none",
+            "patient_ids": [],
+            "doctor_membership_ids": []
+        }
+
+    @staticmethod
     def get_record_access_scope(hospital_id, user_id, memberships):
         """
-        Doctors: only records assigned to their active membership.
-        Patients: only their own records.
-        Hospital admins: all records in their hospital.
-        Other authorized staff: hospital-wide access, subject to permissions.
+        Resolve access to medical records.
+
+        Hospital administrators:
+            All records within their hospital.
+
+        Doctors:
+            Records assigned to their active doctor membership.
+
+        Patients:
+            Only records linked to their own active patient record.
+
+        Other staff:
+            No medical-record access unless their role is
+            explicitly authorised elsewhere.
+
+        Patient access is resolved independently of staff
+        hospital_memberships.
         """
+
         client = get_supabase_admin()
 
+        if client is None:
+            raise RuntimeError(
+                "Medical record database service is unavailable"
+            )
+
+        if not hospital_id or not user_id:
+            return MedicalRecordService._empty_scope()
+
+        # -------------------------------------------------
+        # PATIENT ACCESS
+        # -------------------------------------------------
+        # A patient does not need a staff membership or a
+        # patient role to access their own medical records.
+        patient_response = (
+            client.table("patients")
+            .select("id, hospital_id, profile_id, patient_status")
+            .eq("hospital_id", hospital_id)
+            .eq("profile_id", user_id)
+            .eq("patient_status", "active")
+            .execute()
+        )
+
+        patient_ids = [
+            str(patient["id"])
+            for patient in (patient_response.data or [])
+            if (
+                patient.get("id")
+                and str(patient.get("hospital_id")) == str(hospital_id)
+                and str(patient.get("profile_id")) == str(user_id)
+                and patient.get("patient_status") == "active"
+            )
+        ]
+
+        # Patient-only accounts have no staff memberships.
         active_memberships = [
             membership
             for membership in (memberships or [])
-            if membership.get("hospital_id") == hospital_id
-            and membership.get("membership_status") == "active"
+            if (
+                isinstance(membership, dict)
+                and str(membership.get("hospital_id")) == str(hospital_id)
+                and membership.get("membership_status") == "active"
+                and membership.get("role_id")
+            )
         ]
 
+        if not active_memberships:
+            if patient_ids:
+                return {
+                    "scope": "patient",
+                    "patient_ids": patient_ids,
+                    "doctor_membership_ids": []
+                }
+
+            return MedicalRecordService._empty_scope()
+
+        # -------------------------------------------------
+        # STAFF ROLE RESOLUTION
+        # -------------------------------------------------
         role_ids = list({
-            membership.get("role_id")
+            str(membership.get("role_id"))
             for membership in active_memberships
             if membership.get("role_id")
         })
 
-        role_codes = {}
+        if not role_ids:
+            if patient_ids:
+                return {
+                    "scope": "patient",
+                    "patient_ids": patient_ids,
+                    "doctor_membership_ids": []
+                }
 
-        if role_ids:
-            role_response = (
-                client.table("roles")
-                .select("id, code")
-                .in_("id", role_ids)
-                .execute()
-            )
+            return MedicalRecordService._empty_scope()
 
-            role_codes = {
-                role["id"]: role.get("code")
-                for role in (role_response.data or [])
-            }
+        role_response = (
+            client.table("roles")
+            .select("id, code, scope")
+            .in_("id", role_ids)
+            .execute()
+        )
+
+        role_codes = {
+            str(role["id"]): str(
+                role.get("code") or ""
+            ).strip().lower()
+            for role in (role_response.data or [])
+            if role.get("id")
+        }
+
+        role_scopes = {
+            str(role["id"]): str(
+                role.get("scope") or ""
+            ).strip().lower()
+            for role in (role_response.data or [])
+            if role.get("id")
+        }
 
         membership_role_pairs = [
             (
                 membership,
-                role_codes.get(membership.get("role_id"))
+                role_codes.get(str(membership.get("role_id"))),
+                role_scopes.get(str(membership.get("role_id")))
             )
             for membership in active_memberships
         ]
 
-        if any(
+        # -------------------------------------------------
+        # HOSPITAL ADMINISTRATORS
+        # -------------------------------------------------
+        is_hospital_admin = any(
             role_code in MedicalRecordService.ADMIN_ROLE_CODES
-            for _, role_code in membership_role_pairs
-        ):
+            and role_scope == "hospital"
+            for _, role_code, role_scope in membership_role_pairs
+        )
+
+        if is_hospital_admin:
             return {
                 "scope": "all",
                 "patient_ids": [],
                 "doctor_membership_ids": []
             }
 
+        # -------------------------------------------------
+        # DOCTORS
+        # -------------------------------------------------
         doctor_membership_ids = [
-            membership["id"]
-            for membership, role_code in membership_role_pairs
-            if role_code == "doctor" and membership.get("id")
+            str(membership["id"])
+            for membership, role_code, role_scope in membership_role_pairs
+            if (
+                role_code == "doctor"
+                and role_scope == "hospital"
+                and membership.get("id")
+            )
         ]
 
         if doctor_membership_ids:
@@ -103,58 +208,60 @@ class MedicalRecordService:
                 "doctor_membership_ids": doctor_membership_ids
             }
 
-        is_patient = any(
-            role_code == "patient"
-            for _, role_code in membership_role_pairs
-        )
-
-        if is_patient:
-            patient_response = (
-                client.table("patients")
-                .select("id")
-                .eq("hospital_id", hospital_id)
-                .eq("profile_id", user_id)
-                .execute()
-            )
-
-            patient_ids = [
-                patient["id"]
-                for patient in (patient_response.data or [])
-                if patient.get("id")
-            ]
-
+        # -------------------------------------------------
+        # PATIENT FALLBACK
+        # -------------------------------------------------
+        # This also supports accounts that have both a staff
+        # context and an active patient registration, provided
+        # they do not have an authorised admin or doctor scope.
+        if patient_ids:
             return {
                 "scope": "patient",
                 "patient_ids": patient_ids,
                 "doctor_membership_ids": []
             }
 
-        return {
-            "scope": "all",
-            "patient_ids": [],
-            "doctor_membership_ids": []
-        }
+        # Unknown staff roles must never receive unrestricted
+        # access to every medical record.
+        return MedicalRecordService._empty_scope()
 
     @staticmethod
     def record_is_in_scope(record, access_scope):
-        if not record:
+        if not isinstance(record, dict):
             return False
 
-        scope = (access_scope or {}).get("scope", "all")
+        if not isinstance(access_scope, dict):
+            return False
+
+        scope = access_scope.get("scope", "none")
 
         if scope == "all":
             return True
 
         if scope == "doctor":
+            allowed_memberships = {
+                str(item)
+                for item in (
+                    access_scope.get("doctor_membership_ids") or []
+                )
+            }
+
             return (
-                record.get("doctor_membership_id")
-                in (access_scope.get("doctor_membership_ids") or [])
+                str(record.get("doctor_membership_id"))
+                in allowed_memberships
             )
 
         if scope == "patient":
+            allowed_patient_ids = {
+                str(item)
+                for item in (
+                    access_scope.get("patient_ids") or []
+                )
+            }
+
             return (
-                record.get("patient_id")
-                in (access_scope.get("patient_ids") or [])
+                str(record.get("patient_id"))
+                in allowed_patient_ids
             )
 
         return False
@@ -164,10 +271,16 @@ class MedicalRecordService:
         """
         Resolve patient, doctor and creator names for frontend display.
         """
+
         if not records:
             return []
 
         client = get_supabase_admin()
+
+        if client is None:
+            raise RuntimeError(
+                "Medical record database service is unavailable"
+            )
 
         patient_ids = list({
             record.get("patient_id")
@@ -200,8 +313,9 @@ class MedicalRecordService:
             )
 
             patient_profiles = {
-                patient["id"]: patient.get("profile_id")
+                str(patient["id"]): patient.get("profile_id")
                 for patient in (patient_response.data or [])
+                if patient.get("id")
             }
 
         if doctor_membership_ids:
@@ -213,12 +327,13 @@ class MedicalRecordService:
             )
 
             doctor_memberships = {
-                membership["id"]: membership.get("user_id")
+                str(membership["id"]): membership.get("user_id")
                 for membership in (membership_response.data or [])
+                if membership.get("id")
             }
 
         profile_ids = list({
-            profile_id
+            str(profile_id)
             for profile_id in (
                 list(patient_profiles.values())
                 + list(doctor_memberships.values())
@@ -236,8 +351,9 @@ class MedicalRecordService:
             )
 
             profile_names = {
-                profile["id"]: profile.get("full_name")
+                str(profile["id"]): profile.get("full_name")
                 for profile in (profile_response.data or [])
+                if profile.get("id")
             }
 
         enriched = []
@@ -251,31 +367,40 @@ class MedicalRecordService:
             )
             created_by = record.get("created_by")
 
-            patient_profile_id = patient_profiles.get(patient_id)
+            patient_profile_id = patient_profiles.get(
+                str(patient_id)
+            ) if patient_id else None
+
             doctor_profile_id = doctor_memberships.get(
-                doctor_membership_id
-            )
+                str(doctor_membership_id)
+            ) if doctor_membership_id else None
 
             patient_name = (
-                profile_names.get(patient_profile_id)
+                profile_names.get(str(patient_profile_id))
                 if patient_profile_id
                 else None
             )
 
             doctor_name = (
-                profile_names.get(doctor_profile_id)
+                profile_names.get(str(doctor_profile_id))
                 if doctor_profile_id
                 else None
             )
 
             created_by_name = (
-                profile_names.get(created_by)
+                profile_names.get(str(created_by))
                 if created_by
                 else None
             )
 
-            record["patient_name"] = patient_name or "Unknown patient"
-            record["doctor_name"] = doctor_name or "Unknown doctor"
+            record["patient_name"] = (
+                patient_name or "Unknown patient"
+            )
+
+            record["doctor_name"] = (
+                doctor_name or "Unknown doctor"
+            )
+
             record["created_by_name"] = (
                 created_by_name or "Unknown user"
             )
@@ -291,8 +416,11 @@ class MedicalRecordService:
             }
 
             record["treatment"] = record.get("treatment_plan")
+
             record["recorded_by"] = (
-                doctor_name or created_by_name or "Unknown user"
+                doctor_name
+                or created_by_name
+                or "Unknown user"
             )
 
             enriched.append(record)
@@ -332,6 +460,12 @@ class MedicalRecordService:
         patient_ids=None,
         doctor_membership_ids=None
     ):
+        if not hospital_id:
+            raise ValueError("Hospital ID is required")
+
+        if limit < 1 or limit > 100 or offset < 0:
+            raise ValueError("Invalid medical record pagination values")
+
         query = (
             get_supabase_admin()
             .table("medical_records")
@@ -388,7 +522,7 @@ class MedicalRecordService:
         response = (
             get_supabase_admin()
             .table("patients")
-            .select("id, patient_status")
+            .select("id, hospital_id, patient_status")
             .eq("id", patient_id)
             .eq("hospital_id", hospital_id)
             .limit(1)
@@ -400,7 +534,9 @@ class MedicalRecordService:
                 "Patient does not belong to this hospital"
             )
 
-        if response.data[0]["patient_status"] != "active":
+        patient = response.data[0]
+
+        if patient.get("patient_status") != "active":
             raise ValueError(
                 "A medical record cannot be created for an inactive patient"
             )
@@ -411,7 +547,9 @@ class MedicalRecordService:
 
         membership_response = (
             client.table("hospital_memberships")
-            .select("id, hospital_id, role_id, membership_status")
+            .select(
+                "id, hospital_id, role_id, membership_status"
+            )
             .eq("id", doctor_membership_id)
             .eq("hospital_id", hospital_id)
             .eq("membership_status", "active")
@@ -426,22 +564,37 @@ class MedicalRecordService:
 
         membership = membership_response.data[0]
 
+        if not membership.get("role_id"):
+            raise ValueError(
+                "Doctor role could not be verified"
+            )
+
         role_response = (
             client.table("roles")
-            .select("code, role_scope")
+            .select("code, scope")
             .eq("id", membership["role_id"])
             .limit(1)
             .execute()
         )
 
         if not role_response.data:
-            raise ValueError("Doctor role could not be verified")
+            raise ValueError(
+                "Doctor role could not be verified"
+            )
 
         role = role_response.data[0]
 
+        role_code = str(
+            role.get("code") or ""
+        ).strip().lower()
+
+        role_scope = str(
+            role.get("scope") or ""
+        ).strip().lower()
+
         if (
-            role["code"] != "doctor"
-            or role["role_scope"] != "hospital"
+            role_code != "doctor"
+            or role_scope != "hospital"
         ):
             raise ValueError(
                 "Only an authorised hospital doctor can create this medical record"
@@ -476,17 +629,22 @@ class MedicalRecordService:
 
         appointment = response.data[0]
 
-        if appointment["patient_id"] != patient_id:
+        if str(appointment.get("patient_id")) != str(patient_id):
             raise ValueError(
                 "Appointment belongs to a different patient"
             )
 
-        if appointment["doctor_membership_id"] != doctor_membership_id:
+        if str(
+            appointment.get("doctor_membership_id")
+        ) != str(doctor_membership_id):
             raise ValueError(
                 "Appointment is assigned to a different doctor"
             )
 
-        if appointment["status"] in {"cancelled", "no_show"}:
+        if appointment.get("status") in {
+            "cancelled",
+            "no_show"
+        }:
             raise ValueError(
                 "A medical record cannot be created for a cancelled or missed appointment"
             )
@@ -541,7 +699,7 @@ class MedicalRecordService:
 
         record_number = (
             "MR-"
-            + datetime.now().strftime("%Y%m%d")
+            + datetime.now(timezone.utc).strftime("%Y%m%d")
             + "-"
             + uuid4().hex[:8].upper()
         )
@@ -593,6 +751,11 @@ class MedicalRecordService:
                 "No medical record changes were provided"
             )
 
+        if not isinstance(updates, dict):
+            raise ValueError(
+                "Medical record updates must be an object"
+            )
+
         invalid_fields = (
             set(updates)
             - MedicalRecordService.EDITABLE_FIELDS
@@ -604,17 +767,22 @@ class MedicalRecordService:
                 + ", ".join(sorted(invalid_fields))
             )
 
-        if "record_type" in updates:
+        update_data = dict(updates)
+
+        if "record_type" in update_data:
             if (
-                updates["record_type"]
+                update_data["record_type"]
                 not in MedicalRecordService.VALID_TYPES
             ):
                 raise ValueError("Invalid medical record type")
 
-        if "follow_up_date" in updates and updates["follow_up_date"]:
+        if (
+            "follow_up_date" in update_data
+            and update_data["follow_up_date"]
+        ):
             try:
-                updates["follow_up_date"] = date.fromisoformat(
-                    str(updates["follow_up_date"])
+                update_data["follow_up_date"] = date.fromisoformat(
+                    str(update_data["follow_up_date"])
                 ).isoformat()
             except ValueError:
                 raise ValueError(
@@ -629,12 +797,11 @@ class MedicalRecordService:
         if not record:
             raise ValueError("Medical record not found")
 
-        if record["record_status"] != "draft":
+        if record.get("record_status") != "draft":
             raise ValueError(
                 "Finalized medical records cannot be edited"
             )
 
-        update_data = dict(updates)
         update_data["updated_by"] = updated_by
         update_data["updated_at"] = datetime.now(
             timezone.utc
@@ -669,7 +836,7 @@ class MedicalRecordService:
         if not record:
             raise ValueError("Medical record not found")
 
-        if record["record_status"] != "draft":
+        if record.get("record_status") != "draft":
             raise ValueError(
                 "Medical record is already finalized"
             )
