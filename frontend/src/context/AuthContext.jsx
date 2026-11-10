@@ -16,9 +16,56 @@ const AuthContext = createContext(null);
 const PASSWORD_RESET_REDIRECT =
   "https://afya-smart-cg0r.onrender.com/reset-password";
 
+const ACTIVE_HOSPITAL_STORAGE_KEY =
+  "afya_smart_active_hospital_id";
+
+
+function getStoredHospitalId() {
+  try {
+    return localStorage.getItem(
+      ACTIVE_HOSPITAL_STORAGE_KEY
+    );
+  } catch {
+    return null;
+  }
+}
+
+
+function persistHospitalId(hospitalId) {
+  try {
+    if (hospitalId) {
+      localStorage.setItem(
+        ACTIVE_HOSPITAL_STORAGE_KEY,
+        String(hospitalId)
+      );
+    } else {
+      localStorage.removeItem(
+        ACTIVE_HOSPITAL_STORAGE_KEY
+      );
+    }
+  } catch (error) {
+    console.error(
+      "Unable to persist active hospital:",
+      error
+    );
+  }
+}
+
+
+function getMembershipHospitalId(membership) {
+  return (
+    membership?.hospital_id ||
+    membership?.hospital?.id ||
+    membership?.hospital?.hospital_id ||
+    null
+  );
+}
+
+
 function extractPayload(response) {
   return response?.data || response || {};
 }
+
 
 function extractUser(response) {
   const payload = extractPayload(response);
@@ -30,6 +77,7 @@ function extractUser(response) {
     null
   );
 }
+
 
 function extractMemberships(response) {
   const payload = extractPayload(response);
@@ -45,22 +93,55 @@ function extractMemberships(response) {
   return [];
 }
 
+
 function extractCurrentMembership(response, memberships) {
   const payload = extractPayload(response);
 
-  return (
+  const storedHospitalId = getStoredHospitalId();
+
+  // Restore the user's previously selected hospital,
+  // but only if the membership is still active.
+  const previouslySelectedMembership =
+    storedHospitalId
+      ? memberships.find((item) => {
+          return (
+            String(getMembershipHospitalId(item)) ===
+              String(storedHospitalId) &&
+            item.membership_status === "active"
+          );
+        })
+      : null;
+
+  if (previouslySelectedMembership) {
+    return previouslySelectedMembership;
+  }
+
+  const payloadMembership =
     payload.current_membership ||
-    payload.currentMembership ||
+    payload.currentMembership;
+
+  if (
+    payloadMembership &&
+    payloadMembership.membership_status === "active"
+  ) {
+    return payloadMembership;
+  }
+
+  return (
     memberships.find(
-      (item) => item.is_primary
+      (item) =>
+        item.is_primary &&
+        item.membership_status === "active"
     ) ||
     memberships.find(
-      (item) => item.membership_status === "active"
+      (item) =>
+        item.membership_status === "active"
     ) ||
     memberships[0] ||
     null
   );
 }
+
 
 function extractHospital(response, membership) {
   const payload = extractPayload(response);
@@ -72,6 +153,7 @@ function extractHospital(response, membership) {
   );
 }
 
+
 function extractRole(user, membership) {
   return (
     membership?.role?.code ||
@@ -82,9 +164,12 @@ function extractRole(user, membership) {
     user?.role_code ||
     user?.account_type ||
     user?.user_metadata?.account_type ||
-    (user?.is_platform_admin ? "platform_admin" : null)
+    (user?.is_platform_admin
+      ? "platform_admin"
+      : null)
   );
 }
+
 
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
@@ -94,13 +179,17 @@ export function AuthProvider({ children }) {
   const [hospital, setHospital] = useState(null);
   const [loading, setLoading] = useState(true);
 
+
   const clearAuthState = useCallback(() => {
     setSession(null);
     setUser(null);
     setMemberships([]);
     setMembership(null);
     setHospital(null);
+
+    persistHospitalId(null);
   }, []);
+
 
   const applyProfile = useCallback(
     (response, authUser = null) => {
@@ -126,19 +215,34 @@ export function AuthProvider({ children }) {
         null;
 
       if (profile) {
-        const membershipRole = currentMembership?.role?.code || null;
-        const membershipStatus = currentMembership?.membership_status || null;
-        const resolvedRole = membershipRole ||
+        const membershipRole =
+          currentMembership?.role?.code || null;
+
+        const membershipStatus =
+          currentMembership?.membership_status || null;
+
+        const resolvedRole =
+          membershipRole ||
           (accountType === "staff" ? null : accountType) ||
-          (profile.is_platform_admin || payload.is_platform_admin ? "platform_admin" : null);
+          (
+            profile.is_platform_admin ||
+            payload.is_platform_admin
+              ? "platform_admin"
+              : null
+          );
 
         setUser({
           ...profile,
           role: resolvedRole,
-          active_role: membershipStatus === "active" ? membershipRole : null,
-          approval_status: membershipStatus && membershipStatus !== "active"
-            ? membershipStatus
-            : (membershipRole ? "approved" : null),
+          active_role:
+            membershipStatus === "active"
+              ? membershipRole
+              : null,
+          approval_status:
+            membershipStatus &&
+            membershipStatus !== "active"
+              ? membershipStatus
+              : (membershipRole ? "approved" : null),
           account_type: accountType,
           user_metadata:
             profile.user_metadata ||
@@ -158,8 +262,12 @@ export function AuthProvider({ children }) {
             authUser.user_metadata?.name ||
             authUser.email,
           account_type: accountType,
-          role: accountType === "staff" ? null : accountType,
-          user_metadata: authUser.user_metadata || {},
+          role:
+            accountType === "staff"
+              ? null
+              : accountType,
+          user_metadata:
+            authUser.user_metadata || {},
           is_platform_admin: false
         });
       } else {
@@ -170,6 +278,17 @@ export function AuthProvider({ children }) {
       setMembership(currentMembership);
       setHospital(hospitalData);
 
+      const activeHospitalId =
+        currentMembership?.membership_status === "active"
+          ? (
+              getMembershipHospitalId(currentMembership) ||
+              hospitalData?.id ||
+              null
+            )
+          : null;
+
+      persistHospitalId(activeHospitalId);
+
       return {
         user: profile,
         memberships: userMemberships,
@@ -179,6 +298,44 @@ export function AuthProvider({ children }) {
     },
     []
   );
+
+
+  // Change the active hospital membership.
+  // The backend will independently verify access on every request.
+  const selectMembership = useCallback(
+    (nextMembership) => {
+      if (!nextMembership) {
+        setMembership(null);
+        setHospital(null);
+        persistHospitalId(null);
+        return;
+      }
+
+      if (nextMembership.membership_status !== "active") {
+        throw new Error(
+          "Only an active hospital membership can be selected."
+        );
+      }
+
+      const hospitalId =
+        getMembershipHospitalId(nextMembership);
+
+      if (!hospitalId) {
+        throw new Error(
+          "The selected membership does not contain a hospital ID."
+        );
+      }
+
+      setMembership(nextMembership);
+      setHospital(
+        nextMembership.hospital || null
+      );
+
+      persistHospitalId(hospitalId);
+    },
+    []
+  );
+
 
   const refreshUser = useCallback(async () => {
     const {
@@ -204,6 +361,7 @@ export function AuthProvider({ children }) {
       currentSession.user
     );
   }, [applyProfile, clearAuthState]);
+
 
   const login = useCallback(
     async (credentials) => {
@@ -232,15 +390,18 @@ export function AuthProvider({ children }) {
     [applyProfile]
   );
 
+
   const registerPatient = useCallback(
     (details) => authApi.registerPatient(details),
     []
   );
 
+
   const registerStaff = useCallback(
     (details) => authApi.registerStaff(details),
     []
   );
+
 
   const register = useCallback(
     async (details) => {
@@ -251,10 +412,12 @@ export function AuthProvider({ children }) {
     [registerPatient, registerStaff]
   );
 
+
   // Send a Supabase password recovery email.
   const recoverPassword = useCallback(
     async (email) => {
-      const normalizedEmail = email.trim().toLowerCase();
+      const normalizedEmail =
+        email.trim().toLowerCase();
 
       if (!normalizedEmail) {
         throw new Error(
@@ -278,6 +441,7 @@ export function AuthProvider({ children }) {
     },
     []
   );
+
 
   // Update the password using the active recovery session.
   const resetPassword = useCallback(
@@ -332,6 +496,7 @@ export function AuthProvider({ children }) {
     [clearAuthState]
   );
 
+
   const logout = useCallback(async () => {
     try {
       await authApi.logout();
@@ -339,6 +504,7 @@ export function AuthProvider({ children }) {
       clearAuthState();
     }
   }, [clearAuthState]);
+
 
   useEffect(() => {
     let mounted = true;
@@ -450,19 +616,23 @@ export function AuthProvider({ children }) {
     };
   }, [applyProfile, clearAuthState]);
 
+
   const role = useMemo(
     () => extractRole(user, membership),
     [user, membership]
   );
+
 
   const isPlatformAdmin = Boolean(
     user?.is_platform_admin ||
     role === "platform_admin"
   );
 
+
   const isAuthenticated = Boolean(
     session?.access_token
   );
+
 
   const value = {
     session,
@@ -486,8 +656,11 @@ export function AuthProvider({ children }) {
     recoverPassword,
     resetPassword,
 
-    setMembership
+    // Keep the existing setter interface, but persist
+    // the selected hospital context safely.
+    setMembership: selectMembership
   };
+
 
   return (
     <AuthContext.Provider value={value}>
@@ -495,6 +668,7 @@ export function AuthProvider({ children }) {
     </AuthContext.Provider>
   );
 }
+
 
 export function useAuth() {
   const context = useContext(AuthContext);
