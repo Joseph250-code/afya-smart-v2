@@ -55,6 +55,11 @@ def _current_patient_id():
     if not isinstance(patient, dict):
         return None
 
+    if str(patient.get("profile_id")) != str(
+        getattr(g, "current_user_id", None)
+    ):
+        return None
+
     if str(patient.get("hospital_id")) != str(g.current_hospital_id):
         return None
 
@@ -69,7 +74,7 @@ def _patient_owns_prescription(prescription):
 
     return bool(
         patient_id
-        and prescription
+        and isinstance(prescription, dict)
         and str(prescription.get("patient_id")) == str(patient_id)
     )
 
@@ -96,7 +101,7 @@ def list_prescriptions():
                     "error": "Active patient registration is required."
                 }), 403
 
-            # Ignore any patient_id supplied by the frontend.
+            # The patient cannot select another patient's records.
             requested_patient_id = patient_id
 
         else:
