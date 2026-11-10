@@ -25,6 +25,14 @@ class NotificationService:
         "cancelled",
     }
 
+    NOTIFICATION_DELIVERY_STATUSES = {
+        "in_app",
+        "pending",
+        "sent",
+        "delivered",
+        "failed",
+    }
+
     @staticmethod
     def _client():
         client = get_supabase_admin()
@@ -47,6 +55,15 @@ class NotificationService:
             )
 
     @staticmethod
+    def _validate_text(value, field):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(
+                f"{field} is required."
+            )
+
+        return value.strip()
+
+    @staticmethod
     def create_notification(
         recipient_id,
         title,
@@ -56,32 +73,57 @@ class NotificationService:
         data=None,
         delivery_status="in_app",
     ):
-        """Create a persisted in-app notification using migration 021 fields."""
+        """
+        Create a persisted notification.
+
+        This method is used by appointment, billing, pharmacy,
+        medication-reminder, and other application services.
+
+        Notifications are persisted in the database. External email,
+        SMS, and push delivery must be handled by their respective
+        delivery services.
+        """
+
         recipient_id = NotificationService._uuid(
             recipient_id,
             "recipient ID",
         )
 
-        if not isinstance(title, str) or not title.strip():
-            raise ValueError(
-                "Notification title is required."
-            )
+        title = NotificationService._validate_text(
+            title,
+            "Notification title",
+        )
 
-        if not isinstance(message, str) or not message.strip():
-            raise ValueError(
-                "Notification message is required."
-            )
+        message = NotificationService._validate_text(
+            message,
+            "Notification message",
+        )
 
         if data is not None and not isinstance(data, dict):
             raise ValueError(
                 "Notification data must be an object."
             )
 
+        if delivery_status not in (
+            NotificationService.NOTIFICATION_DELIVERY_STATUSES
+        ):
+            raise ValueError(
+                "Invalid notification delivery status."
+            )
+
+        if notification_type is not None:
+            notification_type = NotificationService._validate_text(
+                notification_type,
+                "Notification type",
+            )
+        else:
+            notification_type = "general"
+
         payload = {
             "recipient_id": recipient_id,
-            "title": title.strip(),
-            "message": message.strip(),
-            "notification_type": notification_type or "general",
+            "title": title,
+            "message": message,
+            "notification_type": notification_type,
             "data": data or {},
             "delivery_status": delivery_status,
         }
@@ -343,6 +385,11 @@ class NotificationService:
 
     @staticmethod
     def update_preferences(user_id, data):
+        if not isinstance(data, dict):
+            raise ValueError(
+                "Notification preferences must be an object."
+            )
+
         user_id = NotificationService._uuid(
             user_id,
             "user ID",
@@ -393,6 +440,11 @@ class NotificationService:
 
     @staticmethod
     def update_channels(user_id, data):
+        if not isinstance(data, dict):
+            raise ValueError(
+                "Notification channel settings must be an object."
+            )
+
         allowed = {
             "in_app_enabled",
             "email_enabled",
@@ -466,6 +518,11 @@ class NotificationService:
 
     @staticmethod
     def update_reminder(user_id, reminder_id, data):
+        if not isinstance(data, dict):
+            raise ValueError(
+                "Reminder update must be an object."
+            )
+
         allowed = {
             "status",
             "reminder_at",
@@ -567,6 +624,11 @@ class NotificationService:
 
     @staticmethod
     def register_device(user_id, data):
+        if not isinstance(data, dict):
+            raise ValueError(
+                "Device registration data must be an object."
+            )
+
         platform = data.get("platform")
         token = data.get("device_token")
 
