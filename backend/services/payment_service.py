@@ -1,8 +1,8 @@
+
 import base64
 import re
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
-from urllib.parse import urlencode
 
 import requests
 from flask import current_app
@@ -16,7 +16,7 @@ class PaymentService:
         "mpesa",
         "cash",
         "bank_transfer",
-        "card"
+        "card",
     }
 
     ALLOWED_STATUSES = {
@@ -28,23 +28,30 @@ class PaymentService:
         "partially_refunded",
         "refunded",
         "reversed",
-        "expired"
+        "expired",
     }
 
     OPEN_INVOICE_STATUSES = {
         "issued",
-        "partially_paid"
+        "partially_paid",
     }
 
     REFUND_COMMITTED_STATUSES = {
         "requested",
         "processing",
-        "completed"
+        "completed",
     }
 
     @staticmethod
     def _client():
-        return get_supabase_admin()
+        client = get_supabase_admin()
+
+        if client is None:
+            raise RuntimeError(
+                "Payment database is unavailable."
+            )
+
+        return client
 
     @staticmethod
     def _single(response):
@@ -59,36 +66,42 @@ class PaymentService:
     @staticmethod
     def _amount(value):
         try:
-            amount = Decimal(str(value)).quantize(Decimal("0.01"))
+            amount = Decimal(str(value)).quantize(
+                Decimal("0.01")
+            )
         except (InvalidOperation, TypeError, ValueError):
-            raise ValueError("Invalid payment amount")
+            raise ValueError("Invalid payment amount.")
 
         if not amount.is_finite() or amount <= 0:
-            raise ValueError("Payment amount must be positive")
+            raise ValueError("Payment amount must be positive.")
 
         if amount > Decimal("10000000"):
-            raise ValueError("Payment amount exceeds the allowed limit")
+            raise ValueError(
+                "Payment amount exceeds the allowed limit."
+            )
 
         return amount
 
     @staticmethod
     def _required(data, field):
         if not isinstance(data, dict):
-            raise ValueError("Invalid request data")
+            raise ValueError("Invalid request data.")
 
         value = data.get(field)
 
         if value is None or str(value).strip() == "":
-            raise ValueError(f"{field} is required")
+            raise ValueError(f"{field} is required.")
 
         return str(value).strip()
 
     @staticmethod
     def _environment():
-        environment = current_app.config.get("MPESA_ENVIRONMENT")
+        environment = current_app.config.get(
+            "MPESA_ENVIRONMENT"
+        )
 
         if environment not in {"sandbox", "production"}:
-            raise ValueError("Invalid M-Pesa environment")
+            raise ValueError("Invalid M-Pesa environment.")
 
         return environment
 
@@ -111,7 +124,7 @@ class PaymentService:
         payment = PaymentService._single(response)
 
         if not payment:
-            raise ValueError("Payment not found")
+            raise ValueError("Payment not found.")
 
         return payment
 
@@ -130,60 +143,93 @@ class PaymentService:
         invoice = PaymentService._single(response)
 
         if not invoice:
-            raise ValueError("Invoice not found")
+            raise ValueError("Invoice not found.")
 
         patient = invoice.get("patients") or {}
 
         if str(patient.get("hospital_id")) != str(hospital_id):
-            raise ValueError("Invoice patient does not belong to this hospital")
+            raise ValueError(
+                "Invoice patient does not belong to this hospital."
+            )
 
         if not patient.get("profile_id"):
-            raise ValueError("Invoice patient profile was not found")
+            raise ValueError(
+                "Invoice patient profile was not found."
+            )
 
         return invoice
 
     @staticmethod
-    def _create_payment(hospital_id, user_id, patient_profile_id, data):
+    def _create_payment(
+        hospital_id,
+        user_id,
+        patient_profile_id,
+        data,
+    ):
         if not user_id:
-            raise ValueError("Authenticated user is required")
+            raise ValueError(
+                "Authenticated user is required."
+            )
 
         if not patient_profile_id:
-            raise ValueError("Patient profile is required")
+            raise ValueError(
+                "Patient profile is required."
+            )
 
-        invoice_id = PaymentService._required(data, "invoice_id")
-        invoice = PaymentService._invoice(hospital_id, invoice_id)
+        invoice_id = PaymentService._required(
+            data,
+            "invoice_id",
+        )
+
+        invoice = PaymentService._invoice(
+            hospital_id,
+            invoice_id,
+        )
+
         patient = invoice.get("patients") or {}
 
         if str(patient.get("profile_id")) != str(patient_profile_id):
-            raise ValueError("Invoice does not belong to the selected patient")
+            raise ValueError(
+                "Invoice does not belong to the selected patient."
+            )
 
-        if invoice.get("invoice_status") not in PaymentService.OPEN_INVOICE_STATUSES:
-            raise ValueError("Invoice is not open for payment")
+        if invoice.get("invoice_status") not in (
+            PaymentService.OPEN_INVOICE_STATUSES
+        ):
+            raise ValueError(
+                "Invoice is not open for payment."
+            )
 
         try:
             outstanding = Decimal(
                 str(invoice.get("balance_due"))
             ).quantize(Decimal("0.01"))
         except (InvalidOperation, TypeError, ValueError):
-            raise ValueError("Invoice has an invalid outstanding balance")
+            raise ValueError(
+                "Invoice has an invalid outstanding balance."
+            )
 
         if outstanding <= 0:
-            raise ValueError("Invoice has no outstanding balance")
+            raise ValueError(
+                "Invoice has no outstanding balance."
+            )
 
         amount = PaymentService._amount(
             data.get("amount", outstanding)
         )
 
         if amount > outstanding:
-            raise ValueError("Payment exceeds the outstanding invoice balance")
+            raise ValueError(
+                "Payment exceeds the outstanding invoice balance."
+            )
 
         payment_method = PaymentService._required(
             data,
-            "payment_method"
+            "payment_method",
         ).lower()
 
         if payment_method not in PaymentService.ALLOWED_METHODS:
-            raise ValueError("Invalid payment method")
+            raise ValueError("Invalid payment method.")
 
         environment = (
             PaymentService._environment()
@@ -197,7 +243,7 @@ class PaymentService:
             idempotency_key = str(idempotency_key).strip()
 
             if not idempotency_key or len(idempotency_key) > 128:
-                raise ValueError("Invalid idempotency key")
+                raise ValueError("Invalid idempotency key.")
 
             existing_response = (
                 PaymentService._client()
@@ -209,19 +255,31 @@ class PaymentService:
                 .execute()
             )
 
-            existing = PaymentService._single(existing_response)
+            existing = PaymentService._single(
+                existing_response
+            )
 
             if existing:
+                try:
+                    existing_amount = Decimal(
+                        str(existing.get("amount"))
+                    ).quantize(Decimal("0.01"))
+                except (InvalidOperation, TypeError, ValueError):
+                    raise ValueError(
+                        "Existing payment has an invalid amount."
+                    )
+
                 same_request = (
                     str(existing.get("invoice_id")) == str(invoice_id)
-                    and str(existing.get("patient_profile_id")) == str(patient_profile_id)
-                    and Decimal(str(existing.get("amount"))) == amount
+                    and str(existing.get("patient_profile_id"))
+                    == str(patient_profile_id)
+                    and existing_amount == amount
                     and existing.get("payment_method") == payment_method
                 )
 
                 if not same_request:
                     raise ValueError(
-                        "Idempotency key was already used for another payment"
+                        "Idempotency key was already used for another payment."
                     )
 
                 return existing
@@ -278,7 +336,7 @@ class PaymentService:
                 or invoice.get("description")
             ),
             "metadata": {},
-            "created_by": user_id
+            "created_by": user_id,
         }
 
         response = (
@@ -291,37 +349,53 @@ class PaymentService:
         payment = PaymentService._single(response)
 
         if not payment:
-            raise ValueError("Unable to create payment")
+            raise ValueError("Unable to create payment.")
 
         return payment
 
     @staticmethod
     def create_payment(hospital_id, user_id, data):
+        """
+        Create a payment belonging to the authenticated patient.
+        """
+
         return PaymentService._create_payment(
             hospital_id,
             user_id,
             user_id,
-            data
+            data,
         )
 
     @staticmethod
     def create_staff_payment(hospital_id, user_id, data):
-        invoice_id = PaymentService._required(data, "invoice_id")
-        invoice = PaymentService._invoice(hospital_id, invoice_id)
+        """
+        Create a payment on behalf of the patient attached to an invoice.
+        """
+
+        invoice_id = PaymentService._required(
+            data,
+            "invoice_id",
+        )
+
+        invoice = PaymentService._invoice(
+            hospital_id,
+            invoice_id,
+        )
+
         patient = invoice.get("patients") or {}
 
         return PaymentService._create_payment(
             hospital_id,
             user_id,
             patient.get("profile_id"),
-            data
+            data,
         )
 
     @staticmethod
     def get_payment(hospital_id, payment_id):
         payment = PaymentService._payment(
             hospital_id,
-            payment_id
+            payment_id,
         )
 
         transactions = (
@@ -352,12 +426,12 @@ class PaymentService:
         hospital_id,
         patient_profile_id=None,
         payment_status=None,
-        limit=100
+        limit=100,
     ):
         try:
             limit = max(1, min(int(limit), 500))
         except (TypeError, ValueError):
-            raise ValueError("Invalid payment limit")
+            raise ValueError("Invalid payment limit.")
 
         query = (
             PaymentService._client()
@@ -371,39 +445,56 @@ class PaymentService:
         if patient_profile_id:
             query = query.eq(
                 "patient_profile_id",
-                patient_profile_id
+                patient_profile_id,
             )
 
         if payment_status:
             if payment_status not in PaymentService.ALLOWED_STATUSES:
-                raise ValueError("Invalid payment status")
+                raise ValueError("Invalid payment status.")
 
             query = query.eq(
                 "payment_status",
-                payment_status
+                payment_status,
             )
 
         return query.execute().data or []
 
+    # ========================================================
+    # M-PESA CONFIGURATION AND HELPERS
+    # ========================================================
+
     @staticmethod
     def _daraja_access_token():
-        consumer_key = current_app.config.get("MPESA_CONSUMER_KEY")
-        consumer_secret = current_app.config.get("MPESA_CONSUMER_SECRET")
-        base_url = current_app.config.get("MPESA_BASE_URL")
+        consumer_key = current_app.config.get(
+            "MPESA_CONSUMER_KEY"
+        )
+
+        consumer_secret = current_app.config.get(
+            "MPESA_CONSUMER_SECRET"
+        )
+
+        base_url = current_app.config.get(
+            "MPESA_BASE_URL"
+        )
 
         if not consumer_key or not consumer_secret or not base_url:
-            raise ValueError("M-Pesa credentials are not configured")
+            raise ValueError(
+                "M-Pesa credentials are not configured."
+            )
 
         credentials = base64.b64encode(
             f"{consumer_key}:{consumer_secret}".encode()
         ).decode()
 
         response = requests.get(
-            f"{base_url.rstrip('/')}/oauth/v1/generate?grant_type=client_credentials",
+            (
+                f"{base_url.rstrip('/')}"
+                "/oauth/v1/generate?grant_type=client_credentials"
+            ),
             headers={
-                "Authorization": f"Basic {credentials}"
+                "Authorization": f"Basic {credentials}",
             },
-            timeout=30
+            timeout=30,
         )
 
         response.raise_for_status()
@@ -411,14 +502,18 @@ class PaymentService:
         token = response.json().get("access_token")
 
         if not token:
-            raise ValueError("Unable to obtain M-Pesa access token")
+            raise ValueError(
+                "Unable to obtain M-Pesa access token."
+            )
 
         return token
 
     @staticmethod
     def _format_phone(phone):
         if not phone:
-            raise ValueError("M-Pesa phone number is required")
+            raise ValueError(
+                "M-Pesa phone number is required."
+            )
 
         phone = re.sub(r"\D", "", str(phone))
 
@@ -429,25 +524,42 @@ class PaymentService:
             phone = "254" + phone
 
         if not re.fullmatch(r"254[17]\d{8}", phone):
-            raise ValueError("Enter a valid Kenyan M-Pesa phone number")
+            raise ValueError(
+                "Enter a valid Kenyan M-Pesa phone number."
+            )
 
         return phone
 
     @staticmethod
     def _timestamp():
-        return datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+        return datetime.now(timezone.utc).strftime(
+            "%Y%m%d%H%M%S"
+        )
 
     @staticmethod
     def _password(timestamp):
-        shortcode = current_app.config.get("MPESA_SHORTCODE")
-        passkey = current_app.config.get("MPESA_PASSKEY")
+        shortcode = current_app.config.get(
+            "MPESA_SHORTCODE"
+        )
+
+        passkey = current_app.config.get(
+            "MPESA_PASSKEY"
+        )
 
         if not shortcode or not passkey:
-            raise ValueError("M-Pesa shortcode or passkey is missing")
+            raise ValueError(
+                "M-Pesa shortcode or passkey is missing."
+            )
 
         raw = f"{shortcode}{passkey}{timestamp}"
 
-        return base64.b64encode(raw.encode()).decode()
+        return base64.b64encode(
+            raw.encode()
+        ).decode()
+
+    # ========================================================
+    # M-PESA STK PUSH
+    # ========================================================
 
     @staticmethod
     def initiate_stk_push(
@@ -455,59 +567,102 @@ class PaymentService:
         user_id,
         payment_id,
         phone_number,
-        initiated_by_staff=False
+        initiated_by_staff=False,
     ):
         payment = PaymentService._payment(
             hospital_id,
-            payment_id
+            payment_id,
         )
 
         if not initiated_by_staff:
             if str(payment.get("patient_profile_id")) != str(user_id):
                 raise ValueError(
-                    "You cannot pay for another patient's payment"
+                    "You cannot pay for another patient's payment."
                 )
 
         if payment.get("payment_method") != "mpesa":
-            raise ValueError("This payment is not an M-Pesa payment")
+            raise ValueError(
+                "This payment is not an M-Pesa payment."
+            )
 
-        if payment.get("payment_status") not in {"pending", "failed"}:
-            raise ValueError("This payment cannot accept another STK request")
+        if payment.get("payment_status") not in {
+            "pending",
+            "failed",
+        }:
+            raise ValueError(
+                "This payment cannot accept another STK request."
+            )
 
-        if payment.get("payment_environment") != PaymentService._environment():
-            raise ValueError("Payment environment mismatch")
+        if (
+            payment.get("payment_environment")
+            != PaymentService._environment()
+        ):
+            raise ValueError(
+                "Payment environment mismatch."
+            )
 
-        amount_decimal = Decimal(str(payment["amount"]))
+        amount_decimal = Decimal(
+            str(payment["amount"])
+        )
 
         if amount_decimal != amount_decimal.to_integral_value():
-            raise ValueError("M-Pesa STK Push requires a whole KES amount")
+            raise ValueError(
+                "M-Pesa STK Push requires a whole KES amount."
+            )
 
         amount = int(amount_decimal)
 
         if amount < 1:
-            raise ValueError("M-Pesa amount must be at least KES 1")
+            raise ValueError(
+                "M-Pesa amount must be at least KES 1."
+            )
 
-        phone = PaymentService._format_phone(phone_number)
+        phone = PaymentService._format_phone(
+            phone_number
+        )
 
         timestamp = PaymentService._timestamp()
-        shortcode = current_app.config.get("MPESA_SHORTCODE")
-        base_url = current_app.config.get("MPESA_BASE_URL")
-        transaction_type = current_app.config.get("MPESA_TRANSACTION_TYPE")
-        callback_url = current_app.config.get("MPESA_CALLBACK_URL")
+
+        shortcode = current_app.config.get(
+            "MPESA_SHORTCODE"
+        )
+
+        base_url = current_app.config.get(
+            "MPESA_BASE_URL"
+        )
+
+        transaction_type = current_app.config.get(
+            "MPESA_TRANSACTION_TYPE"
+        )
+
+        callback_url = current_app.config.get(
+            "MPESA_CALLBACK_URL"
+        )
 
         if not shortcode or not transaction_type or not base_url:
-            raise ValueError("M-Pesa configuration is incomplete")
+            raise ValueError(
+                "M-Pesa configuration is incomplete."
+            )
 
         if not callback_url:
-            raise ValueError("M-Pesa callback URL is not configured")
+            raise ValueError(
+                "M-Pesa callback URL is not configured."
+            )
 
-        callback_token = current_app.config.get("MPESA_CALLBACK_TOKEN")
+        callback_token = current_app.config.get(
+            "MPESA_CALLBACK_TOKEN"
+        )
 
         if callback_token:
-            separator = "&" if "?" in callback_url else "?"
+            separator = (
+                "&"
+                if "?" in callback_url
+                else "?"
+            )
+
             callback_url = (
                 f"{callback_url}{separator}"
-                f"{urlencode({'token': callback_token})}"
+                f"token={callback_token}"
             )
 
         payload = {
@@ -524,39 +679,48 @@ class PaymentService:
             "TransactionDesc": (
                 payment.get("description")
                 or "Afya Smart invoice payment"
-            )[:100]
+            )[:100],
         }
 
         access_token = PaymentService._daraja_access_token()
 
         response = requests.post(
-            f"{base_url.rstrip('/')}/mpesa/stkpush/v1/processrequest",
+            (
+                f"{base_url.rstrip('/')}"
+                "/mpesa/stkpush/v1/processrequest"
+            ),
             json=payload,
             headers={
                 "Authorization": f"Bearer {access_token}",
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
             },
-            timeout=30
+            timeout=30,
         )
 
         response.raise_for_status()
+
         result = response.json()
 
         if result.get("ResponseCode") not in {None, "0", 0}:
             raise ValueError(
                 result.get("ResponseDescription")
                 or result.get("errorMessage")
-                or "M-Pesa rejected the STK request"
+                or "M-Pesa rejected the STK request."
             )
 
-        checkout_request_id = result.get("CheckoutRequestID")
-        merchant_request_id = result.get("MerchantRequestID")
+        checkout_request_id = result.get(
+            "CheckoutRequestID"
+        )
+
+        merchant_request_id = result.get(
+            "MerchantRequestID"
+        )
 
         if not checkout_request_id or not merchant_request_id:
             raise ValueError(
                 result.get(
                     "errorMessage",
-                    "M-Pesa did not return the required request IDs"
+                    "M-Pesa did not return the required request IDs.",
                 )
             )
 
@@ -574,10 +738,10 @@ class PaymentService:
                 "amount": amount,
                 "timestamp": timestamp,
                 "initiated_by": user_id,
-                "initiated_by_staff": bool(initiated_by_staff)
+                "initiated_by_staff": bool(initiated_by_staff),
             },
             "response_payload": result,
-            "callback_payload": {}
+            "callback_payload": {},
         }
 
         saved_transaction = (
@@ -588,108 +752,186 @@ class PaymentService:
         )
 
         if not PaymentService._single(saved_transaction):
-            raise ValueError("Unable to save M-Pesa transaction")
+            raise ValueError(
+                "Unable to save M-Pesa transaction."
+            )
 
         updated_payment = (
             PaymentService._client()
             .table("payments")
             .update({
-                "payment_status": "processing"
+                "payment_status": "processing",
             })
             .eq("id", payment_id)
             .eq("hospital_id", hospital_id)
-            .in_("payment_status", ["pending", "failed"])
+            .in_(
+                "payment_status",
+                ["pending", "failed"],
+            )
             .execute()
         )
 
         if not PaymentService._single(updated_payment):
-            raise ValueError("Payment status could not be updated")
+            raise ValueError(
+                "Payment status could not be updated."
+            )
 
         return {
             "payment_id": payment_id,
             "checkout_request_id": checkout_request_id,
             "merchant_request_id": merchant_request_id,
-            "response_description": result.get("ResponseDescription"),
-            "customer_message": result.get("CustomerMessage"),
-            "environment": payment["payment_environment"]
+            "response_description": result.get(
+                "ResponseDescription"
+            ),
+            "customer_message": result.get(
+                "CustomerMessage"
+            ),
+            "environment": payment["payment_environment"],
+            "payment_status": "processing",
         }
 
+    # ========================================================
+    # INVOICE SETTLEMENT
+    # ========================================================
+
     @staticmethod
-    def _settle(hospital_id, payment_id, provider_reference=None):
+    def _settle(
+        hospital_id,
+        payment_id,
+        provider_reference=None,
+    ):
+        """
+        Delegate invoice settlement to the database's atomic RPC.
+
+        This must only be called after verified payment or confirmed
+        physical cash receipt. Failed or unverified payments must
+        never call this method.
+        """
+
         response = PaymentService._client().rpc(
             "settle_invoice_payment",
             {
                 "p_payment_id": payment_id,
                 "p_hospital_id": hospital_id,
-                "p_provider_reference": provider_reference
-            }
+                "p_provider_reference": provider_reference,
+            },
         ).execute()
 
         result = response.data
 
         if isinstance(result, dict) and result.get("success") is False:
             raise ValueError(
-                result.get("message", "Payment settlement failed")
+                result.get(
+                    "message",
+                    "Payment settlement failed.",
+                )
             )
 
         return result
 
+    # ========================================================
+    # M-PESA CALLBACK PROCESSING
+    # ========================================================
+
     @staticmethod
     def process_mpesa_callback(callback):
         if not isinstance(callback, dict):
-            raise ValueError("Invalid M-Pesa callback")
+            raise ValueError(
+                "Invalid M-Pesa callback."
+            )
 
         body = callback.get("Body") or {}
         stk = body.get("stkCallback") or {}
 
-        checkout_request_id = stk.get("CheckoutRequestID")
-        merchant_request_id = stk.get("MerchantRequestID")
+        checkout_request_id = stk.get(
+            "CheckoutRequestID"
+        )
+
+        merchant_request_id = stk.get(
+            "MerchantRequestID"
+        )
 
         if not checkout_request_id or not merchant_request_id:
-            raise ValueError("Missing M-Pesa request identifiers")
+            raise ValueError(
+                "Missing M-Pesa request identifiers."
+            )
 
         transaction_response = (
             PaymentService._client()
             .table("payment_transactions")
             .select("*")
             .eq("provider", "daraja")
-            .eq("checkout_request_id", checkout_request_id)
-            .eq("merchant_request_id", merchant_request_id)
+            .eq(
+                "checkout_request_id",
+                checkout_request_id,
+            )
+            .eq(
+                "merchant_request_id",
+                merchant_request_id,
+            )
             .limit(1)
             .execute()
         )
 
-        transaction = PaymentService._single(transaction_response)
+        transaction = PaymentService._single(
+            transaction_response
+        )
 
         if not transaction:
-            raise ValueError("Unknown M-Pesa transaction")
+            raise ValueError(
+                "Unknown M-Pesa transaction."
+            )
 
         payment_response = (
             PaymentService._client()
             .table("payments")
             .select("*")
             .eq("id", transaction["payment_id"])
-            .eq("payment_environment", transaction["payment_environment"])
+            .eq(
+                "payment_environment",
+                transaction["payment_environment"],
+            )
             .limit(1)
             .execute()
         )
 
-        payment = PaymentService._single(payment_response)
+        payment = PaymentService._single(
+            payment_response
+        )
 
         if not payment:
-            raise ValueError("Payment linked to transaction was not found")
+            raise ValueError(
+                "Payment linked to transaction was not found."
+            )
 
         if payment.get("payment_method") != "mpesa":
-            raise ValueError("Transaction is not linked to an M-Pesa payment")
+            raise ValueError(
+                "Transaction is not linked to an M-Pesa payment."
+            )
 
-        if Decimal(str(payment["amount"])) != Decimal(str(transaction["amount"])):
-            raise ValueError("Transaction amount does not match payment")
+        if (
+            Decimal(str(payment["amount"]))
+            != Decimal(str(transaction["amount"]))
+        ):
+            raise ValueError(
+                "Transaction amount does not match payment."
+            )
 
-        result_code = str(stk.get("ResultCode", ""))
-        result_description = stk.get("ResultDesc", "")
+        result_code = str(
+            stk.get("ResultCode", "")
+        )
+
+        result_description = stk.get(
+            "ResultDesc",
+            "",
+        )
+
         successful = result_code == "0"
 
-        callback_metadata = stk.get("CallbackMetadata") or {}
+        callback_metadata = stk.get(
+            "CallbackMetadata"
+        ) or {}
+
         metadata = {}
 
         for item in callback_metadata.get("Item", []):
@@ -698,6 +940,17 @@ class PaymentService:
 
         now = PaymentService._now()
 
+        # A previously settled payment must not be settled again.
+        if (
+            successful
+            and payment.get("payment_status") == "paid"
+            and transaction.get("transaction_status") == "successful"
+        ):
+            return {
+                "message": "Payment was already confirmed.",
+                "payment_status": "paid",
+            }
+
         if successful:
             callback_amount = metadata.get("Amount")
             receipt = metadata.get("MpesaReceiptNumber")
@@ -705,36 +958,49 @@ class PaymentService:
 
             if callback_amount is None or not receipt:
                 raise ValueError(
-                    "Successful callback is missing payment details"
+                    "Successful callback is missing payment details."
                 )
 
-            if Decimal(str(callback_amount)) != Decimal(str(transaction["amount"])):
+            if (
+                Decimal(str(callback_amount))
+                != Decimal(str(transaction["amount"]))
+            ):
                 raise ValueError(
-                    "M-Pesa callback amount does not match transaction"
+                    "M-Pesa callback amount does not match transaction."
                 )
 
-            if Decimal(str(callback_amount)) != Decimal(str(payment["amount"])):
-                raise ValueError("Callback amount does not match payment")
+            if (
+                Decimal(str(callback_amount))
+                != Decimal(str(payment["amount"]))
+            ):
+                raise ValueError(
+                    "Callback amount does not match payment."
+                )
 
             if callback_phone is not None:
-                stored_phone = transaction.get("phone_number")
+                stored_phone = transaction.get(
+                    "phone_number"
+                )
 
                 if stored_phone:
                     normalized_callback_phone = re.sub(
                         r"\D",
                         "",
-                        str(callback_phone)
+                        str(callback_phone),
                     )
 
                     normalized_stored_phone = re.sub(
                         r"\D",
                         "",
-                        str(stored_phone)
+                        str(stored_phone),
                     )
 
-                    if normalized_callback_phone != normalized_stored_phone:
+                    if (
+                        normalized_callback_phone
+                        != normalized_stored_phone
+                    ):
                         raise ValueError(
-                            "M-Pesa callback phone number does not match"
+                            "M-Pesa callback phone number does not match."
                         )
 
             existing_receipt = (
@@ -742,164 +1008,234 @@ class PaymentService:
                 .table("payment_transactions")
                 .select("id")
                 .eq("provider", "daraja")
-                .eq("payment_environment", transaction["payment_environment"])
-                .eq("mpesa_receipt_number", str(receipt))
+                .eq(
+                    "payment_environment",
+                    transaction["payment_environment"],
+                )
+                .eq(
+                    "mpesa_receipt_number",
+                    str(receipt),
+                )
                 .limit(1)
                 .execute()
             )
 
-            existing_receipt_row = PaymentService._single(existing_receipt)
+            existing_receipt_row = PaymentService._single(
+                existing_receipt
+            )
 
             if (
                 existing_receipt_row
-                and str(existing_receipt_row.get("id")) != str(transaction["id"])
+                and str(existing_receipt_row.get("id"))
+                != str(transaction["id"])
             ):
-                raise ValueError("M-Pesa receipt has already been used")
+                raise ValueError(
+                    "M-Pesa receipt has already been used."
+                )
 
+            # Only a successful, validated Daraja callback can settle
+            # an M-Pesa payment.
             settlement = PaymentService._settle(
                 payment["hospital_id"],
                 payment["id"],
-                str(receipt)
+                str(receipt),
             )
 
-            PaymentService._client().table(
-                "payment_transactions"
-            ).update({
-                "transaction_status": "successful",
-                "mpesa_receipt_number": str(receipt),
+            (
+                PaymentService._client()
+                .table("payment_transactions")
+                .update({
+                    "transaction_status": "successful",
+                    "mpesa_receipt_number": str(receipt),
+                    "result_code": result_code,
+                    "result_description": result_description,
+                    "callback_payload": callback,
+                    "callback_received_at": now,
+                    "processed_at": now,
+                })
+                .eq("id", transaction["id"])
+                .execute()
+            )
+
+            return {
+                "message": "M-Pesa payment confirmed.",
+                "payment_status": "paid",
+                "settlement": settlement,
+            }
+
+        # Failed callbacks update payment status only.
+        # They do not call invoice settlement and cannot reduce
+        # the outstanding invoice balance.
+        if payment.get("payment_status") == "paid":
+            return {
+                "message": "Payment was already confirmed.",
+                "payment_status": "paid",
+            }
+
+        (
+            PaymentService._client()
+            .table("payment_transactions")
+            .update({
+                "transaction_status": "failed",
                 "result_code": result_code,
                 "result_description": result_description,
                 "callback_payload": callback,
                 "callback_received_at": now,
-                "processed_at": now
-            }).eq(
-                "id",
-                transaction["id"]
-            ).execute()
-
-            return {
-                "message": "M-Pesa payment confirmed",
-                "payment_status": "paid",
-                "settlement": settlement
-            }
-
-        if payment.get("payment_status") == "paid":
-            return {
-                "message": "Payment was already confirmed",
-                "payment_status": "paid"
-            }
-
-        PaymentService._client().table(
-            "payment_transactions"
-        ).update({
-            "transaction_status": "failed",
-            "result_code": result_code,
-            "result_description": result_description,
-            "callback_payload": callback,
-            "callback_received_at": now,
-            "processed_at": now
-        }).eq(
-            "id",
-            transaction["id"]
-        ).execute()
+                "processed_at": now,
+            })
+            .eq("id", transaction["id"])
+            .execute()
+        )
 
         if payment.get("payment_status") == "processing":
-            PaymentService._client().table(
-                "payments"
-            ).update({
-                "payment_status": "failed"
-            }).eq(
-                "id",
-                payment["id"]
-            ).eq(
-                "hospital_id",
-                payment["hospital_id"]
-            ).eq(
-                "payment_status",
-                "processing"
-            ).execute()
+            (
+                PaymentService._client()
+                .table("payments")
+                .update({
+                    "payment_status": "failed",
+                })
+                .eq("id", payment["id"])
+                .eq("hospital_id", payment["hospital_id"])
+                .eq("payment_status", "processing")
+                .execute()
+            )
 
         return {
-            "message": "M-Pesa payment failed",
+            "message": "M-Pesa payment failed.",
             "payment_status": "failed",
-            "result_description": result_description
+            "result_description": result_description,
         }
+
+    # ========================================================
+    # CASH PAYMENT CONFIRMATION
+    # ========================================================
 
     @staticmethod
     def confirm_cash_payment(
         hospital_id,
         user_id,
         payment_id,
-        reference=None
+        reference=None,
     ):
+        """
+        Confirm physical cash received by authorized hospital staff.
+
+        Selecting cash as a payment method does not settle the invoice.
+        This method is called only when staff record the actual receipt.
+        """
+
         payment = PaymentService._payment(
             hospital_id,
-            payment_id
+            payment_id,
         )
 
         if payment.get("payment_method") != "cash":
-            raise ValueError("Payment is not a cash payment")
+            raise ValueError(
+                "Payment is not a cash payment."
+            )
 
         if payment.get("payment_status") != "pending":
-            raise ValueError("Cash payment is not pending")
+            raise ValueError(
+                "Cash payment is not pending."
+            )
 
+        if reference is not None:
+            reference = str(reference).strip()
+
+            if len(reference) > 128:
+                raise ValueError(
+                    "Cash payment reference is too long."
+                )
+
+        # Cash is settled only after staff explicitly confirm receipt.
         settlement = PaymentService._settle(
             hospital_id,
             payment_id,
-            reference
+            reference,
         )
 
         metadata = {
             **(payment.get("metadata") or {}),
             "cash_confirmation_reference": reference,
             "cash_confirmed_at": PaymentService._now(),
-            "cash_confirmed_by": user_id
+            "cash_confirmed_by": user_id,
         }
 
-        PaymentService._client().table("payments").update({
-            "metadata": metadata,
-            "confirmed_by": user_id
-        }).eq(
-            "id",
-            payment_id
-        ).eq(
-            "hospital_id",
-            hospital_id
-        ).eq(
-            "payment_status",
-            "paid"
-        ).execute()
+        (
+            PaymentService._client()
+            .table("payments")
+            .update({
+                "metadata": metadata,
+                "confirmed_by": user_id,
+            })
+            .eq("id", payment_id)
+            .eq("hospital_id", hospital_id)
+            .eq("payment_status", "paid")
+            .execute()
+        )
 
-        return settlement
+        return {
+            "message": "Cash receipt recorded.",
+            "settlement": settlement,
+        }
+
+    # ========================================================
+    # EXTERNAL PAYMENT REFERENCES
+    # ========================================================
 
     @staticmethod
     def record_external_payment(
         hospital_id,
         user_id,
         payment_id,
-        provider_reference
+        provider_reference,
     ):
+        """
+        Record a card or bank-transfer reference without settling
+        the invoice.
+
+        A reference is not proof of successful payment. The payment
+        remains pending/processing until a trusted provider callback
+        or a separate verified reconciliation process confirms it.
+        """
+
         payment = PaymentService._payment(
             hospital_id,
-            payment_id
+            payment_id,
         )
 
         if payment.get("payment_method") not in {
             "bank_transfer",
-            "card"
+            "card",
         }:
-            raise ValueError("Payment is not an external payment")
+            raise ValueError(
+                "Payment is not an external payment."
+            )
 
-        if payment.get("payment_status") not in {"pending", "processing"}:
-            raise ValueError("Payment cannot accept an external reference")
+        if payment.get("payment_status") not in {
+            "pending",
+            "processing",
+        }:
+            raise ValueError(
+                "Payment cannot accept an external reference."
+            )
 
-        if not provider_reference or not str(provider_reference).strip():
-            raise ValueError("Provider reference is required")
+        if (
+            not provider_reference
+            or not str(provider_reference).strip()
+        ):
+            raise ValueError(
+                "Provider reference is required."
+            )
 
-        provider_reference = str(provider_reference).strip()
+        provider_reference = str(
+            provider_reference
+        ).strip()
 
         if len(provider_reference) > 128:
-            raise ValueError("Provider reference is too long")
+            raise ValueError(
+                "Provider reference is too long."
+            )
 
         provider = payment["payment_method"]
 
@@ -912,7 +1248,9 @@ class PaymentService:
             .execute()
         )
 
-        existing_transactions = existing_response.data or []
+        existing_transactions = (
+            existing_response.data or []
+        )
 
         transaction = None
 
@@ -927,23 +1265,26 @@ class PaymentService:
 
             if saved_reference:
                 raise ValueError(
-                    "A different provider reference is already recorded"
+                    "A different provider reference is already recorded."
                 )
 
         if transaction is None:
             transaction_payload = {
                 "payment_id": payment_id,
                 "provider": provider,
-                "payment_environment": payment["payment_environment"],
+                "payment_environment": payment.get(
+                    "payment_environment"
+                ),
                 "transaction_status": "pending",
                 "amount": payment["amount"],
                 "request_payload": {},
                 "response_payload": {
                     "provider_reference": provider_reference,
                     "recorded_by": user_id,
-                    "recorded_at": PaymentService._now()
+                    "recorded_at": PaymentService._now(),
+                    "verification_status": "awaiting_verification",
                 },
-                "callback_payload": {}
+                "callback_payload": {},
             }
 
             response = (
@@ -953,32 +1294,46 @@ class PaymentService:
                 .execute()
             )
 
-            transaction = PaymentService._single(response)
+            transaction = PaymentService._single(
+                response
+            )
 
             if not transaction:
-                raise ValueError("Unable to record external payment")
+                raise ValueError(
+                    "Unable to record external payment."
+                )
 
-        settlement = PaymentService._settle(
-            hospital_id,
-            payment_id,
-            provider_reference
-        )
-
-        updated_transaction = (
-            PaymentService._client()
-            .table("payment_transactions")
-            .update({
-                "transaction_status": "successful",
-                "processed_at": PaymentService._now()
-            })
-            .eq("id", transaction["id"])
-            .execute()
-        )
+        # Keep the payment open. Do not call _settle here.
+        # A card/bank reference alone cannot prove that funds arrived.
+        if payment.get("payment_status") == "pending":
+            (
+                PaymentService._client()
+                .table("payments")
+                .update({
+                    "payment_status": "processing",
+                })
+                .eq("id", payment_id)
+                .eq("hospital_id", hospital_id)
+                .eq("payment_status", "pending")
+                .execute()
+            )
 
         return {
-            "transaction": PaymentService._single(updated_transaction),
-            "settlement": settlement
+            "payment_id": payment_id,
+            "transaction_id": transaction.get("id"),
+            "provider": provider,
+            "provider_reference": provider_reference,
+            "payment_status": "processing",
+            "verification_status": "awaiting_verification",
+            "message": (
+                "Reference recorded. The invoice remains outstanding "
+                "until payment is verified."
+            ),
         }
+
+    # ========================================================
+    # REFUNDS
+    # ========================================================
 
     @staticmethod
     def request_refund(
@@ -986,23 +1341,27 @@ class PaymentService:
         user_id,
         payment_id,
         amount,
-        reason
+        reason,
     ):
         payment = PaymentService._payment(
             hospital_id,
-            payment_id
+            payment_id,
         )
 
         if payment.get("payment_status") not in {
             "paid",
-            "partially_refunded"
+            "partially_refunded",
         }:
-            raise ValueError("Payment cannot be refunded")
+            raise ValueError(
+                "Payment cannot be refunded."
+            )
 
         amount = PaymentService._amount(amount)
 
         if not reason or not str(reason).strip():
-            raise ValueError("Refund reason is required")
+            raise ValueError(
+                "Refund reason is required."
+            )
 
         existing = (
             PaymentService._client()
@@ -1016,16 +1375,19 @@ class PaymentService:
             (
                 Decimal(str(refund["amount"]))
                 for refund in existing
-                if refund["refund_status"] in PaymentService.REFUND_COMMITTED_STATUSES
+                if refund["refund_status"]
+                in PaymentService.REFUND_COMMITTED_STATUSES
             ),
-            Decimal("0.00")
+            Decimal("0.00"),
         )
 
-        remaining = Decimal(str(payment["amount"])) - committed
+        remaining = (
+            Decimal(str(payment["amount"])) - committed
+        )
 
         if amount > remaining:
             raise ValueError(
-                "Refund exceeds the remaining refundable amount"
+                "Refund exceeds the remaining refundable amount."
             )
 
         payload = {
@@ -1035,7 +1397,7 @@ class PaymentService:
             "refund_status": "requested",
             "reason": str(reason).strip(),
             "requested_by": user_id,
-            "metadata": {}
+            "metadata": {},
         }
 
         response = (
@@ -1048,7 +1410,9 @@ class PaymentService:
         refund = PaymentService._single(response)
 
         if not refund:
-            raise ValueError("Unable to create refund request")
+            raise ValueError(
+                "Unable to create refund request."
+            )
 
         return refund
 
@@ -1058,26 +1422,35 @@ class PaymentService:
         user_id,
         refund_id,
         decision,
-        provider_reference=None
+        provider_reference=None,
     ):
         if decision not in {
             "processing",
             "completed",
             "rejected",
-            "failed"
+            "failed",
         }:
-            raise ValueError("Invalid refund decision")
+            raise ValueError(
+                "Invalid refund decision."
+            )
 
         if decision == "completed":
-            if not provider_reference or not str(provider_reference).strip():
+            if (
+                not provider_reference
+                or not str(provider_reference).strip()
+            ):
                 raise ValueError(
-                    "A verified refund provider reference is required"
+                    "A verified refund provider reference is required."
                 )
 
-            provider_reference = str(provider_reference).strip()
+            provider_reference = str(
+                provider_reference
+            ).strip()
 
             if len(provider_reference) > 128:
-                raise ValueError("Refund provider reference is too long")
+                raise ValueError(
+                    "Refund provider reference is too long."
+                )
 
         response = PaymentService._client().rpc(
             "process_payment_refund_atomic",
@@ -1086,15 +1459,18 @@ class PaymentService:
                 "p_refund_id": refund_id,
                 "p_user_id": user_id,
                 "p_decision": decision,
-                "p_provider_reference": provider_reference
-            }
+                "p_provider_reference": provider_reference,
+            },
         ).execute()
 
         result = response.data
 
         if isinstance(result, dict) and result.get("success") is False:
             raise ValueError(
-                result.get("message", "Refund processing failed")
+                result.get(
+                    "message",
+                    "Refund processing failed.",
+                )
             )
 
         return result
