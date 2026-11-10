@@ -9,8 +9,10 @@ import {
 
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
+
 import MarketingHome from "./components/MarketingHome";
 import DashboardPage from "./dashboards/DashboardPage";
+
 import Login from "./pages/Login";
 import PatientRegistration from "./pages/PatientRegistration";
 import StaffRegistration from "./pages/StaffRegistration";
@@ -111,18 +113,40 @@ function NotFoundPage() {
 function AppRoutes() {
   return (
     <Routes>
+      {/* Public pages */}
       <Route path="/" element={<MarketingHome />} />
 
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<RegistrationChoice />} />
-      <Route path="/register/patient" element={<PatientRegistration />} />
-      <Route path="/register/staff" element={<StaffRegistration />} />
-      <Route path="/register/hospital" element={<HospitalApplication />} />
-      <Route path="/forgot-password" element={<ForgotPassword />} />
-      <Route path="/reset-password" element={<ResetPassword />} />
+
+      <Route
+        path="/register/patient"
+        element={<PatientRegistration />}
+      />
+
+      <Route
+        path="/register/staff"
+        element={<StaffRegistration />}
+      />
+
+      <Route
+        path="/register/hospital"
+        element={<HospitalApplication />}
+      />
+
+      <Route
+        path="/forgot-password"
+        element={<ForgotPassword />}
+      />
+
+      <Route
+        path="/reset-password"
+        element={<ResetPassword />}
+      />
 
       <Route path="/app" element={<DashboardRedirect />} />
 
+      {/* Protected application pages */}
       <Route element={<ProtectedRoute />}>
         <Route
           path="/dashboard/*"
@@ -140,6 +164,7 @@ function AppRoutes() {
         />
       </Route>
 
+      {/* Fallback */}
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
