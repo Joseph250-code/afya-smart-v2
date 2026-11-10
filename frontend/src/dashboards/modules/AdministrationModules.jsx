@@ -23,6 +23,7 @@ const roleOptions = [
 
 const tabs = [
   { id: "overview", label: "Overview", icon: Activity },
+  { id: "directory", label: "Staff directory", icon: Users },
   { id: "staff", label: "Staff applications", icon: Users },
   { id: "departments", label: "Departments", icon: Building2 },
   { id: "roles", label: "Roles & permissions", icon: ShieldCheck },
@@ -95,9 +96,11 @@ function useAdminResource(path) {
   const refresh = async () => {
     setLoading(true);
     setError("");
+
     try {
       const response = await apiRequest(path);
       const payload = response?.data ?? response;
+
       const records = Array.isArray(payload)
         ? payload
         : (
@@ -114,7 +117,9 @@ function useAdminResource(path) {
             payload?.medicines ||
             []
           );
+
       setItems(Array.isArray(records) ? records : []);
+
       setMeta({
         availablePermissions:
           response?.available_permissions ||
@@ -218,6 +223,245 @@ function OverviewTab() {
   );
 }
 
+function StaffDirectoryTab() {
+  const { items, loading, error, refresh } =
+    useAdminResource("/api/admin/staff");
+
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+
+  const normalizedSearch = search.trim().toLowerCase();
+
+  const filteredStaff = items.filter((member) => {
+    const name = member.profile?.full_name || member.full_name || "";
+    const phone = member.profile?.phone || member.phone || "";
+    const role =
+      member.role?.code ||
+      member.role?.name ||
+      member.role_code ||
+      "";
+    const membershipId = member.id || "";
+
+    const matchesSearch =
+      !normalizedSearch ||
+      [name, phone, role, membershipId].some((value) =>
+        String(value).toLowerCase().includes(normalizedSearch)
+      );
+
+    const matchesRole =
+      roleFilter === "all" ||
+      String(member.role?.code || member.role_code || "").toLowerCase() ===
+        roleFilter;
+
+    const status = String(
+      member.membership_status || member.status || "unknown"
+    ).toLowerCase();
+
+    const matchesStatus =
+      statusFilter === "all" || status === statusFilter;
+
+    return matchesSearch && matchesRole && matchesStatus;
+  });
+
+  const activeCount = items.filter(
+    (member) =>
+      String(
+        member.membership_status || member.status || ""
+      ).toLowerCase() === "active"
+  ).length;
+
+  const pendingCount = items.filter(
+    (member) =>
+      String(
+        member.membership_status || member.status || ""
+      ).toLowerCase() === "pending"
+  ).length;
+
+  const formatDate = (value) => {
+    if (!value) return "—";
+
+    const date = new Date(value);
+
+    return Number.isNaN(date.getTime())
+      ? "—"
+      : date.toLocaleDateString(undefined, {
+          year: "numeric",
+          month: "short",
+          day: "numeric"
+        });
+  };
+
+  const roleLabel = (member) => {
+    const role =
+      member.role?.name ||
+      member.role?.code ||
+      member.role_code;
+
+    if (!role) return "—";
+
+    return String(role)
+      .replaceAll("_", " ")
+      .replace(/\b\w/g, (character) => character.toUpperCase());
+  };
+
+  return (
+    <div className="module-content-stack">
+      <div className="module-stats-grid">
+        <div className="module-stat-card">
+          <span>Total staff memberships</span>
+          <strong>{loading ? "…" : items.length}</strong>
+        </div>
+
+        <div className="module-stat-card">
+          <span>Active memberships</span>
+          <strong>{loading ? "…" : activeCount}</strong>
+        </div>
+
+        <div className="module-stat-card">
+          <span>Pending memberships</span>
+          <strong>{loading ? "…" : pendingCount}</strong>
+        </div>
+      </div>
+
+      <Panel
+        title="Staff directory"
+        description="View staff members linked to this hospital. Staff applications remain separate and are reviewed in the Staff applications tab."
+        action={
+          <button
+            className="secondary-button"
+            onClick={refresh}
+            type="button"
+          >
+            <RefreshCw size={15} /> Refresh
+          </button>
+        }
+      >
+        <div className="module-form-grid">
+          <label>
+            Search staff
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Name, phone, role or membership ID"
+            />
+          </label>
+
+          <label>
+            Filter by role
+            <select
+              value={roleFilter}
+              onChange={(event) => setRoleFilter(event.target.value)}
+            >
+              <option value="all">All roles</option>
+
+              {roleOptions.map((role) => (
+                <option key={role} value={role}>
+                  {role
+                    .replaceAll("_", " ")
+                    .replace(/\b\w/g, (character) =>
+                      character.toUpperCase()
+                    )}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Filter by membership status
+            <select
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+            >
+              <option value="all">All statuses</option>
+              <option value="active">Active</option>
+              <option value="pending">Pending</option>
+              <option value="suspended">Suspended</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </label>
+        </div>
+
+        {error && <p className="module-error">{error}</p>}
+
+        {loading ? (
+          <p>Loading hospital staff...</p>
+        ) : (
+          <DataTable
+            rows={filteredStaff}
+            emptyMessage={
+              items.length
+                ? "No staff members match the current search and filters."
+                : "No staff memberships were found for this hospital."
+            }
+            columns={[
+              {
+                key: "name",
+                label: "Staff member",
+                render: (member) =>
+                  member.profile?.full_name ||
+                  member.full_name ||
+                  "Name unavailable"
+              },
+              {
+                key: "role",
+                label: "Role",
+                render: (member) => roleLabel(member)
+              },
+              {
+                key: "phone",
+                label: "Phone",
+                render: (member) =>
+                  member.profile?.phone ||
+                  member.phone ||
+                  "—"
+              },
+              {
+                key: "email",
+                label: "Email",
+                render: (member) =>
+                  member.profile?.email ||
+                  member.email ||
+                  "—"
+              },
+              {
+                key: "membership_status",
+                label: "Membership status",
+                render: (member) => (
+                  <StatusLabel
+                    value={
+                      member.membership_status ||
+                      member.status
+                    }
+                  />
+                )
+              },
+              {
+                key: "created_at",
+                label: "Joined",
+                render: (member) =>
+                  formatDate(member.created_at)
+              },
+              {
+                key: "id",
+                label: "Membership ID",
+                render: (member) => member.id || "—"
+              }
+            ]}
+          />
+        )}
+
+        <p className="module-help">
+          Email and department details are shown only when the staff endpoint
+          supplies them. The current staff response provides the member's
+          profile name and phone, role, membership status and join date.
+        </p>
+      </Panel>
+    </div>
+  );
+}
+
 function StaffApplicationsTab() {
   const { items, loading, error, refresh } =
     useAdminResource("/api/admin/staff-applications");
@@ -237,6 +481,7 @@ function StaffApplicationsTab() {
           body: JSON.stringify({ decision })
         }
       );
+
       setMessage(`Application ${decision}.`);
       await refresh();
     } catch (err) {
@@ -251,13 +496,18 @@ function StaffApplicationsTab() {
       title="Staff applications"
       description="Approve or reject requests to join this hospital."
       action={
-        <button className="secondary-button" onClick={refresh} type="button">
+        <button
+          className="secondary-button"
+          onClick={refresh}
+          type="button"
+        >
           <RefreshCw size={15} /> Refresh
         </button>
       }
     >
       {message && <p className="module-feedback">{message}</p>}
       {error && <p className="module-error">{error}</p>}
+
       {loading ? (
         <p>Loading applications...</p>
       ) : (
@@ -277,7 +527,10 @@ function StaffApplicationsTab() {
             {
               key: "email",
               label: "Email",
-              render: (row) => row.profile?.email || row.email || "—"
+              render: (row) =>
+                row.profile?.email ||
+                row.email ||
+                "—"
             },
             {
               key: "requested_role",
@@ -286,7 +539,9 @@ function StaffApplicationsTab() {
             {
               key: "status",
               label: "Status",
-              render: (row) => <StatusLabel value={row.status} />
+              render: (row) => (
+                <StatusLabel value={row.status} />
+              )
             },
             {
               key: "actions",
@@ -300,10 +555,15 @@ function StaffApplicationsTab() {
                       processing === row.id ||
                       row.status !== "pending"
                     }
-                    onClick={() => reviewApplication(row.id, "approved")}
+                    onClick={() =>
+                      reviewApplication(row.id, "approved")
+                    }
                   >
-                    {processing === row.id ? "Saving..." : "Approve"}
+                    {processing === row.id
+                      ? "Saving..."
+                      : "Approve"}
                   </button>
+
                   <button
                     className="small-button danger-text"
                     type="button"
@@ -311,7 +571,9 @@ function StaffApplicationsTab() {
                       processing === row.id ||
                       row.status !== "pending"
                     }
-                    onClick={() => reviewApplication(row.id, "rejected")}
+                    onClick={() =>
+                      reviewApplication(row.id, "rejected")
+                    }
                   >
                     Reject
                   </button>
@@ -344,6 +606,7 @@ function DepartmentsTab() {
         method: "POST",
         body: JSON.stringify({ name, description })
       });
+
       setName("");
       setDescription("");
       setMessage("Department created.");
@@ -361,40 +624,62 @@ function DepartmentsTab() {
         title="Add department"
         description="Create a department within your hospital."
       >
-        <form className="module-form-grid" onSubmit={createDepartment}>
+        <form
+          className="module-form-grid"
+          onSubmit={createDepartment}
+        >
           <label>
             Department name
             <input
               required
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) =>
+                setName(event.target.value)
+              }
               placeholder="e.g. Outpatient"
             />
           </label>
+
           <label>
             Description
             <input
               value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              onChange={(event) =>
+                setDescription(event.target.value)
+              }
               placeholder="Department description"
             />
           </label>
-          <button className="primary-button" disabled={saving} type="submit">
-            <Plus size={16} /> {saving ? "Creating..." : "Add department"}
+
+          <button
+            className="primary-button"
+            disabled={saving}
+            type="submit"
+          >
+            <Plus size={16} />
+            {saving ? "Creating..." : "Add department"}
           </button>
         </form>
-        {message && <p className="module-feedback">{message}</p>}
+
+        {message && (
+          <p className="module-feedback">{message}</p>
+        )}
       </Panel>
 
       <Panel
         title="Hospital departments"
         action={
-          <button className="secondary-button" onClick={refresh} type="button">
+          <button
+            className="secondary-button"
+            onClick={refresh}
+            type="button"
+          >
             <RefreshCw size={15} /> Refresh
           </button>
         }
       >
         {error && <p className="module-error">{error}</p>}
+
         {loading ? (
           <p>Loading departments...</p>
         ) : (
@@ -406,7 +691,9 @@ function DepartmentsTab() {
               {
                 key: "status",
                 label: "Status",
-                render: (row) => <StatusLabel value={row.status || "active"} />
+                render: (row) => (
+                  <StatusLabel value={row.status || "active"} />
+                )
               }
             ]}
           />
@@ -425,26 +712,43 @@ function RolesTab() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
-  const availablePermissions = meta.availablePermissions || [];
-  const selectedRoleRecord = items.find((item) => item.code === selectedRole);
+  const availablePermissions =
+    meta.availablePermissions || [];
+
+  const selectedRoleRecord = items.find(
+    (item) => item.code === selectedRole
+  );
 
   useEffect(() => {
-    setPermissions(selectedRoleRecord?.permissions || []);
+    setPermissions(
+      selectedRoleRecord?.permissions || []
+    );
   }, [selectedRole, items]);
 
   const savePermissions = async () => {
     if (!selectedRole) return;
+
     setSaving(true);
     setMessage("");
+
     try {
-      await apiRequest(`/api/admin/roles/${encodeURIComponent(selectedRole)}/permissions`, {
-        method: "PUT",
-        body: JSON.stringify({ permissions })
-      });
-      setMessage("Hospital-specific role permissions saved.");
+      await apiRequest(
+        `/api/admin/roles/${encodeURIComponent(selectedRole)}/permissions`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ permissions })
+        }
+      );
+
+      setMessage(
+        "Hospital-specific role permissions saved."
+      );
+
       await refresh();
     } catch (err) {
-      setMessage(err.message || "Unable to update permissions.");
+      setMessage(
+        err.message || "Unable to update permissions."
+      );
     } finally {
       setSaving(false);
     }
@@ -475,6 +779,7 @@ function RolesTab() {
         onAction={refresh}
       >
         {error && <p className="module-error">{error}</p>}
+
         {loading ? (
           <p>Loading roles...</p>
         ) : (
@@ -486,14 +791,16 @@ function RolesTab() {
               {
                 key: "role_scope",
                 label: "Scope",
-                render: (row) => row.role_scope || "hospital"
+                render: (row) =>
+                  row.role_scope || "hospital"
               },
               {
                 key: "has_hospital_override",
                 label: "Configuration",
-                render: (row) => row.has_hospital_override
-                  ? "Customized for this hospital"
-                  : "Using platform defaults"
+                render: (row) =>
+                  row.has_hospital_override
+                    ? "Customized for this hospital"
+                    : "Using platform defaults"
               }
             ]}
           />
@@ -514,8 +821,11 @@ function RolesTab() {
             }}
           >
             <option value="">Choose a hospital role</option>
+
             {items
-              .filter((item) => item.role_scope === "hospital")
+              .filter(
+                (item) => item.role_scope === "hospital"
+              )
               .map((item) => (
                 <option key={item.id} value={item.code}>
                   {item.name || item.code}
@@ -536,19 +846,37 @@ function RolesTab() {
               {availablePermissions.map((permission) => {
                 const protectedPermission =
                   selectedRole === "hospital_admin" &&
-                  protectedAdminPermissions.has(permission.code);
+                  protectedAdminPermissions.has(
+                    permission.code
+                  );
+
                 return (
-                  <label className="module-check-row" key={permission.code}>
+                  <label
+                    className="module-check-row"
+                    key={permission.code}
+                  >
                     <input
                       type="checkbox"
-                      checked={permissions.includes(permission.code)}
+                      checked={permissions.includes(
+                        permission.code
+                      )}
                       disabled={protectedPermission}
-                      onChange={() => togglePermission(permission.code)}
+                      onChange={() =>
+                        togglePermission(permission.code)
+                      }
                     />
+
                     <span>
-                      <strong>{permission.name || permission.code}</strong>
+                      <strong>
+                        {permission.name || permission.code}
+                      </strong>
                       <small>{permission.code}</small>
-                      {permission.description && <small>{permission.description}</small>}
+
+                      {permission.description && (
+                        <small>
+                          {permission.description}
+                        </small>
+                      )}
                     </span>
                   </label>
                 );
@@ -561,11 +889,16 @@ function RolesTab() {
               disabled={!selectedRole || saving}
               onClick={savePermissions}
             >
-              {saving ? "Saving..." : "Save hospital permissions"}
+              {saving
+                ? "Saving..."
+                : "Save hospital permissions"}
             </button>
           </>
         )}
-        {message && <p className="module-feedback">{message}</p>}
+
+        {message && (
+          <p className="module-feedback">{message}</p>
+        )}
       </Panel>
     </div>
   );
@@ -580,12 +913,17 @@ function AuditTab() {
       title="Hospital audit logs"
       description="Review recorded actions performed within this hospital."
       action={
-        <button className="secondary-button" onClick={refresh} type="button">
+        <button
+          className="secondary-button"
+          onClick={refresh}
+          type="button"
+        >
           <RefreshCw size={15} /> Refresh
         </button>
       }
     >
       {error && <p className="module-error">{error}</p>}
+
       {loading ? (
         <p>Loading audit logs...</p>
       ) : (
@@ -612,13 +950,16 @@ export function HospitalAdministrationModule() {
     return (
       <section className="module-page">
         <h1>Access restricted</h1>
-        <p>This workspace is only available to hospital administrators.</p>
+        <p>
+          This workspace is only available to hospital administrators.
+        </p>
       </section>
     );
   }
 
   const content = {
     overview: <OverviewTab />,
+    directory: <StaffDirectoryTab />,
     staff: <StaffApplicationsTab />,
     departments: <DepartmentsTab />,
     roles: <RolesTab />,
@@ -637,11 +978,14 @@ export function HospitalAdministrationModule() {
       <div className="module-tabs">
         {tabs.map((tab) => {
           const Icon = tab.icon;
+
           return (
             <button
               key={tab.id}
               type="button"
-              className={`module-tab ${activeTab === tab.id ? "active" : ""}`}
+              className={
+                `module-tab ${activeTab === tab.id ? "active" : ""}`
+              }
               onClick={() => setActiveTab(tab.id)}
             >
               <Icon size={16} />
@@ -658,6 +1002,7 @@ export function HospitalAdministrationModule() {
 
 export function PlatformAdministrationModule() {
   const { role } = useAuth();
+
   const { items, loading, error, refresh } =
     useAdminResource("/api/platform/hospitals");
 
@@ -677,7 +1022,9 @@ export function PlatformAdministrationModule() {
     return (
       <section className="module-page">
         <h1>Access restricted</h1>
-        <p>This workspace is only available to platform administrators.</p>
+        <p>
+          This workspace is only available to platform administrators.
+        </p>
       </section>
     );
   }
@@ -712,24 +1059,38 @@ export function PlatformAdministrationModule() {
       setMessage("Hospital registration submitted.");
       await refresh();
     } catch (err) {
-      setMessage(err.message || "Unable to register hospital.");
+      setMessage(
+        err.message || "Unable to register hospital."
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  const changeHospitalStatus = async (hospitalId, status) => {
+  const changeHospitalStatus = async (
+    hospitalId,
+    status
+  ) => {
     setMessage("");
 
     try {
-      await apiRequest(`/api/platform/hospitals/${hospitalId}/status`, {
-        method: "PATCH",
-        body: JSON.stringify({ status })
-      });
-      setMessage(`Hospital status changed to ${status}.`);
+      await apiRequest(
+        `/api/platform/hospitals/${hospitalId}/status`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ status })
+        }
+      );
+
+      setMessage(
+        `Hospital status changed to ${status}.`
+      );
+
       await refresh();
     } catch (err) {
-      setMessage(err.message || "Unable to update hospital status.");
+      setMessage(
+        err.message || "Unable to update hospital status."
+      );
     }
   };
 
@@ -738,7 +1099,9 @@ export function PlatformAdministrationModule() {
       <div className="dashboard-page-heading">
         <div>
           <h1>Platform management</h1>
-          <p>Register hospitals and manage platform-level operations.</p>
+          <p>
+            Register hospitals and manage platform-level operations.
+          </p>
         </div>
       </div>
 
@@ -747,20 +1110,26 @@ export function PlatformAdministrationModule() {
           <span>Registered hospitals</span>
           <strong>{loading ? "…" : items.length}</strong>
         </div>
+
         <div className="module-stat-card">
           <span>Active hospitals</span>
           <strong>
             {loading
               ? "…"
-              : items.filter((item) => item.status === "active").length}
+              : items.filter(
+                  (item) => item.status === "active"
+                ).length}
           </strong>
         </div>
+
         <div className="module-stat-card">
           <span>Pending onboarding</span>
           <strong>
             {loading
               ? "…"
-              : items.filter((item) => item.status === "pending").length}
+              : items.filter(
+                  (item) => item.status === "pending"
+                ).length}
           </strong>
         </div>
       </div>
@@ -770,7 +1139,10 @@ export function PlatformAdministrationModule() {
           title="Register a hospital"
           description="Create a hospital tenant and begin its onboarding process."
         >
-          <form className="module-form-grid" onSubmit={registerHospital}>
+          <form
+            className="module-form-grid"
+            onSubmit={registerHospital}
+          >
             <label>
               Hospital name
               <input
@@ -780,6 +1152,7 @@ export function PlatformAdministrationModule() {
                 required
               />
             </label>
+
             <label>
               Registration number
               <input
@@ -789,6 +1162,7 @@ export function PlatformAdministrationModule() {
                 required
               />
             </label>
+
             <label>
               Official email
               <input
@@ -799,6 +1173,7 @@ export function PlatformAdministrationModule() {
                 required
               />
             </label>
+
             <label>
               Phone
               <input
@@ -808,6 +1183,7 @@ export function PlatformAdministrationModule() {
                 required
               />
             </label>
+
             <label>
               County
               <input
@@ -817,6 +1193,7 @@ export function PlatformAdministrationModule() {
                 required
               />
             </label>
+
             <label>
               Physical address
               <input
@@ -826,24 +1203,39 @@ export function PlatformAdministrationModule() {
                 required
               />
             </label>
-            <button className="primary-button" type="submit" disabled={saving}>
+
+            <button
+              className="primary-button"
+              type="submit"
+              disabled={saving}
+            >
               <Plus size={16} />
-              {saving ? "Submitting..." : "Register hospital"}
+              {saving
+                ? "Submitting..."
+                : "Register hospital"}
             </button>
           </form>
-          {message && <p className="module-feedback">{message}</p>}
+
+          {message && (
+            <p className="module-feedback">{message}</p>
+          )}
         </Panel>
 
         <Panel
           title="Registered hospitals"
           description="Manage hospital onboarding and platform status."
           action={
-            <button className="secondary-button" onClick={refresh} type="button">
+            <button
+              className="secondary-button"
+              onClick={refresh}
+              type="button"
+            >
               <RefreshCw size={15} /> Refresh
             </button>
           }
         >
           {error && <p className="module-error">{error}</p>}
+
           {loading ? (
             <p>Loading hospitals...</p>
           ) : (
@@ -851,12 +1243,17 @@ export function PlatformAdministrationModule() {
               rows={items}
               columns={[
                 { key: "name", label: "Hospital" },
-                { key: "registration_number", label: "Registration no." },
+                {
+                  key: "registration_number",
+                  label: "Registration no."
+                },
                 { key: "county", label: "County" },
                 {
                   key: "status",
                   label: "Status",
-                  render: (row) => <StatusLabel value={row.status} />
+                  render: (row) => (
+                    <StatusLabel value={row.status} />
+                  )
                 },
                 {
                   key: "actions",
@@ -868,18 +1265,25 @@ export function PlatformAdministrationModule() {
                           className="small-button"
                           type="button"
                           onClick={() =>
-                            changeHospitalStatus(row.id, "active")
+                            changeHospitalStatus(
+                              row.id,
+                              "active"
+                            )
                           }
                         >
                           Activate
                         </button>
                       )}
+
                       {row.status === "active" && (
                         <button
                           className="small-button danger-text"
                           type="button"
                           onClick={() =>
-                            changeHospitalStatus(row.id, "suspended")
+                            changeHospitalStatus(
+                              row.id,
+                              "suspended"
+                            )
                           }
                         >
                           Suspend
