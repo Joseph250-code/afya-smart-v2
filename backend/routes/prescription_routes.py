@@ -5,8 +5,48 @@ from ..middleware.authentication import authentication_required
 from ..middleware.hospital_access import hospital_access_required
 from ..middleware.permissions import permission_required
 
+
 # URL prefix is registered centrally in backend/__init__.py
 prescription_bp = Blueprint("prescriptions", __name__)
+
+
+def _current_user_id():
+    """
+    Return the authenticated user's Supabase profile ID.
+    Supports both object-based and dictionary-based user contexts.
+    """
+    user_id = getattr(g, "current_user_id", None)
+
+    if user_id:
+        return user_id
+
+    user = getattr(g, "current_user", None)
+
+    if isinstance(user, dict):
+        user_id = user.get("id")
+    elif user is not None:
+        user_id = getattr(user, "id", None)
+
+    if not user_id:
+        raise ValueError(
+            "Authenticated user could not be identified"
+        )
+
+    return user_id
+
+
+def _request_data():
+    data = request.get_json(silent=True)
+
+    if data is None:
+        return {}
+
+    if not isinstance(data, dict):
+        raise ValueError(
+            "Request body must be a JSON object"
+        )
+
+    return data
 
 
 @prescription_bp.get("/", strict_slashes=False)
@@ -28,16 +68,18 @@ def list_prescriptions():
             patient_id=request.args.get("patient_id"),
             prescription_status=request.args.get("status"),
             limit=limit,
-            offset=offset
+            offset=offset,
         )
 
         return jsonify({
             "prescriptions": prescriptions,
-            "count": len(prescriptions)
+            "count": len(prescriptions),
         }), 200
 
     except ValueError as error:
-        return jsonify({"error": str(error)}), 400
+        return jsonify({
+            "error": str(error)
+        }), 400
 
     except Exception:
         current_app.logger.exception(
@@ -57,7 +99,7 @@ def get_prescription(prescription_id):
     try:
         prescription = PrescriptionService.get_prescription(
             prescription_id,
-            g.current_hospital_id
+            g.current_hospital_id,
         )
 
         if not prescription:
@@ -68,6 +110,11 @@ def get_prescription(prescription_id):
         return jsonify({
             "prescription": prescription
         }), 200
+
+    except ValueError as error:
+        return jsonify({
+            "error": str(error)
+        }), 400
 
     except Exception:
         current_app.logger.exception(
@@ -84,46 +131,47 @@ def get_prescription(prescription_id):
 @hospital_access_required
 @permission_required("prescriptions.create")
 def create_prescription():
-    data = request.get_json(silent=True) or {}
-
-    required_fields = [
-        "patient_id",
-        "medical_record_id",
-        "doctor_membership_id",
-        "items"
-    ]
-
-    missing_fields = [
-        field for field in required_fields if not data.get(field)
-    ]
-
-    if missing_fields:
-        return jsonify({
-            "error": "Required prescription fields are missing",
-            "missing_fields": missing_fields
-        }), 400
-
     try:
+        data = _request_data()
+
+        required_fields = [
+            "patient_id",
+            "medical_record_id",
+            "doctor_membership_id",
+            "items",
+        ]
+
+        missing_fields = [
+            field
+            for field in required_fields
+            if not data.get(field)
+        ]
+
+        if missing_fields:
+            return jsonify({
+                "error": "Required prescription fields are missing",
+                "missing_fields": missing_fields,
+            }), 400
+
         prescription = PrescriptionService.create_prescription(
             hospital_id=g.current_hospital_id,
             patient_id=data["patient_id"],
             medical_record_id=data["medical_record_id"],
             doctor_membership_id=data["doctor_membership_id"],
-            created_by=g.current_user.id,
+            created_by=_current_user_id(),
             items=data["items"],
-            clinical_instructions=data.get(
-                "clinical_instructions"
-            ),
-            valid_until=data.get("valid_until")
+            valid_until=data.get("valid_until"),
         )
 
         return jsonify({
             "message": "Prescription created successfully",
-            "prescription": prescription
+            "prescription": prescription,
         }), 201
 
     except ValueError as error:
-        return jsonify({"error": str(error)}), 400
+        return jsonify({
+            "error": str(error)
+        }), 400
 
     except Exception:
         current_app.logger.exception(
@@ -143,16 +191,18 @@ def issue_prescription(prescription_id):
     try:
         prescription = PrescriptionService.issue_prescription(
             prescription_id,
-            g.current_hospital_id
+            g.current_hospital_id,
         )
 
         return jsonify({
             "message": "Prescription issued successfully",
-            "prescription": prescription
+            "prescription": prescription,
         }), 200
 
     except ValueError as error:
-        return jsonify({"error": str(error)}), 400
+        return jsonify({
+            "error": str(error)
+        }), 400
 
     except Exception:
         current_app.logger.exception(
@@ -169,22 +219,24 @@ def issue_prescription(prescription_id):
 @hospital_access_required
 @permission_required("prescriptions.create")
 def cancel_prescription(prescription_id):
-    data = request.get_json(silent=True) or {}
-
     try:
+        data = _request_data()
+
         prescription = PrescriptionService.cancel_prescription(
             prescription_id=prescription_id,
             hospital_id=g.current_hospital_id,
-            cancellation_reason=data.get("reason")
+            cancellation_reason=data.get("reason"),
         )
 
         return jsonify({
             "message": "Prescription cancelled successfully",
-            "prescription": prescription
+            "prescription": prescription,
         }), 200
 
     except ValueError as error:
-        return jsonify({"error": str(error)}), 400
+        return jsonify({
+            "error": str(error)
+        }), 400
 
     except Exception:
         current_app.logger.exception(
