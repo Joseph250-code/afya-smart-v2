@@ -1,464 +1,574 @@
+from datetime import date, datetime
+from decimal import Decimal
+from uuid import uuid4
 
-from flask import Blueprint, request, jsonify, g, current_app
-
-from ..services.appointment_service import AppointmentService
 from ..extensions import get_supabase_admin
-from ..middleware.authentication import authentication_required
-from ..middleware.hospital_access import hospital_access_required
-from ..middleware.permissions import permission_required
+from .billing_service import BillingService
+from .notification_service import NotificationService
 
 
-appointment_bp = Blueprint("appointments", __name__)
+class AppointmentService:
+    VALID_TYPES = {
+        "consultation",
+        "follow_up",
+        "emergency",
+        "telemedicine",
+    }
 
+    VALID_STATUSES = {
+        "pending",
+        "confirmed",
+        "completed",
+        "cancelled",
+        "no_show",
+    }
 
-def _get_patient_record(profile_id, hospital_id):
-    """Resolve the authenticated user's active patient record."""
-    response = (
-        get_supabase_admin()
-        .table("patients")
-        .select("id, hospital_id, profile_id, patient_status")
-        .eq("profile_id", profile_id)
-        .eq("hospital_id", hospital_id)
-        .eq("patient_status", "active")
-        .limit(1)
-        .execute()
-    )
+    @staticmethod
+    def _single(response):
+        if not response or not response.data:
+            return None
+        if isinstance(response.data, list):
+            return response.data[0] if response.data else None
+        return response.data
 
-    return response.data[0] if response.data else None
-
-
-# ---------------------------------------------------------
-# PATIENT APPOINTMENT ENDPOINTS
-# ---------------------------------------------------------
-
-@appointment_bp.get("/mine")
-@authentication_required
-def list_my_appointments():
-    try:
-        hospital_id = request.args.get("hospital_id")
-
-        if not hospital_id:
-            return jsonify({
-                "error": "Hospital ID is required"
-            }), 400
-
-        patient = _get_patient_record(
-            g.current_user_id,
-            hospital_id,
+    @staticmethod
+    def get_appointment(appointment_id, hospital_id):
+        response = (
+            get_supabase_admin()
+            .table("appointments")
+            .select("*")
+            .eq("id", appointment_id)
+            .eq("hospital_id", hospital_id)
+            .limit(1)
+            .execute()
         )
+        return AppointmentService._single(response)
+
+    @staticmethod
+    def list_appointments(
+        hospital_id,
+        appointment_date=None,
+        status=None,
+        patient_id=None,
+        doctor_membership_id=None,
+        limit=50,
+        offset=0,
+    ):
+        limit = max(1, min(int(limit), 100))
+        offset = max(0, int(offset))
+
+        query = (
+            get_supabase_admin()
+            .table("appointments")
+            .select("*")
+            .eq("hospital_id", hospital_id)
+            .order("appointment_date")
+            .order("start_time")
+            .range(offset, offset + limit - 1)
+        )
+
+        if appointment_date:
+            query = query.eq("appointment_date", appointment_date)
+
+        if status:
+            if status not in AppointmentService.VALID_STATUSES:
+                raise ValueError("Invalid appointment status.")
+            query = query.eq("status", status)
+
+        if patient_id:
+            query = query.eq("patient_id", patient_id)
+
+        if doctor_membership_id:
+            query = query.eq(
+                "doctor_membership_id", doctor_membership_id
+            )
+
+        return query.execute().data or []
+
+    @staticmethod
+    def validate_patient(patient_id, hospital_id):
+        response = (
+            get_supabase_admin()
+            .table("patients")
+            .select("id, patient_status")
+            .eq("id", patient_id)
+            .eq("hospital_id", hospital_id)
+            .limit(1)
+            .execute()
+        )
+
+        patient = AppointmentService._single(response)
 
         if not patient:
-            return jsonify({
-                "error": "No active patient registration was found at this hospital"
-            }), 403
+            raise ValueError("Patient does not belong to this hospital.")
 
-        limit = request.args.get("limit", 50, type=int)
-        offset = request.args.get("offset", 0, type=int)
+        if patient.get("patient_status") != "active":
+            raise ValueError(
+                "Appointments cannot be created for an inactive patient."
+            )
 
-        if limit < 1 or limit > 100 or offset < 0:
-            return jsonify({
-                "error": "Invalid pagination values"
-            }), 400
+        return patient
 
-        appointments = AppointmentService.list_appointments(
-            hospital_id=hospital_id,
-            patient_id=patient["id"],
-            status=request.args.get("status"),
-            limit=limit,
-            offset=offset,
+    @staticmethod
+    def validate_doctor(doctor_membership_id, hospital_id):
+        client = get_supabase_admin()
+
+        membership_response = (
+            client.table("hospital_memberships")
+            .select(
+                "id, hospital_id, user_id, role_id, membership_status"
+            )
+            .eq("id", doctor_membership_id)
+            .eq("hospital_id", hospital_id)
+            .eq("membership_status", "active")
+            .limit(1)
+            .execute()
         )
 
-        return jsonify({
-            "appointments": appointments,
-            "count": len(appointments),
-        }), 200
+        membership = AppointmentService._single(membership_response)
 
-    except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+        if not membership:
+            raise ValueError(
+                "Doctor does not have an active membership at this hospital."
+            )
 
-    except Exception:
-        current_app.logger.exception(
-            "Patient appointment listing failed"
-        )
-        return jsonify({
-            "error": "Unable to retrieve your appointments"
-        }), 500
-
-
-@appointment_bp.post("/book")
-@authentication_required
-def book_patient_appointment():
-    data = request.get_json(silent=True) or {}
-
-    if not isinstance(data, dict):
-        return jsonify({
-            "error": "Request body must be a JSON object"
-        }), 400
-
-    required_fields = [
-        "hospital_id",
-        "doctor_membership_id",
-        "appointment_date",
-        "start_time",
-        "end_time",
-    ]
-
-    missing_fields = [
-        field for field in required_fields
-        if not data.get(field)
-    ]
-
-    if missing_fields:
-        return jsonify({
-            "error": "Required appointment fields are missing",
-            "missing_fields": missing_fields,
-        }), 400
-
-    try:
-        # Never accept patient_id from the browser.
-        patient = _get_patient_record(
-            g.current_user_id,
-            data["hospital_id"],
+        role_response = (
+            client.table("roles")
+            .select("code, role_scope")
+            .eq("id", membership["role_id"])
+            .limit(1)
+            .execute()
         )
 
-        if not patient:
-            return jsonify({
-                "error": "You do not have an active patient registration at this hospital"
-            }), 403
+        role = AppointmentService._single(role_response)
 
-        appointment = AppointmentService.create_appointment(
-            hospital_id=data["hospital_id"],
-            patient_id=patient["id"],
-            doctor_membership_id=data["doctor_membership_id"],
-            appointment_date=data["appointment_date"],
-            start_time=data["start_time"],
-            end_time=data["end_time"],
-            appointment_type=data.get(
-                "appointment_type",
-                "consultation",
-            ),
-            reason=data.get("reason"),
-            payment_method=data.get("payment_method"),
-            created_by=g.current_user_id,
-            notes=data.get("notes"),
+        if not role:
+            raise ValueError("Doctor role could not be verified.")
+
+        if (
+            role.get("code") != "doctor"
+            or role.get("role_scope") != "hospital"
+        ):
+            raise ValueError(
+                "The selected staff member is not a hospital doctor."
+            )
+
+        return membership
+
+    @staticmethod
+    def get_service_fee(hospital_id, appointment_type):
+        response = (
+            get_supabase_admin()
+            .table("hospital_service_fees")
+            .select(
+                "id, hospital_id, service_type, amount, currency, is_active"
+            )
+            .eq("hospital_id", hospital_id)
+            .eq("service_type", appointment_type)
+            .eq("is_active", True)
+            .limit(1)
+            .execute()
         )
 
-        return jsonify({
-            "message": "Appointment request submitted successfully",
-            "appointment": appointment,
-        }), 201
+        fee = AppointmentService._single(response)
 
-    except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+        if not fee:
+            raise ValueError(
+                "This hospital has not configured an active fee for "
+                f"{appointment_type.replace('_', ' ')} appointments."
+            )
 
-    except Exception:
-        current_app.logger.exception(
-            "Patient appointment booking failed"
-        )
-        return jsonify({
-            "error": "Unable to submit appointment request"
-        }), 500
+        amount = Decimal(str(fee["amount"]))
 
+        if not amount.is_finite() or amount <= 0:
+            raise ValueError("The configured appointment fee is invalid.")
 
-# ---------------------------------------------------------
-# STAFF APPOINTMENT ENDPOINTS
-# ---------------------------------------------------------
+        currency = fee.get("currency", "KES")
+        if currency != "KES":
+            raise ValueError("Appointment billing currently supports KES only.")
 
-@appointment_bp.get("/", strict_slashes=False)
-@authentication_required
-@hospital_access_required
-@permission_required("appointments.view")
-def list_appointments():
-    try:
-        limit = request.args.get("limit", 50, type=int)
-        offset = request.args.get("offset", 0, type=int)
+        return fee
 
-        if limit < 1 or limit > 100 or offset < 0:
-            return jsonify({
-                "error": "Invalid pagination values"
-            }), 400
+    @staticmethod
+    def _cleanup_failed_booking(appointment_id, hospital_id):
+        """Remove an unpaid booking only when its billing cleanup is safe."""
+        client = get_supabase_admin()
 
-        appointments = AppointmentService.list_appointments(
-            hospital_id=g.current_hospital_id,
-            appointment_date=request.args.get("date"),
-            status=request.args.get("status"),
-            patient_id=request.args.get("patient_id"),
-            doctor_membership_id=request.args.get(
-                "doctor_membership_id"
-            ),
-            limit=limit,
-            offset=offset,
-        )
-
-        return jsonify({
-            "appointments": appointments,
-            "count": len(appointments),
-        }), 200
-
-    except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
-
-    except Exception:
-        current_app.logger.exception(
-            "Appointment listing failed"
-        )
-        return jsonify({
-            "error": "Unable to retrieve appointments"
-        }), 500
-
-
-@appointment_bp.get("/<appointment_id>")
-@authentication_required
-@hospital_access_required
-@permission_required("appointments.view")
-def get_appointment(appointment_id):
-    try:
-        appointment = AppointmentService.get_appointment(
-            appointment_id,
-            g.current_hospital_id,
-        )
-
-        if not appointment:
-            return jsonify({
-                "error": "Appointment not found"
-            }), 404
-
-        return jsonify({
-            "appointment": appointment
-        }), 200
-
-    except Exception:
-        current_app.logger.exception(
-            "Appointment retrieval failed"
-        )
-        return jsonify({
-            "error": "Unable to retrieve appointment"
-        }), 500
-
-
-@appointment_bp.post("/", strict_slashes=False)
-@authentication_required
-@hospital_access_required
-@permission_required("appointments.manage")
-def create_appointment():
-    data = request.get_json(silent=True) or {}
-
-    if not isinstance(data, dict):
-        return jsonify({
-            "error": "Request body must be a JSON object"
-        }), 400
-
-    required_fields = [
-        "patient_id",
-        "doctor_membership_id",
-        "appointment_date",
-        "start_time",
-        "end_time",
-    ]
-
-    missing_fields = [
-        field for field in required_fields
-        if not data.get(field)
-    ]
-
-    if missing_fields:
-        return jsonify({
-            "error": "Required appointment fields are missing",
-            "missing_fields": missing_fields,
-        }), 400
-
-    try:
-        appointment = AppointmentService.create_appointment(
-            hospital_id=g.current_hospital_id,
-            patient_id=data["patient_id"],
-            doctor_membership_id=data["doctor_membership_id"],
-            appointment_date=data["appointment_date"],
-            start_time=data["start_time"],
-            end_time=data["end_time"],
-            appointment_type=data.get(
-                "appointment_type",
-                "consultation",
-            ),
-            reason=data.get("reason"),
-            payment_method=data.get("payment_method"),
-            created_by=g.current_user_id,
-            notes=data.get("notes"),
-        )
-
-        return jsonify({
-            "message": "Appointment created successfully",
-            "appointment": appointment,
-        }), 201
-
-    except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
-
-    except Exception:
-        current_app.logger.exception(
-            "Appointment creation failed"
-        )
-        return jsonify({
-            "error": "Unable to create appointment"
-        }), 500
-
-
-@appointment_bp.patch("/<appointment_id>/status")
-@authentication_required
-@hospital_access_required
-@permission_required("appointments.manage")
-def update_appointment_status(appointment_id):
-    data = request.get_json(silent=True) or {}
-
-    if not isinstance(data, dict):
-        return jsonify({
-            "error": "Request body must be a JSON object"
-        }), 400
-
-    new_status = data.get("status")
-
-    if not new_status:
-        return jsonify({
-            "error": "Appointment status is required"
-        }), 400
-
-    try:
-        # Only the assigned doctor or hospital administrator may
-        # approve or decline a doctor's appointment request.
-        current = AppointmentService.get_appointment(
-            appointment_id,
-            g.current_hospital_id,
-        )
-
-        if not current:
-            return jsonify({
-                "error": "Appointment not found"
-            }), 404
-
-        memberships = getattr(g, "current_memberships", []) or []
-        allowed = False
-
-        for membership in memberships:
-            if not isinstance(membership, dict):
-                continue
-
-            role_id = membership.get("role_id")
-
-            if not role_id:
-                continue
-
-            role_response = (
-                get_supabase_admin()
-                .table("roles")
-                .select("code")
-                .eq("id", role_id)
-                .limit(1)
+        try:
+            items_response = (
+                client.table("invoice_items")
+                .select("invoice_id")
+                .eq("hospital_id", hospital_id)
+                .eq("service_type", "appointment")
+                .eq("service_reference_id", appointment_id)
                 .execute()
             )
 
-            role_rows = role_response.data or []
-            role_code = (
-                role_rows[0].get("code")
-                if role_rows else None
+            invoice_ids = list({
+                item["invoice_id"]
+                for item in (items_response.data or [])
+            })
+
+            for invoice_id in invoice_ids:
+                invoice_response = (
+                    client.table("invoices")
+                    .select("id, invoice_status, amount_paid")
+                    .eq("id", invoice_id)
+                    .eq("hospital_id", hospital_id)
+                    .limit(1)
+                    .execute()
+                )
+
+                invoice = AppointmentService._single(invoice_response)
+                if not invoice:
+                    continue
+
+                if Decimal(str(invoice.get("amount_paid", 0))) != Decimal("0.00"):
+                    return False
+
+                if invoice.get("invoice_status") == "issued":
+                    BillingService.cancel_invoice(hospital_id, invoice_id)
+
+                elif invoice.get("invoice_status") == "draft":
+                    (
+                        client.table("invoice_items")
+                        .delete()
+                        .eq("invoice_id", invoice_id)
+                        .eq("hospital_id", hospital_id)
+                        .execute()
+                    )
+                    (
+                        client.table("invoices")
+                        .delete()
+                        .eq("id", invoice_id)
+                        .eq("hospital_id", hospital_id)
+                        .eq("invoice_status", "draft")
+                        .execute()
+                    )
+                else:
+                    return False
+
+            (
+                client.table("appointments")
+                .delete()
+                .eq("id", appointment_id)
+                .eq("hospital_id", hospital_id)
+                .eq("payment_status", "pending")
+                .execute()
+            )
+            return True
+
+        except Exception:
+            return False
+
+    @staticmethod
+    def create_appointment(
+        hospital_id,
+        patient_id,
+        doctor_membership_id,
+        appointment_date,
+        start_time,
+        end_time,
+        appointment_type="consultation",
+        reason=None,
+        payment_method=None,
+        created_by=None,
+        notes=None,
+    ):
+        if appointment_type not in AppointmentService.VALID_TYPES:
+            raise ValueError("Invalid appointment type.")
+
+        if appointment_type == "emergency":
+            raise ValueError(
+                "Emergency cases must be assessed immediately at the nearest "
+                "emergency department or by local emergency services. "
+                "Do not submit an emergency as a routine appointment request."
             )
 
-            if role_code == "hospital_admin":
-                allowed = True
-                break
+        if payment_method not in {
+            None, "mpesa", "cash", "card", "bank", "insurance"
+        }:
+            raise ValueError("Invalid payment method.")
 
+        try:
+            appointment_day = date.fromisoformat(str(appointment_date))
+            start = datetime.strptime(str(start_time), "%H:%M").time()
+            end = datetime.strptime(str(end_time), "%H:%M").time()
+        except (TypeError, ValueError):
+            raise ValueError(
+                "Date must use YYYY-MM-DD and times must use HH:MM."
+            )
+
+        if appointment_day < date.today():
+            raise ValueError("Appointments cannot be scheduled in the past.")
+
+        if end <= start:
+            raise ValueError("Appointment end time must be after start time.")
+
+        AppointmentService.validate_patient(patient_id, hospital_id)
+        AppointmentService.validate_doctor(
+            doctor_membership_id, hospital_id
+        )
+
+        # Validate that the hospital has a fee, but do not invoice a pending request.
+        AppointmentService.get_service_fee(hospital_id, appointment_type)
+
+        appointment_number = (
+            "AFY-"
+            + appointment_day.strftime("%Y%m%d")
+            + "-"
+            + uuid4().hex[:8].upper()
+        )
+
+        data = {
+            "hospital_id": hospital_id,
+            "patient_id": patient_id,
+            "doctor_membership_id": doctor_membership_id,
+            "appointment_number": appointment_number,
+            "appointment_type": appointment_type,
+            "appointment_date": appointment_day.isoformat(),
+            "start_time": start.strftime("%H:%M:%S"),
+            "end_time": end.strftime("%H:%M:%S"),
+            "status": "pending",
+            "payment_status": "pending",
+            "payment_method": payment_method,
+            "created_by": created_by,
+            "reason": reason,
+            "notes": notes,
+        }
+
+        try:
+            response = (
+                get_supabase_admin()
+                .table("appointments")
+                .insert(data)
+                .execute()
+            )
+        except Exception as error:
+            error_message = str(error).lower()
             if (
-                role_code == "doctor"
-                and str(membership.get("id"))
-                == str(current.get("doctor_membership_id"))
+                "appointments_doctor_no_overlap" in error_message
+                or "exclusion constraint" in error_message
+                or "23p01" in error_message
             ):
-                allowed = True
-                break
-
-        if new_status in {"confirmed", "cancelled"} and not allowed:
-            return jsonify({
-                "error": (
-                    "Only the assigned doctor or hospital "
-                    "administrator can approve or decline this request"
+                raise ValueError(
+                    "The doctor already has an appointment during this time."
                 )
-            }), 403
+            raise
 
-        appointment = AppointmentService.update_appointment_status(
-            appointment_id=appointment_id,
-            hospital_id=g.current_hospital_id,
-            new_status=new_status,
-            cancellation_reason=data.get("cancellation_reason"),
-            updated_by=g.current_user_id,
-        )
-
+        appointment = AppointmentService._single(response)
         if not appointment:
-            return jsonify({
-                "error": "Appointment not found"
-            }), 404
+            raise RuntimeError("Appointment could not be created.")
 
-        return jsonify({
-            "message": "Appointment status updated successfully",
-            "appointment": appointment,
-        }), 200
+        appointment["invoice"] = None
+        appointment["amount_due"] = None
+        appointment["currency"] = "KES"
+        return appointment
 
-    except ValueError as error:
-        return jsonify({
-            "error": str(error)
-        }), 400
+    @staticmethod
+    def _notify_patient_invoice_ready(
+        appointment, hospital_id, invoice
+    ):
+        """
+        Send an invoice-ready in-app notification after invoice creation.
+        Migration 021 already sends a generic status notification.
+        This additional alert contains invoice/payment information.
+        """
+        client = get_supabase_admin()
 
-    except Exception:
-        current_app.logger.exception(
-            "Appointment status update failed"
-        )
-        return jsonify({
-            "error": "Unable to update appointment status"
-        }), 500
-
-
-@appointment_bp.patch("/<appointment_id>/notes")
-@authentication_required
-@hospital_access_required
-@permission_required("appointments.manage")
-def update_appointment_notes(appointment_id):
-    data = request.get_json(silent=True) or {}
-
-    if not isinstance(data, dict):
-        return jsonify({
-            "error": "Request body must be a JSON object"
-        }), 400
-
-    if "notes" not in data:
-        return jsonify({
-            "error": "Notes field is required"
-        }), 400
-
-    try:
-        appointment = AppointmentService.update_appointment_notes(
-            appointment_id=appointment_id,
-            hospital_id=g.current_hospital_id,
-            notes=data.get("notes"),
+        patient_response = (
+            client.table("patients")
+            .select("profile_id")
+            .eq("id", appointment["patient_id"])
+            .eq("hospital_id", hospital_id)
+            .limit(1)
+            .execute()
         )
 
+        patient = AppointmentService._single(patient_response)
+        if not patient or not patient.get("profile_id"):
+            return False
+
+        balance = invoice.get("balance_due")
+        if balance is None:
+            balance = invoice.get("total_amount", invoice.get("total", 0))
+
+        try:
+            NotificationService.create_notification(
+                recipient_id=patient["profile_id"],
+                hospital_id=hospital_id,
+                notification_type="billing",
+                title="Appointment approved: payment required",
+                message=(
+                    f"Your appointment {appointment.get('appointment_number', '')} "
+                    f"has been approved. Your invoice is ready. "
+                    f"Outstanding amount: KES {balance}."
+                ),
+                data={
+                    "event": "appointment_invoice_ready",
+                    "appointment_id": appointment["id"],
+                    "appointment_number": appointment.get(
+                        "appointment_number"
+                    ),
+                    "appointment_status": "confirmed",
+                    "invoice_id": invoice.get("id"),
+                    "balance_due": str(balance),
+                    "currency": invoice.get("currency", "KES"),
+                    "payment_required": True,
+                },
+            )
+            return True
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception(
+                "Invoice-ready notification could not be created."
+            )
+            return False
+
+    @staticmethod
+    def update_appointment_status(
+        appointment_id,
+        hospital_id,
+        new_status,
+        cancellation_reason=None,
+        updated_by=None,
+    ):
+        if new_status not in AppointmentService.VALID_STATUSES:
+            raise ValueError("Invalid appointment status.")
+
+        appointment = AppointmentService.get_appointment(
+            appointment_id, hospital_id
+        )
         if not appointment:
-            return jsonify({
-                "error": "Appointment not found"
-            }), 404
+            raise ValueError("Appointment not found.")
 
-        return jsonify({
-            "message": "Appointment notes updated successfully",
-            "appointment": appointment,
-        }), 200
+        current_status = appointment["status"]
+        allowed_transitions = {
+            "pending": {"confirmed", "cancelled", "no_show"},
+            "confirmed": {"completed", "cancelled", "no_show"},
+            "completed": set(),
+            "cancelled": set(),
+            "no_show": set(),
+        }
 
-    except Exception:
-        current_app.logger.exception(
-            "Appointment notes update failed"
+        if new_status not in allowed_transitions[current_status]:
+            raise ValueError(
+                f"Cannot change appointment from {current_status} "
+                f"to {new_status}."
+            )
+
+        # Clinical completion is independent from billing settlement.
+        # An unpaid invoice remains outstanding until a verified payment
+        # callback settles it; completing care must never alter payment data.
+        update_data = {"status": new_status}
+        if new_status == "completed":
+            if not updated_by:
+                raise ValueError(
+                    "The authenticated staff profile is required to complete an appointment."
+                )
+            update_data["completed_by"] = updated_by
+        if new_status == "cancelled":
+            update_data["cancellation_reason"] = cancellation_reason
+
+        response = (
+            get_supabase_admin()
+            .table("appointments")
+            .update(update_data)
+            .eq("id", appointment_id)
+            .eq("hospital_id", hospital_id)
+            .execute()
         )
-        return jsonify({
-            "error": "Unable to update appointment notes"
-        }), 500
+
+        updated = AppointmentService._single(response)
+        if not updated:
+            raise RuntimeError("Appointment status could not be updated.")
+
+        if new_status == "confirmed":
+            client = get_supabase_admin()
+
+            # Reuse an existing appointment invoice if one already exists.
+            existing_items = (
+                client.table("invoice_items")
+                .select("invoice_id")
+                .eq("hospital_id", hospital_id)
+                .eq("service_reference_id", appointment_id)
+                .eq("service_type", "appointment")
+                .limit(1)
+                .execute()
+            ).data or []
+
+            invoice = None
+
+            if existing_items:
+                invoice_response = (
+                    client.table("invoices")
+                    .select("*")
+                    .eq("id", existing_items[0]["invoice_id"])
+                    .eq("hospital_id", hospital_id)
+                    .limit(1)
+                    .execute()
+                )
+                invoice = AppointmentService._single(invoice_response)
+
+            else:
+                fee = AppointmentService.get_service_fee(
+                    hospital_id,
+                    appointment.get("appointment_type", "consultation"),
+                )
+
+                try:
+                    invoice = BillingService.create_invoice(
+                        hospital_id=hospital_id,
+                        user_id=updated_by,
+                        data={
+                            "patient_id": appointment["patient_id"],
+                            "description": (
+                                "Approved appointment "
+                                f"{appointment.get('appointment_number', '')}"
+                            ),
+                            "items": [{
+                                "description": "Approved appointment",
+                                "service_type": "appointment",
+                                "service_reference_id": appointment_id,
+                                "quantity": 1,
+                                "unit_price": fee["amount"],
+                            }],
+                        },
+                    )
+                except Exception:
+                    client.table("appointments").update({
+                        "status": "pending"
+                    }).eq("id", appointment_id).eq(
+                        "hospital_id", hospital_id
+                    ).execute()
+                    raise
+
+            if not invoice:
+                raise RuntimeError(
+                    "Appointment was approved, but its invoice could not "
+                    "be retrieved. Check billing records before retrying."
+                )
+
+            updated["invoice"] = invoice
+            updated["amount_due"] = invoice.get("balance_due")
+            updated["currency"] = invoice.get("currency", "KES")
+
+            AppointmentService._notify_patient_invoice_ready(
+                appointment, hospital_id, invoice
+            )
+
+        return updated
+
+    @staticmethod
+    def update_appointment_notes(
+        appointment_id, hospital_id, notes
+    ):
+        response = (
+            get_supabase_admin()
+            .table("appointments")
+            .update({"notes": notes})
+            .eq("id", appointment_id)
+            .eq("hospital_id", hospital_id)
+            .execute()
+        )
+        return AppointmentService._single(response)
