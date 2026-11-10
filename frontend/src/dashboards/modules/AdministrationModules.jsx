@@ -1,5 +1,6 @@
+
 import "./AdministrationModules.css";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   Building2,
@@ -30,7 +31,26 @@ const tabs = [
   { id: "audit", label: "Audit logs", icon: ClipboardList }
 ];
 
-function Panel({ title, description, children, action }) {
+function Panel({
+  title,
+  description,
+  children,
+  action,
+  onAction
+}) {
+  const actionContent = action || (
+    onAction ? (
+      <button
+        className="secondary-button"
+        onClick={onAction}
+        type="button"
+      >
+        <RefreshCw size={15} />
+        Refresh
+      </button>
+    ) : null
+  );
+
   return (
     <section className="module-panel">
       <div className="module-panel-heading">
@@ -38,8 +58,10 @@ function Panel({ title, description, children, action }) {
           <h2>{title}</h2>
           {description && <p>{description}</p>}
         </div>
-        {action}
+
+        {actionContent}
       </div>
+
       {children}
     </section>
   );
@@ -47,6 +69,7 @@ function Panel({ title, description, children, action }) {
 
 function StatusLabel({ value }) {
   const status = String(value || "unknown").toLowerCase();
+
   return (
     <span className={`status-label status-${status.replaceAll("_", "-")}`}>
       {status.replaceAll("_", " ")}
@@ -54,9 +77,17 @@ function StatusLabel({ value }) {
   );
 }
 
-function DataTable({ columns, rows, emptyMessage = "No records found." }) {
+function DataTable({
+  columns,
+  rows,
+  emptyMessage = "No records found."
+}) {
   if (!rows.length) {
-    return <div className="module-empty-state">{emptyMessage}</div>;
+    return (
+      <div className="module-empty-state">
+        {emptyMessage}
+      </div>
+    );
   }
 
   return (
@@ -65,13 +96,23 @@ function DataTable({ columns, rows, emptyMessage = "No records found." }) {
         <thead>
           <tr>
             {columns.map((column) => (
-              <th key={column.key}>{column.label}</th>
+              <th key={column.key}>
+                {column.label}
+              </th>
             ))}
           </tr>
         </thead>
+
         <tbody>
           {rows.map((row, index) => (
-            <tr key={row.id || row.application_id || row.hospital_id || index}>
+            <tr
+              key={
+                row.id ||
+                row.application_id ||
+                row.hospital_id ||
+                index
+              }
+            >
               {columns.map((column) => (
                 <td key={column.key}>
                   {column.render
@@ -87,13 +128,37 @@ function DataTable({ columns, rows, emptyMessage = "No records found." }) {
   );
 }
 
+function extractRecords(response) {
+  const payload = response?.data ?? response;
+
+  if (Array.isArray(payload)) {
+    return payload;
+  }
+
+  const records =
+    payload?.items ||
+    payload?.results ||
+    payload?.applications ||
+    payload?.hospitals ||
+    payload?.departments ||
+    payload?.staff ||
+    payload?.logs ||
+    payload?.invoices ||
+    payload?.requests ||
+    payload?.prescriptions ||
+    payload?.medicines ||
+    [];
+
+  return Array.isArray(records) ? records : [];
+}
+
 function useAdminResource(path) {
   const [items, setItems] = useState([]);
   const [meta, setMeta] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     setLoading(true);
     setError("");
 
@@ -101,24 +166,7 @@ function useAdminResource(path) {
       const response = await apiRequest(path);
       const payload = response?.data ?? response;
 
-      const records = Array.isArray(payload)
-        ? payload
-        : (
-            payload?.items ||
-            payload?.results ||
-            payload?.applications ||
-            payload?.hospitals ||
-            payload?.departments ||
-            payload?.staff ||
-            payload?.logs ||
-            payload?.invoices ||
-            payload?.requests ||
-            payload?.prescriptions ||
-            payload?.medicines ||
-            []
-          );
-
-      setItems(Array.isArray(records) ? records : []);
+      setItems(extractRecords(response));
 
       setMeta({
         availablePermissions:
@@ -131,36 +179,57 @@ function useAdminResource(path) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [path]);
 
   useEffect(() => {
     refresh();
-  }, [path]);
+  }, [refresh]);
 
-  return { items, setItems, meta, loading, error, refresh };
+  return {
+    items,
+    setItems,
+    meta,
+    loading,
+    error,
+    refresh
+  };
 }
 
 function OverviewTab() {
-  const { items: applications, loading: applicationsLoading } =
-    useAdminResource("/api/admin/staff-applications");
+  const {
+    items: applications,
+    loading: applicationsLoading
+  } = useAdminResource("/api/admin/staff-applications");
 
-  const { items: departments, loading: departmentsLoading } =
-    useAdminResource("/api/admin/departments");
+  const {
+    items: departments,
+    loading: departmentsLoading
+  } = useAdminResource("/api/admin/departments");
 
-  const { items: staff, loading: staffLoading } =
-    useAdminResource("/api/admin/staff");
+  const {
+    items: staff,
+    loading: staffLoading
+  } = useAdminResource("/api/admin/staff");
 
-  const { items: laboratory, loading: laboratoryLoading } =
-    useAdminResource("/api/laboratory/requests");
+  const {
+    items: laboratory,
+    loading: laboratoryLoading
+  } = useAdminResource("/api/laboratory/requests");
 
-  const { items: prescriptions, loading: prescriptionsLoading } =
-    useAdminResource("/api/prescriptions");
+  const {
+    items: prescriptions,
+    loading: prescriptionsLoading
+  } = useAdminResource("/api/prescriptions");
 
-  const { items: medicines, loading: medicinesLoading } =
-    useAdminResource("/api/pharmacy/medicines");
+  const {
+    items: medicines,
+    loading: medicinesLoading
+  } = useAdminResource("/api/pharmacy/medicines");
 
-  const { items: invoices, loading: invoicesLoading } =
-    useAdminResource("/api/billing/invoices");
+  const {
+    items: invoices,
+    loading: invoicesLoading
+  } = useAdminResource("/api/billing/invoices");
 
   const pending = applications.filter(
     (item) => item.status === "pending"
@@ -236,11 +305,13 @@ function StaffDirectoryTab() {
   const filteredStaff = items.filter((member) => {
     const name = member.profile?.full_name || member.full_name || "";
     const phone = member.profile?.phone || member.phone || "";
+
     const role =
       member.role?.code ||
       member.role?.name ||
       member.role_code ||
       "";
+
     const membershipId = member.id || "";
 
     const matchesSearch =
@@ -251,8 +322,9 @@ function StaffDirectoryTab() {
 
     const matchesRole =
       roleFilter === "all" ||
-      String(member.role?.code || member.role_code || "").toLowerCase() ===
-        roleFilter;
+      String(
+        member.role?.code || member.role_code || ""
+      ).toLowerCase() === roleFilter;
 
     const status = String(
       member.membership_status || member.status || "unknown"
@@ -333,7 +405,8 @@ function StaffDirectoryTab() {
             onClick={refresh}
             type="button"
           >
-            <RefreshCw size={15} /> Refresh
+            <RefreshCw size={15} />
+            Refresh
           </button>
         }
       >
@@ -383,7 +456,9 @@ function StaffDirectoryTab() {
           </label>
         </div>
 
-        {error && <p className="module-error">{error}</p>}
+        {error && (
+          <p className="module-error">{error}</p>
+        )}
 
         {loading ? (
           <p>Loading hospital staff...</p>
@@ -501,12 +576,18 @@ function StaffApplicationsTab() {
           onClick={refresh}
           type="button"
         >
-          <RefreshCw size={15} /> Refresh
+          <RefreshCw size={15} />
+          Refresh
         </button>
       }
     >
-      {message && <p className="module-feedback">{message}</p>}
-      {error && <p className="module-error">{error}</p>}
+      {message && (
+        <p className="module-feedback">{message}</p>
+      )}
+
+      {error && (
+        <p className="module-error">{error}</p>
+      )}
 
       {loading ? (
         <p>Loading applications...</p>
@@ -633,9 +714,7 @@ function DepartmentsTab() {
             <input
               required
               value={name}
-              onChange={(event) =>
-                setName(event.target.value)
-              }
+              onChange={(event) => setName(event.target.value)}
               placeholder="e.g. Outpatient"
             />
           </label>
@@ -644,9 +723,7 @@ function DepartmentsTab() {
             Description
             <input
               value={description}
-              onChange={(event) =>
-                setDescription(event.target.value)
-              }
+              onChange={(event) => setDescription(event.target.value)}
               placeholder="Department description"
             />
           </label>
@@ -668,17 +745,11 @@ function DepartmentsTab() {
 
       <Panel
         title="Hospital departments"
-        action={
-          <button
-            className="secondary-button"
-            onClick={refresh}
-            type="button"
-          >
-            <RefreshCw size={15} /> Refresh
-          </button>
-        }
+        onAction={refresh}
       >
-        {error && <p className="module-error">{error}</p>}
+        {error && (
+          <p className="module-error">{error}</p>
+        )}
 
         {loading ? (
           <p>Loading departments...</p>
@@ -715,7 +786,11 @@ function RolesTab() {
   const availablePermissions =
     meta.availablePermissions || [];
 
-  const selectedRoleRecord = items.find(
+  const hospitalRoles = items.filter(
+    (item) => item.scope === "hospital"
+  );
+
+  const selectedRoleRecord = hospitalRoles.find(
     (item) => item.code === selectedRole
   );
 
@@ -723,7 +798,7 @@ function RolesTab() {
     setPermissions(
       selectedRoleRecord?.permissions || []
     );
-  }, [selectedRole, items]);
+  }, [selectedRoleRecord]);
 
   const savePermissions = async () => {
     if (!selectedRole) return;
@@ -775,10 +850,11 @@ function RolesTab() {
       <Panel
         title="Hospital role templates"
         description="Review the role templates available to this hospital."
-        action="Refresh"
         onAction={refresh}
       >
-        {error && <p className="module-error">{error}</p>}
+        {error && (
+          <p className="module-error">{error}</p>
+        )}
 
         {loading ? (
           <p>Loading roles...</p>
@@ -789,10 +865,9 @@ function RolesTab() {
               { key: "name", label: "Role" },
               { key: "code", label: "Role code" },
               {
-                key: "role_scope",
+                key: "scope",
                 label: "Scope",
-                render: (row) =>
-                  row.role_scope || "hospital"
+                render: (row) => row.scope || "hospital"
               },
               {
                 key: "has_hospital_override",
@@ -813,6 +888,7 @@ function RolesTab() {
       >
         <label className="module-field">
           Select role
+
           <select
             value={selectedRole}
             onChange={(event) => {
@@ -820,17 +896,15 @@ function RolesTab() {
               setMessage("");
             }}
           >
-            <option value="">Choose a hospital role</option>
+            <option value="">
+              Choose a hospital role
+            </option>
 
-            {items
-              .filter(
-                (item) => item.role_scope === "hospital"
-              )
-              .map((item) => (
-                <option key={item.id} value={item.code}>
-                  {item.name || item.code}
-                </option>
-              ))}
+            {hospitalRoles.map((item) => (
+              <option key={item.id} value={item.code}>
+                {item.name || item.code}
+              </option>
+            ))}
           </select>
         </label>
 
@@ -870,6 +944,7 @@ function RolesTab() {
                       <strong>
                         {permission.name || permission.code}
                       </strong>
+
                       <small>{permission.code}</small>
 
                       {permission.description && (
@@ -912,17 +987,11 @@ function AuditTab() {
     <Panel
       title="Hospital audit logs"
       description="Review recorded actions performed within this hospital."
-      action={
-        <button
-          className="secondary-button"
-          onClick={refresh}
-          type="button"
-        >
-          <RefreshCw size={15} /> Refresh
-        </button>
-      }
+      onAction={refresh}
     >
-      {error && <p className="module-error">{error}</p>}
+      {error && (
+        <p className="module-error">{error}</p>
+      )}
 
       {loading ? (
         <p>Loading audit logs...</p>
@@ -1017,6 +1086,7 @@ export function PlatformAdministrationModule() {
 
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [updatingHospital, setUpdatingHospital] = useState("");
 
   if (role !== "platform_admin") {
     return (
@@ -1071,6 +1141,7 @@ export function PlatformAdministrationModule() {
     hospitalId,
     status
   ) => {
+    setUpdatingHospital(hospitalId);
     setMessage("");
 
     try {
@@ -1091,6 +1162,8 @@ export function PlatformAdministrationModule() {
       setMessage(
         err.message || "Unable to update hospital status."
       );
+    } finally {
+      setUpdatingHospital("");
     }
   };
 
@@ -1210,6 +1283,7 @@ export function PlatformAdministrationModule() {
               disabled={saving}
             >
               <Plus size={16} />
+
               {saving
                 ? "Submitting..."
                 : "Register hospital"}
@@ -1230,11 +1304,14 @@ export function PlatformAdministrationModule() {
               onClick={refresh}
               type="button"
             >
-              <RefreshCw size={15} /> Refresh
+              <RefreshCw size={15} />
+              Refresh
             </button>
           }
         >
-          {error && <p className="module-error">{error}</p>}
+          {error && (
+            <p className="module-error">{error}</p>
+          )}
 
           {loading ? (
             <p>Loading hospitals...</p>
@@ -1264,6 +1341,7 @@ export function PlatformAdministrationModule() {
                         <button
                           className="small-button"
                           type="button"
+                          disabled={updatingHospital === row.id}
                           onClick={() =>
                             changeHospitalStatus(
                               row.id,
@@ -1271,7 +1349,9 @@ export function PlatformAdministrationModule() {
                             )
                           }
                         >
-                          Activate
+                          {updatingHospital === row.id
+                            ? "Updating..."
+                            : "Activate"}
                         </button>
                       )}
 
@@ -1279,6 +1359,7 @@ export function PlatformAdministrationModule() {
                         <button
                           className="small-button danger-text"
                           type="button"
+                          disabled={updatingHospital === row.id}
                           onClick={() =>
                             changeHospitalStatus(
                               row.id,
@@ -1286,7 +1367,9 @@ export function PlatformAdministrationModule() {
                             )
                           }
                         >
-                          Suspend
+                          {updatingHospital === row.id
+                            ? "Updating..."
+                            : "Suspend"}
                         </button>
                       )}
                     </div>
