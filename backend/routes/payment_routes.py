@@ -1,3 +1,4 @@
+
 import hmac
 
 from flask import (
@@ -173,6 +174,44 @@ def _payment_owned_by_current_user(payment):
     return (
         str(payment.get("patient_profile_id"))
         == str(user_id)
+    )
+
+
+def _list_payments_for_current_access():
+    """
+    Return payment history according to the authenticated
+    user's access level.
+
+    Hospital financial staff can view hospital-wide payments.
+    Patient access is always restricted to the authenticated
+    patient's own payment records.
+    """
+
+    identity_error = require_identity()
+
+    if identity_error:
+        return identity_error
+
+    patient_profile_id = request.args.get(
+        "patient_profile_id"
+    )
+
+    if not has_hospital_financial_access():
+        # Never trust a patient ID supplied by the browser.
+        patient_profile_id = current_user()
+
+    rows = PaymentService.list_payments(
+        current_hospital(),
+        patient_profile_id=patient_profile_id,
+        payment_status=request.args.get(
+            "payment_status"
+        ),
+        limit=request.args.get("limit", 100),
+    )
+
+    return success(
+        rows,
+        "Payments retrieved successfully.",
     )
 
 
@@ -423,38 +462,40 @@ def create_payment():
         )
 
 
+# Explicit history route.
+#
+# This endpoint must exist so that GET /history is not treated
+# as GET /<payment_id>, where "history" would be passed to the
+# payment service as though it were a UUID.
+@payment_bp.get("/history")
+@authentication_required
+@hospital_access_required
+@permission_required("payments.view")
+def payment_history():
+    try:
+        return _list_payments_for_current_access()
+
+    except ValueError as error:
+        return failure(error)
+
+    except Exception:
+        current_app.logger.exception(
+            "Unable to retrieve payment history."
+        )
+
+        return failure(
+            "Unable to retrieve payment history.",
+            500,
+        )
+
+
 @payment_bp.get("/", strict_slashes=False)
 @authentication_required
 @hospital_access_required
 @permission_required("payments.view")
 def list_payments():
     try:
-        identity_error = require_identity()
-
-        if identity_error:
-            return identity_error
-
-        patient_profile_id = request.args.get(
-            "patient_profile_id"
-        )
-
-        if not has_hospital_financial_access():
-            # Never trust a patient ID supplied by the browser.
-            patient_profile_id = current_user()
-
-        rows = PaymentService.list_payments(
-            current_hospital(),
-            patient_profile_id=patient_profile_id,
-            payment_status=request.args.get(
-                "payment_status"
-            ),
-            limit=request.args.get("limit", 100),
-        )
-
-        return success(
-            rows,
-            "Payments retrieved successfully.",
-        )
+        return _list_payments_for_current_access()
 
     except ValueError as error:
         return failure(error)
