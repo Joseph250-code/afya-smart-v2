@@ -1,3 +1,4 @@
+
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from secrets import token_hex
@@ -26,9 +27,16 @@ class BillingService:
         "other",
     }
 
+    OPEN_INVOICE_STATUSES = {
+        "issued",
+        "partially_paid",
+        "overdue",
+    }
+
     MAX_INVOICE_AMOUNT = Decimal("10000000.00")
     MAX_INVOICE_ITEMS = 100
     MAX_QUANTITY = Decimal("100000")
+    MONEY_PLACES = Decimal("0.01")
 
     @staticmethod
     def _client():
@@ -56,18 +64,44 @@ class BillingService:
         return datetime.now(timezone.utc).isoformat()
 
     @staticmethod
-    def _money(value):
+    def _decimal(value, field_name="amount"):
         try:
-            amount = Decimal(str(value)).quantize(
-                Decimal("0.01"),
+            amount = Decimal(str(value))
+
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValueError(
+                f"Invalid {field_name}"
+            )
+
+        if not amount.is_finite():
+            raise ValueError(
+                f"Invalid {field_name}"
+            )
+
+        return amount
+
+    @staticmethod
+    def _money(value):
+        amount = BillingService._decimal(
+            value,
+            "monetary amount",
+        )
+
+        try:
+            amount = amount.quantize(
+                BillingService.MONEY_PLACES,
                 rounding=ROUND_HALF_UP,
             )
 
-        except (InvalidOperation, TypeError, ValueError):
-            raise ValueError("Invalid monetary amount")
+        except InvalidOperation:
+            raise ValueError(
+                "Invalid monetary amount"
+            )
 
-        if not amount.is_finite() or amount < 0:
-            raise ValueError("Amount cannot be negative")
+        if amount < 0:
+            raise ValueError(
+                "Amount cannot be negative"
+            )
 
         if amount > BillingService.MAX_INVOICE_AMOUNT:
             raise ValueError(
@@ -82,7 +116,9 @@ class BillingService:
             limit = int(value)
 
         except (TypeError, ValueError):
-            raise ValueError("Invalid result limit")
+            raise ValueError(
+                "Invalid result limit"
+            )
 
         if limit < 1 or limit > 500:
             raise ValueError(
@@ -94,17 +130,23 @@ class BillingService:
     @staticmethod
     def _uuid(value, field_name):
         if not value:
-            raise ValueError(f"{field_name} is required")
+            raise ValueError(
+                f"{field_name} is required"
+            )
 
         try:
             return str(UUID(str(value)))
 
         except (ValueError, TypeError, AttributeError):
-            raise ValueError(f"Invalid {field_name}")
+            raise ValueError(
+                f"Invalid {field_name}"
+            )
 
     @staticmethod
     def _invoice_number():
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+        timestamp = datetime.now(
+            timezone.utc
+        ).strftime("%Y%m%d")
 
         return (
             f"INV-{timestamp}-{token_hex(4).upper()}"
@@ -121,18 +163,28 @@ class BillingService:
             return None
 
         try:
-            normalized = value.replace("Z", "+00:00")
-            parsed = datetime.fromisoformat(normalized)
+            normalized = value.replace(
+                "Z",
+                "+00:00",
+            )
+
+            parsed = datetime.fromisoformat(
+                normalized
+            )
 
         except (ValueError, TypeError):
-            raise ValueError("Invalid invoice due date")
+            raise ValueError(
+                "Invalid invoice due date"
+            )
 
         if parsed.tzinfo is None:
             raise ValueError(
                 "Invoice due date must include a timezone"
             )
 
-        return parsed.astimezone(timezone.utc).isoformat()
+        return parsed.astimezone(
+            timezone.utc
+        ).isoformat()
 
     @staticmethod
     def _patient(hospital_id, patient_id):
@@ -153,7 +205,9 @@ class BillingService:
             .execute()
         )
 
-        patient = BillingService._single(response)
+        patient = BillingService._single(
+            response
+        )
 
         if not patient:
             raise ValueError(
@@ -184,10 +238,14 @@ class BillingService:
             .execute()
         )
 
-        invoice = BillingService._single(response)
+        invoice = BillingService._single(
+            response
+        )
 
         if not invoice:
-            raise ValueError("Invoice not found")
+            raise ValueError(
+                "Invoice not found"
+            )
 
         return invoice
 
@@ -222,7 +280,9 @@ class BillingService:
 
         for item in items:
             if not isinstance(item, dict):
-                raise ValueError("Invalid invoice item")
+                raise ValueError(
+                    "Invalid invoice item"
+                )
 
             description = str(
                 item.get("description", "")
@@ -242,17 +302,12 @@ class BillingService:
                     "Invalid invoice service type"
                 )
 
-            try:
-                quantity = Decimal(
-                    str(item.get("quantity", 1))
-                )
+            quantity = BillingService._decimal(
+                item.get("quantity", 1),
+                "invoice quantity",
+            )
 
-            except (InvalidOperation, TypeError, ValueError):
-                raise ValueError(
-                    "Invalid invoice quantity"
-                )
-
-            if not quantity.is_finite() or quantity <= 0:
+            if quantity <= 0:
                 raise ValueError(
                     "Invoice quantity must be positive"
                 )
@@ -274,7 +329,7 @@ class BillingService:
             line_total = (
                 quantity * unit_price
             ).quantize(
-                Decimal("0.01"),
+                BillingService.MONEY_PLACES,
                 rounding=ROUND_HALF_UP,
             )
 
@@ -341,7 +396,12 @@ class BillingService:
             data.get("tax_amount", 0)
         )
 
-        total = subtotal + tax_amount
+        total = (
+            subtotal + tax_amount
+        ).quantize(
+            BillingService.MONEY_PLACES,
+            rounding=ROUND_HALF_UP,
+        )
 
         if total <= 0:
             raise ValueError(
@@ -393,7 +453,9 @@ class BillingService:
             .execute()
         )
 
-        invoice = BillingService._single(response)
+        invoice = BillingService._single(
+            response
+        )
 
         if not invoice:
             raise RuntimeError(
@@ -429,7 +491,7 @@ class BillingService:
                     "Invoice items could not be verified"
                 )
 
-            issued = (
+            issued_response = (
                 client
                 .table("invoices")
                 .update({
@@ -444,7 +506,7 @@ class BillingService:
             )
 
             saved_invoice = BillingService._single(
-                issued
+                issued_response
             )
 
             if not saved_invoice:
@@ -453,8 +515,8 @@ class BillingService:
                 )
 
         except Exception:
-            # Remove only the incomplete draft invoice and its items.
-            # Issued invoices are never deleted by this rollback.
+            # Roll back only an incomplete draft.
+            # Never delete an issued invoice through this path.
             try:
                 (
                     client
@@ -492,7 +554,14 @@ class BillingService:
         invoice_status=None,
         limit=100,
     ):
-        limit = BillingService._limit(limit)
+        if not hospital_id:
+            raise ValueError(
+                "Hospital identification is required"
+            )
+
+        limit = BillingService._limit(
+            limit
+        )
 
         if invoice_status:
             invoice_status = str(
@@ -538,12 +607,19 @@ class BillingService:
         user_id,
         limit=100,
     ):
+        if not hospital_id:
+            raise ValueError(
+                "Hospital identification is required"
+            )
+
         if not user_id:
             raise ValueError(
                 "Patient profile identification is required"
             )
 
-        limit = BillingService._limit(limit)
+        limit = BillingService._limit(
+            limit
+        )
 
         patient_response = (
             BillingService._client()
@@ -597,10 +673,9 @@ class BillingService:
             invoice_id,
         )
 
-        # Include payment status so the patient dashboard can show
-        # pending, processing, failed and successful payment attempts.
-        # These records are read-only here. This method never settles
-        # payments or changes invoice balances.
+        # Payment history is read-only here.
+        # This method must never settle a payment or alter
+        # amount_paid, balance_due, or invoice_status.
         payment_response = (
             BillingService._client()
             .table("payments")
@@ -624,6 +699,11 @@ class BillingService:
         hospital_id,
         patient_id=None,
     ):
+        if not hospital_id:
+            raise ValueError(
+                "Hospital identification is required"
+            )
+
         query = (
             BillingService._client()
             .table("invoices")
@@ -633,7 +713,7 @@ class BillingService:
             .eq("hospital_id", hospital_id)
             .in_(
                 "invoice_status",
-                ["issued", "partially_paid", "overdue"],
+                sorted(BillingService.OPEN_INVOICE_STATUSES),
             )
         )
 
@@ -655,14 +735,24 @@ class BillingService:
             .data or []
         )
 
-        total_outstanding = sum(
-            (
-                Decimal(
-                    str(invoice.get("balance_due", 0))
+        total_outstanding = Decimal("0.00")
+
+        for invoice in invoices:
+            balance = BillingService._decimal(
+                invoice.get("balance_due", 0),
+                "invoice balance",
+            )
+
+            if balance < 0:
+                raise RuntimeError(
+                    "An invoice has an invalid negative balance"
                 )
-                for invoice in invoices
-            ),
-            Decimal("0.00"),
+
+            total_outstanding += balance
+
+        total_outstanding = total_outstanding.quantize(
+            BillingService.MONEY_PLACES,
+            rounding=ROUND_HALF_UP,
         )
 
         return {
@@ -686,16 +776,16 @@ class BillingService:
                 "Only unpaid issued invoices can be cancelled"
             )
 
-        amount_paid = Decimal(
-            str(invoice.get("amount_paid", 0))
+        amount_paid = BillingService._money(
+            invoice.get("amount_paid", 0)
         )
 
-        total_amount = Decimal(
-            str(invoice.get("total_amount", 0))
+        total_amount = BillingService._money(
+            invoice.get("total_amount", 0)
         )
 
-        balance_due = Decimal(
-            str(invoice.get("balance_due", 0))
+        balance_due = BillingService._money(
+            invoice.get("balance_due", 0)
         )
 
         if amount_paid != Decimal("0.00"):
