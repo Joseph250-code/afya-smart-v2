@@ -23,8 +23,25 @@ PATIENT_ALLOWED_PERMISSIONS = {
 # ROLE-SPECIFIC PERMISSION EXCEPTIONS
 # =========================================================
 
-# Doctors can view laboratory information and request tests.
-# They cannot record or review laboratory results.
+# Recognised database role codes for doctors.
+# These aliases only grant the same limited doctor access.
+
+DOCTOR_ROLE_CODES = {
+    "doctor",
+    "medical_doctor",
+    "medical_officer",
+    "physician",
+    "medical_practitioner",
+}
+
+# Doctors can:
+# - View laboratory requests and results.
+# - Create laboratory test requests.
+#
+# Doctors cannot:
+# - Record laboratory results.
+# - Review laboratory results.
+# - Manage laboratory request statuses.
 
 DOCTOR_PERMISSION_EXCEPTIONS = {
     "laboratory.view",
@@ -32,7 +49,12 @@ DOCTOR_PERMISSION_EXCEPTIONS = {
 }
 
 
-# Laboratory technicians manage laboratory workflows.
+LAB_TECHNICIAN_ROLE_CODES = {
+    "lab_technician",
+    "laboratory_technician",
+    "lab_tech",
+}
+
 LAB_TECHNICIAN_PERMISSION_EXCEPTIONS = {
     "laboratory.view",
     "laboratory.create",
@@ -40,7 +62,11 @@ LAB_TECHNICIAN_PERMISSION_EXCEPTIONS = {
 }
 
 
-# Hospital administrators retain laboratory administration access.
+HOSPITAL_ADMIN_ROLE_CODES = {
+    "hospital_admin",
+    "hospital_administrator",
+}
+
 HOSPITAL_ADMIN_PERMISSION_EXCEPTIONS = {
     "laboratory.view",
     "laboratory.create",
@@ -50,10 +76,23 @@ HOSPITAL_ADMIN_PERMISSION_EXCEPTIONS = {
 
 ROLE_PERMISSION_EXCEPTIONS = {
     "doctor": DOCTOR_PERMISSION_EXCEPTIONS,
+    "medical_doctor": DOCTOR_PERMISSION_EXCEPTIONS,
+    "medical_officer": DOCTOR_PERMISSION_EXCEPTIONS,
+    "physician": DOCTOR_PERMISSION_EXCEPTIONS,
+    "medical_practitioner": DOCTOR_PERMISSION_EXCEPTIONS,
+
     "lab_technician": LAB_TECHNICIAN_PERMISSION_EXCEPTIONS,
+    "laboratory_technician": LAB_TECHNICIAN_PERMISSION_EXCEPTIONS,
+    "lab_tech": LAB_TECHNICIAN_PERMISSION_EXCEPTIONS,
+
     "hospital_admin": HOSPITAL_ADMIN_PERMISSION_EXCEPTIONS,
+    "hospital_administrator": HOSPITAL_ADMIN_PERMISSION_EXCEPTIONS,
 }
 
+
+# =========================================================
+# COMMON HELPERS
+# =========================================================
 
 def _error(message, status):
     return jsonify({
@@ -69,9 +108,61 @@ def _normalise_id(value):
     return str(value).strip()
 
 
-def _get_role_codes(database, role_ids):
+def _normalise_role_code(value):
+    if not value:
+        return None
+
+    return str(value).strip().lower().replace(" ", "_").replace("-", "_")
+
+
+def _get_role_codes(database, role_ids, memberships=None):
+    """
+    Resolve role codes from the roles table.
+
+    Also checks role information already included in
+    authenticated membership objects.
+
+    Database role IDs remain the primary source.
+    Membership metadata provides additional compatibility
+    with authentication middleware that includes role details.
+    """
+
+    role_codes = set()
+
+    if memberships:
+        for membership in memberships:
+            if not isinstance(membership, dict):
+                continue
+
+            direct_code = (
+                membership.get("role_code")
+                or membership.get("code")
+            )
+
+            if direct_code:
+                normalized = _normalise_role_code(direct_code)
+
+                if normalized:
+                    role_codes.add(normalized)
+
+            role_data = membership.get("role")
+
+            if isinstance(role_data, dict):
+                nested_code = (
+                    role_data.get("code")
+                    or role_data.get("role_code")
+                )
+
+                if nested_code:
+                    normalized = _normalise_role_code(
+                        nested_code
+                    )
+
+                    if normalized:
+                        role_codes.add(normalized)
+
     if not role_ids:
-        return set()
+        return role_codes
 
     response = (
         database
@@ -81,17 +172,29 @@ def _get_role_codes(database, role_ids):
         .execute()
     )
 
-    return {
-        str(row.get("code", "")).strip().lower()
-        for row in (response.data or [])
-        if isinstance(row, dict) and row.get("code")
-    }
+    for row in response.data or []:
+        if not isinstance(row, dict):
+            continue
 
+        code = _normalise_role_code(
+            row.get("code")
+        )
+
+        if code:
+            role_codes.add(code)
+
+    return role_codes
+
+
+# =========================================================
+# STAFF PERMISSION RESOLUTION
+# =========================================================
 
 def _get_staff_permissions(
     database,
     hospital_id,
-    role_ids
+    role_ids,
+    memberships=None
 ):
     """
     Resolve permissions for all active staff roles.
@@ -107,12 +210,11 @@ def _get_staff_permissions(
     3. Permissions from multiple active memberships
        are combined.
 
-    4. Explicit role-specific exceptions preserve the
-       required laboratory permissions for doctors,
-       laboratory technicians and hospital administrators.
+    4. Role-specific exceptions preserve the required
+       laboratory permissions.
 
-    5. Exceptions do not grant laboratory permissions
-       to nurses or unrelated staff roles.
+    5. Doctors cannot use laboratory result-management
+       permissions through their role exceptions.
     """
 
     if not role_ids:
@@ -129,7 +231,8 @@ def _get_staff_permissions(
 
     role_codes = _get_role_codes(
         database,
-        role_ids
+        role_ids,
+        memberships
     )
 
     # ---------------------------------------------
@@ -219,7 +322,7 @@ def _get_staff_permissions(
         )
 
         available_permissions = {
-            str(row.get("code")).strip()
+            str(row.get("code")).strip().lower()
             for row in (permissions_response.data or [])
             if (
                 isinstance(row, dict)
@@ -232,7 +335,9 @@ def _get_staff_permissions(
     # ---------------------------------------------
 
     for role_code in role_codes:
-        normalized_role_code = str(role_code).strip().lower()
+        normalized_role_code = _normalise_role_code(
+            role_code
+        )
 
         role_exceptions = ROLE_PERMISSION_EXCEPTIONS.get(
             normalized_role_code,
@@ -332,7 +437,7 @@ def permission_required(permission_code):
             "A valid permission code is required."
         )
 
-    permission_code = permission_code.strip()
+    permission_code = permission_code.strip().lower()
 
     def decorator(function):
 
@@ -449,10 +554,17 @@ def permission_required(permission_code):
                 # RESOLVE ALL STAFF PERMISSIONS
                 # ---------------------------------
 
+                role_codes = _get_role_codes(
+                    database,
+                    role_ids,
+                    active_memberships
+                )
+
                 available_permissions = _get_staff_permissions(
                     database=database,
                     hospital_id=hospital_id,
-                    role_ids=role_ids
+                    role_ids=role_ids,
+                    memberships=active_memberships
                 )
 
                 # ---------------------------------
@@ -460,12 +572,9 @@ def permission_required(permission_code):
                 # ---------------------------------
 
                 if permission_code == "payments.view":
-                    role_codes = _get_role_codes(
-                        database,
-                        role_ids
-                    )
-
-                    if "hospital_admin" in role_codes:
+                    if role_codes.intersection(
+                        HOSPITAL_ADMIN_ROLE_CODES
+                    ):
                         available_permissions.add(
                             "payments.view"
                         )
@@ -477,11 +586,13 @@ def permission_required(permission_code):
                 if permission_code not in available_permissions:
                     current_app.logger.warning(
                         "Permission denied: user=%s hospital=%s "
-                        "permission=%s roles=%s available=%s",
+                        "permission=%s role_ids=%s role_codes=%s "
+                        "available=%s",
                         user_id,
                         hospital_id,
                         permission_code,
                         role_ids,
+                        sorted(role_codes),
                         sorted(available_permissions)
                     )
 
