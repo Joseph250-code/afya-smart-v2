@@ -1,4 +1,6 @@
 
+BEGIN;
+
 CREATE TABLE IF NOT EXISTS public.invoices (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     hospital_id UUID NOT NULL REFERENCES public.hospitals(id),
@@ -19,14 +21,16 @@ CREATE TABLE IF NOT EXISTS public.invoices (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
     CONSTRAINT invoices_status_check
-        CHECK (invoice_status IN (
-            'draft',
-            'issued',
-            'partially_paid',
-            'paid',
-            'cancelled',
-            'overdue'
-        )),
+        CHECK (
+            invoice_status IN (
+                'draft',
+                'issued',
+                'partially_paid',
+                'paid',
+                'cancelled',
+                'overdue'
+            )
+        ),
 
     CONSTRAINT invoices_currency_check
         CHECK (currency = 'KES'),
@@ -66,14 +70,16 @@ CREATE TABLE IF NOT EXISTS public.invoice_items (
         ON DELETE CASCADE,
 
     CONSTRAINT invoice_items_service_type_check
-        CHECK (service_type IN (
-            'appointment',
-            'consultation',
-            'laboratory',
-            'prescription',
-            'pharmacy',
-            'other'
-        )),
+        CHECK (
+            service_type IN (
+                'appointment',
+                'consultation',
+                'laboratory',
+                'prescription',
+                'pharmacy',
+                'other'
+            )
+        ),
 
     CONSTRAINT invoice_items_quantity_check
         CHECK (quantity > 0),
@@ -82,8 +88,9 @@ CREATE TABLE IF NOT EXISTS public.invoice_items (
         CHECK (unit_price >= 0 AND line_total >= 0)
 );
 
+-- Link payment records to invoices without deleting existing payment data.
 ALTER TABLE public.payments
-ADD COLUMN IF NOT EXISTS invoice_id UUID;
+    ADD COLUMN IF NOT EXISTS invoice_id UUID;
 
 DO $$
 BEGIN
@@ -91,112 +98,120 @@ BEGIN
         SELECT 1
         FROM pg_constraint
         WHERE conname = 'payments_invoice_hospital_fk'
+          AND conrelid = 'public.payments'::regclass
     ) THEN
         ALTER TABLE public.payments
-        ADD CONSTRAINT payments_invoice_hospital_fk
-        FOREIGN KEY (hospital_id, invoice_id)
-        REFERENCES public.invoices(hospital_id, id);
+            ADD CONSTRAINT payments_invoice_hospital_fk
+            FOREIGN KEY (hospital_id, invoice_id)
+            REFERENCES public.invoices(hospital_id, id);
     END IF;
 END;
 $$;
 
 CREATE INDEX IF NOT EXISTS invoices_hospital_created_idx
-ON public.invoices(hospital_id, created_at DESC);
+    ON public.invoices(hospital_id, created_at DESC);
 
 CREATE INDEX IF NOT EXISTS invoices_patient_created_idx
-ON public.invoices(patient_id, created_at DESC);
+    ON public.invoices(patient_id, created_at DESC);
 
 CREATE INDEX IF NOT EXISTS invoices_status_idx
-ON public.invoices(hospital_id, invoice_status);
+    ON public.invoices(hospital_id, invoice_status);
 
 CREATE INDEX IF NOT EXISTS invoice_items_invoice_idx
-ON public.invoice_items(invoice_id);
+    ON public.invoice_items(invoice_id);
 
 CREATE INDEX IF NOT EXISTS invoice_items_service_idx
-ON public.invoice_items(service_type, service_reference_id);
+    ON public.invoice_items(service_type, service_reference_id);
+
+CREATE INDEX IF NOT EXISTS payments_invoice_idx
+    ON public.payments(hospital_id, invoice_id)
+    WHERE invoice_id IS NOT NULL;
 
 ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.invoice_items ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS invoices_patient_select
-ON public.invoices;
+    ON public.invoices;
 
 CREATE POLICY invoices_patient_select
-ON public.invoices
-FOR SELECT
-TO authenticated
-USING (
-    EXISTS (
-        SELECT 1
-        FROM public.patients p
-        WHERE p.id = invoices.patient_id
-        AND p.profile_id = auth.uid()
-        AND p.hospital_id = invoices.hospital_id
-    )
-);
+    ON public.invoices
+    FOR SELECT
+    TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1
+            FROM public.patients p
+            WHERE p.id = invoices.patient_id
+              AND p.profile_id = (SELECT auth.uid())
+              AND p.hospital_id = invoices.hospital_id
+        )
+    );
 
 DROP POLICY IF EXISTS invoices_staff_select
-ON public.invoices;
+    ON public.invoices;
 
 CREATE POLICY invoices_staff_select
-ON public.invoices
-FOR SELECT
-TO authenticated
-USING (
-    EXISTS (
-        SELECT 1
-        FROM public.hospital_memberships hm
-        JOIN public.role_permissions rp
-            ON rp.role_id = hm.role_id
-        JOIN public.permissions p
-            ON p.id = rp.permission_id
-        WHERE hm.hospital_id = invoices.hospital_id
-        AND hm.user_id = auth.uid()
-        AND hm.membership_status = 'active'
-        AND p.code = 'payments.view'
-    )
-);
+    ON public.invoices
+    FOR SELECT
+    TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1
+            FROM public.hospital_memberships hm
+            JOIN public.role_permissions rp
+                ON rp.role_id = hm.role_id
+            JOIN public.permissions p
+                ON p.id = rp.permission_id
+            WHERE hm.hospital_id = invoices.hospital_id
+              AND hm.user_id = (SELECT auth.uid())
+              AND hm.membership_status = 'active'
+              AND p.code = 'payments.view'
+        )
+    );
 
 DROP POLICY IF EXISTS invoice_items_patient_select
-ON public.invoice_items;
+    ON public.invoice_items;
 
 CREATE POLICY invoice_items_patient_select
-ON public.invoice_items
-FOR SELECT
-TO authenticated
-USING (
-    EXISTS (
-        SELECT 1
-        FROM public.invoices i
-        JOIN public.patients p
-            ON p.id = i.patient_id
-        WHERE i.id = invoice_items.invoice_id
-        AND i.hospital_id = invoice_items.hospital_id
-        AND p.profile_id = auth.uid()
-    )
-);
+    ON public.invoice_items
+    FOR SELECT
+    TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1
+            FROM public.invoices i
+            JOIN public.patients p
+                ON p.id = i.patient_id
+            WHERE i.id = invoice_items.invoice_id
+              AND i.hospital_id = invoice_items.hospital_id
+              AND p.hospital_id = i.hospital_id
+              AND p.profile_id = (SELECT auth.uid())
+        )
+    );
 
 DROP POLICY IF EXISTS invoice_items_staff_select
-ON public.invoice_items;
+    ON public.invoice_items;
 
 CREATE POLICY invoice_items_staff_select
-ON public.invoice_items
-FOR SELECT
-TO authenticated
-USING (
-    EXISTS (
-        SELECT 1
-        FROM public.hospital_memberships hm
-        JOIN public.role_permissions rp
-            ON rp.role_id = hm.role_id
-        JOIN public.permissions p
-            ON p.id = rp.permission_id
-        WHERE hm.hospital_id = invoice_items.hospital_id
-        AND hm.user_id = auth.uid()
-        AND hm.membership_status = 'active'
-        AND p.code = 'payments.view'
-    )
-);
+    ON public.invoice_items
+    FOR SELECT
+    TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1
+            FROM public.hospital_memberships hm
+            JOIN public.role_permissions rp
+                ON rp.role_id = hm.role_id
+            JOIN public.permissions p
+                ON p.id = rp.permission_id
+            WHERE hm.hospital_id = invoice_items.hospital_id
+              AND hm.user_id = (SELECT auth.uid())
+              AND hm.membership_status = 'active'
+              AND p.code = 'payments.view'
+        )
+    );
 
 GRANT SELECT ON public.invoices TO authenticated;
 GRANT SELECT ON public.invoice_items TO authenticated;
+
+COMMIT;
