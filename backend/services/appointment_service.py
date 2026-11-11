@@ -102,6 +102,7 @@ class AppointmentService:
         doctor_membership_id=None,
         limit=50,
         offset=0,
+        doctor_membership_ids=None,
     ):
         limit = max(1, min(int(limit), 100))
         offset = max(0, int(offset))
@@ -127,7 +128,26 @@ class AppointmentService:
         if patient_id:
             query = query.eq("patient_id", patient_id)
 
-        if doctor_membership_id:
+        # When multiple verified doctor memberships are supplied,
+        # restrict results to appointments assigned to those memberships.
+        # This takes precedence over the single-membership filter.
+        if doctor_membership_ids is not None:
+            membership_ids = [
+                str(membership_id).strip()
+                for membership_id in doctor_membership_ids
+                if membership_id is not None
+                and str(membership_id).strip()
+            ]
+
+            if not membership_ids:
+                return []
+
+            query = query.in_(
+                "doctor_membership_id",
+                membership_ids
+            )
+
+        elif doctor_membership_id:
             query = query.eq(
                 "doctor_membership_id", doctor_membership_id
             )
