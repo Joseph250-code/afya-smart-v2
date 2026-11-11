@@ -161,6 +161,13 @@ class AppointmentService:
 
     @staticmethod
     def validate_doctor(doctor_membership_id, hospital_id):
+        """
+        Verify that the selected doctor has an active membership
+        at the requested hospital and that their assigned role is doctor.
+
+        The roles table uses the 'code' column. It does not have
+        a 'scope' column.
+        """
         client = AppointmentService._client()
 
         membership_response = (
@@ -184,7 +191,7 @@ class AppointmentService:
 
         role_response = (
             client.table("roles")
-            .select("code, scope")
+            .select("code")
             .eq("id", membership["role_id"])
             .limit(1)
             .execute()
@@ -195,10 +202,7 @@ class AppointmentService:
         if not role:
             raise ValueError("Doctor role could not be verified.")
 
-        if (
-            role.get("code") != "doctor"
-            or role.get("scope") != "hospital"
-        ):
+        if role.get("code") != "doctor":
             raise ValueError(
                 "The selected staff member is not a hospital doctor."
             )
