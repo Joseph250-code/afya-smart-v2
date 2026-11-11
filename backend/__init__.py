@@ -1,4 +1,3 @@
-
 from flask import Flask, jsonify
 from flask_cors import CORS
 
@@ -45,8 +44,14 @@ def create_app():
     ).strip().rstrip("/")
 
     allowed_origins = [
+        # Local development
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+
+        # Production frontend
+        "https://afya-smart-cg0r.onrender.com",
+
+        # API testing tools
         "https://hoppscotch.io",
         "https://app.hoppscotch.io",
     ]
@@ -81,6 +86,11 @@ def create_app():
                 "max_age": 600,
             }
         },
+    )
+
+    app.logger.info(
+        "CORS allowed origins: %s",
+        allowed_origins
     )
 
     # --------------------------------------------------
