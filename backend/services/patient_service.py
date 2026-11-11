@@ -4,6 +4,10 @@ from ..extensions import get_supabase_admin
 
 class PatientService:
 
+    # =====================================================
+    # EMERGENCY CONTACT VALIDATION
+    # =====================================================
+
     @staticmethod
     def validate_emergency_contacts(contacts):
         if not isinstance(contacts, list) or len(contacts) != 3:
@@ -42,10 +46,77 @@ class PatientService:
 
         return validated
 
+    # =====================================================
+    # AUTH USER EMAIL LOOKUP
+    # =====================================================
+
     @staticmethod
-    def _attach_profile(patient, profile):
+    def _get_auth_user_email(client, profile_id):
+        """
+        Retrieve the email belonging to a Supabase Auth user.
+
+        profiles.id is linked to auth.users.id, so profile_id
+        is used to retrieve the correct authentication account.
+
+        Returns None if the Auth user cannot be retrieved.
+        """
+
+        if not profile_id:
+            return None
+
+        try:
+            response = (
+                client
+                .auth
+                .admin
+                .get_user_by_id(str(profile_id))
+            )
+
+            # Supabase Python versions may return a response
+            # containing .user or the user object directly.
+            user = getattr(
+                response,
+                "user",
+                None
+            )
+
+            if user is None and isinstance(response, dict):
+                user = response.get("user", response)
+
+            if user is None:
+                return None
+
+            if isinstance(user, dict):
+                email = user.get("email")
+            else:
+                email = getattr(
+                    user,
+                    "email",
+                    None
+                )
+
+            return (
+                email.strip()
+                if isinstance(email, str) and email.strip()
+                else None
+            )
+
+        except Exception:
+            # Do not fail the entire patient listing because
+            # one authentication email lookup failed.
+            return None
+
+    # =====================================================
+    # PROFILE ENRICHMENT
+    # =====================================================
+
+    @staticmethod
+    def _attach_profile(patient, profile, email=None):
         patient = dict(patient)
         profile = dict(profile) if profile else {}
+
+        # Attach the actual Supabase Auth email.
+        profile["email"] = email
 
         # Keep the nested profile for frontend compatibility.
         patient["profile"] = profile or None
@@ -55,8 +126,14 @@ class PatientService:
         patient["patient_name"] = profile.get("full_name")
         patient["name"] = profile.get("full_name")
         patient["phone"] = profile.get("phone")
-        patient["date_of_birth"] = profile.get("date_of_birth")
+        patient["email"] = email
+
+        patient["date_of_birth"] = profile.get(
+            "date_of_birth"
+        )
+
         patient["gender"] = profile.get("gender")
+
         patient["profile_photo_url"] = profile.get(
             "profile_photo_url"
         )
@@ -71,6 +148,10 @@ class PatientService:
 
         return patient
 
+    # =====================================================
+    # ENRICH MULTIPLE PATIENTS
+    # =====================================================
+
     @staticmethod
     def _enrich_patients(patients):
         if not patients:
@@ -78,13 +159,23 @@ class PatientService:
 
         client = get_supabase_admin()
 
+        if client is None:
+            raise RuntimeError(
+                "Supabase service is unavailable"
+            )
+
         profile_ids = list({
-            patient.get("profile_id")
+            str(patient.get("profile_id"))
             for patient in patients
             if patient.get("profile_id")
         })
 
         profiles_by_id = {}
+        emails_by_id = {}
+
+        # ---------------------------------------------
+        # FETCH PROFILES
+        # ---------------------------------------------
 
         if profile_ids:
             profiles_response = (
@@ -99,25 +190,59 @@ class PatientService:
             )
 
             profiles_by_id = {
-                profile["id"]: profile
+                str(profile["id"]): profile
                 for profile in (profiles_response.data or [])
+                if profile.get("id")
             }
+
+            # -----------------------------------------
+            # FETCH AUTH EMAILS
+            # -----------------------------------------
+            #
+            # Each profile ID corresponds to an Auth user ID.
+            # Emails are retrieved from Supabase Auth Admin,
+            # not from the profiles table.
+            #
+            # This avoids querying a column that may not
+            # exist in the profiles schema.
+
+            for profile_id in profile_ids:
+                emails_by_id[profile_id] = (
+                    PatientService._get_auth_user_email(
+                        client,
+                        profile_id
+                    )
+                )
+
+        # ---------------------------------------------
+        # BUILD ENRICHED PATIENT RESPONSE
+        # ---------------------------------------------
 
         enriched = []
 
         for patient in patients:
-            profile = profiles_by_id.get(
-                patient.get("profile_id")
-            )
+            profile_id = patient.get("profile_id")
+
+            if profile_id:
+                profile_id = str(profile_id)
+
+            profile = profiles_by_id.get(profile_id)
+
+            email = emails_by_id.get(profile_id)
 
             enriched.append(
                 PatientService._attach_profile(
                     patient,
-                    profile
+                    profile,
+                    email
                 )
             )
 
         return enriched
+
+    # =====================================================
+    # GET SINGLE PATIENT
+    # =====================================================
 
     @staticmethod
     def get_patient(patient_id, hospital_id):
@@ -155,6 +280,10 @@ class PatientService:
 
         return patient
 
+    # =====================================================
+    # LIST PATIENTS
+    # =====================================================
+
     @staticmethod
     def list_patients(
         hospital_id,
@@ -163,6 +292,11 @@ class PatientService:
         offset=0
     ):
         client = get_supabase_admin()
+
+        if client is None:
+            raise RuntimeError(
+                "Supabase service is unavailable"
+            )
 
         query = (
             client
@@ -184,6 +318,10 @@ class PatientService:
         return PatientService._enrich_patients(
             response.data or []
         )
+
+    # =====================================================
+    # CREATE PATIENT
+    # =====================================================
 
     @staticmethod
     def create_patient(
@@ -289,6 +427,10 @@ class PatientService:
             hospital_id
         )
 
+    # =====================================================
+    # UPDATE EMERGENCY CONTACTS
+    # =====================================================
+
     @staticmethod
     def update_emergency_contacts(
         patient_id,
@@ -333,6 +475,10 @@ class PatientService:
 
         return response.data or []
 
+    # =====================================================
+    # UPDATE PATIENT STATUS
+    # =====================================================
+
     @staticmethod
     def update_patient_status(
         patient_id,
@@ -360,6 +506,10 @@ class PatientService:
         )
 
         return response.data[0] if response.data else None
+
+    # =====================================================
+    # UPDATE PATIENT NOTES
+    # =====================================================
 
     @staticmethod
     def update_patient_notes(
