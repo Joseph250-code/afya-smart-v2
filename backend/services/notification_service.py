@@ -48,7 +48,6 @@ class NotificationService:
     def _uuid(value, field="ID"):
         try:
             return str(UUID(str(value)))
-
         except (TypeError, ValueError, AttributeError):
             raise ValueError(
                 f"A valid {field} is required."
@@ -74,14 +73,11 @@ class NotificationService:
         delivery_status="in_app",
     ):
         """
-        Create a persisted notification.
+        Persist an in-app notification.
 
-        This method is used by appointment, billing, pharmacy,
-        medication-reminder, and other application services.
-
-        Notifications are persisted in the database. External email,
-        SMS, and push delivery must be handled by their respective
-        delivery services.
+        If PostgREST has an outdated schema cache that does not expose
+        the optional data column, retry without that field. The
+        database migration adds the column for existing installations.
         """
 
         recipient_id = NotificationService._uuid(
@@ -134,12 +130,42 @@ class NotificationService:
                 "hospital ID",
             )
 
-        result = (
-            NotificationService._client()
-            .table("notifications")
-            .insert(payload)
-            .execute()
-        )
+        client = NotificationService._client()
+
+        try:
+            result = (
+                client
+                .table("notifications")
+                .insert(payload)
+                .execute()
+            )
+
+        except Exception as error:
+            error_text = str(error).lower()
+
+            missing_data_column = (
+                "pgrst204" in error_text
+                and "data" in error_text
+                and "notifications" in error_text
+            )
+
+            if not missing_data_column:
+                raise
+
+            # Compatibility fallback for a stale PostgREST schema cache
+            # or a database where the migration has not yet been applied.
+            fallback_payload = {
+                key: value
+                for key, value in payload.items()
+                if key != "data"
+            }
+
+            result = (
+                client
+                .table("notifications")
+                .insert(fallback_payload)
+                .execute()
+            )
 
         if result.data:
             return result.data[0]
