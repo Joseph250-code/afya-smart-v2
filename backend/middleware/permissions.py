@@ -232,8 +232,10 @@ def _get_staff_permissions(
     # ---------------------------------------------
 
     for role_code in role_codes:
+        normalized_role_code = str(role_code).strip().lower()
+
         role_exceptions = ROLE_PERMISSION_EXCEPTIONS.get(
-            role_code,
+            normalized_role_code,
             set()
         )
 
