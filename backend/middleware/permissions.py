@@ -9,15 +9,18 @@ from ..extensions import get_supabase_admin
 # Permissions that a verified patient may use within their
 # own active hospital registration.
 #
-# payments.initiate allows a patient to create their own
-# pending payment and initiate an M-Pesa STK push.
+# Patient access is always restricted to the patient's own
+# records and payments by the individual route handlers.
 #
-# It does NOT grant payments.manage or allow invoice settlement.
+# Patients may view released laboratory results, but cannot
+# create requests, record results, review results or manage
+# laboratory workflows.
 PATIENT_ALLOWED_PERMISSIONS = {
     "medical_records.view",
     "prescriptions.view",
     "payments.view",
     "payments.initiate",
+    "laboratory.view",
 }
 
 
@@ -28,7 +31,11 @@ def _error(message, status):
     }), status
 
 
-def _verify_patient_access(permission_code, user_id, hospital_id):
+def _verify_patient_access(
+    permission_code,
+    user_id,
+    hospital_id
+):
     patient = getattr(g, "current_patient", None)
 
     if not isinstance(patient, dict):
@@ -203,6 +210,8 @@ def permission_required(permission_code):
 
                 permission_ids = set()
 
+                # Hospital-specific permissions replace global
+                # permissions for roles with an override.
                 if overridden_role_ids:
                     local_assignments = (
                         database
