@@ -25,18 +25,11 @@ function getRows(response) {
   ];
 
   for (const key of possibleRows) {
-    if (Array.isArray(response?.[key])) {
-      return response[key];
-    }
+    if (Array.isArray(response?.[key])) return response[key];
   }
 
-  if (Array.isArray(response?.data?.items)) {
-    return response.data.items;
-  }
-
-  if (Array.isArray(response?.data?.results)) {
-    return response.data.results;
-  }
+  if (Array.isArray(response?.data?.items)) return response.data.items;
+  if (Array.isArray(response?.data?.results)) return response.data.results;
 
   return [];
 }
@@ -47,10 +40,7 @@ function getObject(response, keys = []) {
       return response[key];
     }
 
-    if (
-      response?.data?.[key] &&
-      typeof response.data[key] === "object"
-    ) {
+    if (response?.data?.[key] && typeof response.data[key] === "object") {
       return response.data[key];
     }
   }
@@ -63,7 +53,6 @@ function getObject(response, keys = []) {
 function formatDate(value) {
   if (!value) return "Not specified";
 
-  // Avoid timezone shifts for date-only values.
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(value))) {
     const [year, month, day] = String(value).split("-").map(Number);
     const date = new Date(year, month - 1, day);
@@ -282,7 +271,8 @@ function StatusPill({ value }) {
           normalized === "inactive"
         ? "status-danger"
         : normalized === "processing" ||
-            normalized === "confirmed"
+            normalized === "confirmed" ||
+            normalized === "approved_awaiting_payment"
           ? "status-info"
           : "status-pending";
 
@@ -313,20 +303,27 @@ export function AppointmentsModule() {
 
   const normalizedRole = String(role || "").toLowerCase();
   const isPatient = normalizedRole === "patient";
+  const isDoctor = normalizedRole === "doctor";
 
   const staffHospitalId =
     membership?.hospital_id ||
     membership?.hospital?.id ||
     "";
 
+  const staffMembershipId = membership?.id || "";
+
+  const canManageAppointments = [
+    "doctor",
+    "hospital_admin",
+    "hospital_administrator"
+  ].includes(normalizedRole);
+
   const [appointments, setAppointments] = useState([]);
   const [patients, setPatients] = useState([]);
   const [doctors, setDoctors] = useState([]);
   const [registrations, setRegistrations] = useState([]);
 
-  const [hospitalId, setHospitalId] = useState(
-    staffHospitalId
-  );
+  const [hospitalId, setHospitalId] = useState(staffHospitalId);
 
   const [loading, setLoading] = useState(true);
   const [doctorsLoading, setDoctorsLoading] = useState(false);
@@ -336,6 +333,10 @@ export function AppointmentsModule() {
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState(INITIAL_APPOINTMENT_FORM);
+
+  const [actionLoading, setActionLoading] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [actionMessage, setActionMessage] = useState("");
 
   const [paymentPrompt, setPaymentPrompt] = useState(null);
   const [paymentPhone, setPaymentPhone] = useState("");
@@ -386,7 +387,27 @@ export function AppointmentsModule() {
             )}`
           );
         } else {
-          response = await apiRequest("/api/appointments");
+          const params = new URLSearchParams();
+
+          if (isDoctor) {
+            if (!staffMembershipId) {
+              throw new Error(
+                "Your doctor hospital membership could not be identified. Please sign in again."
+              );
+            }
+
+            params.set("doctor_membership_id", staffMembershipId);
+          }
+
+          if (selectedHospitalId) {
+            params.set("hospital_id", selectedHospitalId);
+          }
+
+          const query = params.toString();
+
+          response = await apiRequest(
+            `/api/appointments${query ? `?${query}` : ""}`
+          );
         }
 
         setAppointments(getRows(response));
@@ -398,7 +419,7 @@ export function AppointmentsModule() {
         setLoading(false);
       }
     },
-    [isPatient]
+    [isPatient, isDoctor, staffMembershipId]
   );
 
   const loadPatientRegistration = useCallback(async () => {
@@ -562,6 +583,86 @@ export function AppointmentsModule() {
     setForm(INITIAL_APPOINTMENT_FORM);
   };
 
+  /* ---------------------------------------------------------
+     DOCTOR / ADMIN APPOINTMENT ACTIONS
+  --------------------------------------------------------- */
+
+  const handleAppointmentAction = async (appointment, action) => {
+    if (!appointment?.id) {
+      setActionError("The appointment ID is missing.");
+      return;
+    }
+
+    if (!canManageAppointments) {
+      setActionError(
+        "You do not have permission to manage appointments."
+      );
+      return;
+    }
+
+    if (appointment.status !== "pending") {
+      setActionError(
+        "Only pending appointment requests can be approved or declined."
+      );
+      return;
+    }
+
+    const actionKey = `${appointment.id}:${action}`;
+
+    setActionLoading(actionKey);
+    setActionError("");
+    setActionMessage("");
+
+    try {
+      if (action === "approve") {
+        await apiRequest(
+          `/api/appointments/${encodeURIComponent(
+            appointment.id
+          )}/approve`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({})
+          }
+        );
+
+        setActionMessage(
+          `Appointment ${appointment.appointment_number || appointment.id} approved successfully. The patient can now complete payment.`
+        );
+      } else if (action === "decline") {
+        await apiRequest(
+          `/api/appointments/${encodeURIComponent(
+            appointment.id
+          )}/status`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({
+              status: "cancelled",
+              cancellation_reason:
+                "Appointment request declined by the hospital."
+            })
+          }
+        );
+
+        setActionMessage(
+          `Appointment ${appointment.appointment_number || appointment.id} declined.`
+        );
+      }
+
+      await loadAppointments();
+    } catch (err) {
+      setActionError(
+        getErrorMessage(
+          err,
+          action === "approve"
+            ? "Unable to approve this appointment."
+            : "Unable to decline this appointment."
+        )
+      );
+    } finally {
+      setActionLoading("");
+    }
+  };
+
   const submitAppointment = async (event) => {
     event.preventDefault();
     setFormError("");
@@ -711,8 +812,6 @@ export function AppointmentsModule() {
     try {
       let paymentId = pendingPaymentId;
 
-      // Create the payment once. Reuse the same payment record if the
-      // STK request fails and the patient retries.
       if (!paymentId) {
         const paymentResponse = await apiRequest("/api/payments/mine", {
           method: "POST",
@@ -763,7 +862,6 @@ export function AppointmentsModule() {
 
       await loadAppointments(hospitalId);
     } catch (err) {
-      // Keep the invoice and payment ID available for a safe retry.
       setPaymentError(
         getErrorMessage(err, "Unable to initiate the M-Pesa payment.")
       );
@@ -787,7 +885,9 @@ export function AppointmentsModule() {
         description={
           isPatient
             ? "Book a consultation and manage your appointment requests."
-            : "Schedule and manage patient appointments."
+            : isDoctor
+              ? "Review patient appointment requests and manage your schedule."
+              : "Schedule and manage patient appointments."
         }
         action={canCreate ? "New appointment" : null}
         onAction={() => {
@@ -864,7 +964,7 @@ export function AppointmentsModule() {
               {doctors.map((doctor) => (
                 <option
                   key={doctor.membership_id || doctor.id}
-                  value={doctor.membership_id}
+                  value={doctor.membership_id || doctor.id}
                 >
                   {getDoctorName(doctor)}
                 </option>
@@ -1073,9 +1173,7 @@ export function AppointmentsModule() {
             the payment by entering your M-Pesa PIN on your phone.
           </p>
 
-          {paymentError && (
-            <p className="form-error">{paymentError}</p>
-          )}
+          {paymentError && <p className="form-error">{paymentError}</p>}
 
           <div className="module-form-actions">
             <button
@@ -1108,15 +1206,42 @@ export function AppointmentsModule() {
         </form>
       )}
 
+      {!isPatient && (
+        <>
+          {actionMessage && (
+            <div className="module-state">{actionMessage}</div>
+          )}
+
+          {actionError && (
+            <div className="module-state module-error">
+              {actionError}
+            </div>
+          )}
+        </>
+      )}
+
       <div className="module-panel">
         <div className="module-panel-heading">
-          <h2>{isPatient ? "My appointments" : "Appointment records"}</h2>
+          <div>
+            <h2>
+              {isPatient
+                ? "My appointments"
+                : isDoctor
+                  ? "My patient appointments"
+                  : "Appointment records"}
+            </h2>
+
+            <p>
+              {appointments.length} appointment
+              {appointments.length === 1 ? "" : "s"}
+            </p>
+          </div>
 
           <button
             type="button"
             className="secondary-button"
             onClick={refreshAppointments}
-            disabled={loading}
+            disabled={loading || Boolean(actionLoading)}
           >
             {loading ? "Loading..." : "Refresh"}
           </button>
@@ -1131,7 +1256,11 @@ export function AppointmentsModule() {
         ) : (
           <DataTable
             rows={appointments}
-            emptyMessage="No appointments have been recorded."
+            emptyMessage={
+              isDoctor
+                ? "No appointments have been assigned to you yet."
+                : "No appointments have been recorded."
+            }
             columns={[
               {
                 key: "appointment_number",
@@ -1180,7 +1309,57 @@ export function AppointmentsModule() {
                 render: (row) => (
                   <StatusPill value={row.payment_status || "pending"} />
                 )
-              }
+              },
+              ...(canManageAppointments
+                ? [
+                    {
+                      key: "actions",
+                      label: "Actions",
+                      render: (row) => {
+                        if (row.status !== "pending") {
+                          return (
+                            <span className="module-help">
+                              No action required
+                            </span>
+                          );
+                        }
+
+                        const approving =
+                          actionLoading === `${row.id}:approve`;
+                        const declining =
+                          actionLoading === `${row.id}:decline`;
+
+                        const busy = approving || declining || Boolean(actionLoading);
+
+                        return (
+                          <div className="module-form-actions">
+                            <button
+                              type="button"
+                              className="primary-button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleAppointmentAction(row, "approve")
+                              }
+                            >
+                              {approving ? "Approving..." : "Approve"}
+                            </button>
+
+                            <button
+                              type="button"
+                              className="secondary-button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleAppointmentAction(row, "decline")
+                              }
+                            >
+                              {declining ? "Declining..." : "Decline"}
+                            </button>
+                          </div>
+                        );
+                      }
+                    }
+                  ]
+                : [])
             ]}
           />
         )}
@@ -1574,10 +1753,7 @@ export function MedicalRecordsModule() {
               </option>
 
               {patients.map((patient) => (
-                <option
-                  key={patient.id}
-                  value={patient.id}
-                >
+                <option key={patient.id} value={patient.id}>
                   {getPatientName(patient)}
                   {patient.patient_number
                     ? ` (${patient.patient_number})`
@@ -1637,9 +1813,7 @@ export function MedicalRecordsModule() {
             />
           </Field>
 
-          {formError && (
-            <p className="form-error">{formError}</p>
-          )}
+          {formError && <p className="form-error">{formError}</p>}
 
           <FormActions
             onCancel={() => {
