@@ -81,11 +81,7 @@ def _current_patient():
 def _current_patient_id():
     patient = _current_patient()
 
-    return (
-        patient.get("id")
-        if patient
-        else None
-    )
+    return patient.get("id") if patient else None
 
 
 def _invoice_belongs_to_current_patient(invoice):
@@ -94,15 +90,10 @@ def _invoice_belongs_to_current_patient(invoice):
     if not patient_id or not isinstance(invoice, dict):
         return False
 
-    invoice_patient_id = invoice.get(
-        "patient_id"
-    )
+    invoice_patient_id = invoice.get("patient_id")
 
     if invoice_patient_id is not None:
-        return (
-            str(invoice_patient_id)
-            == str(patient_id)
-        )
+        return str(invoice_patient_id) == str(patient_id)
 
     related_patient = invoice.get("patients")
 
@@ -174,16 +165,31 @@ def _has_hospital_financial_access():
         or set()
     )
 
-    if not isinstance(
-        permissions,
-        (set, list, tuple),
-    ):
+    if not isinstance(permissions, (set, list, tuple)):
         permissions = set()
 
     return bool({
         "payments.view",
         "payments.manage",
     } & set(permissions))
+
+
+def _require_invoice_read_access():
+    """
+    Patient access is limited to their own active hospital record.
+    Staff access requires a hospital financial permission.
+    """
+    if _is_patient():
+        if not _current_patient():
+            raise PermissionError(
+                "An active patient registration is required."
+            )
+        return
+
+    if not _has_hospital_financial_access():
+        raise PermissionError(
+            "This action requires hospital financial permissions."
+        )
 
 
 def _error(message, status=400):
@@ -228,7 +234,6 @@ def _limit(default=100, maximum=500):
         value = int(
             request.args.get("limit", default)
         )
-
     except (TypeError, ValueError):
         raise ValueError(
             "Limit must be a valid integer"
@@ -256,8 +261,8 @@ def _patient_invoices():
         _limit(),
     )
 
-    # Enforce the active hospital-specific patient record
-    # again before returning invoice data.
+    # Enforce the active hospital-specific patient record again
+    # before returning invoice data.
     return [
         invoice
         for invoice in (invoices or [])
@@ -285,7 +290,6 @@ def _outstanding_patient_invoices():
             balance = Decimal(
                 str(invoice.get("balance_due", 0))
             )
-
         except (InvalidOperation, TypeError, ValueError):
             raise RuntimeError(
                 "An invoice has an invalid balance"
@@ -336,7 +340,7 @@ def create_invoice():
         )
 
     except PermissionError as error:
-        return _error(error, 401)
+        return _error(error, 403)
 
     except ValueError as error:
         return _error(error)
@@ -358,20 +362,19 @@ def create_invoice():
 )
 @authentication_required
 @hospital_access_required
-@permission_required("payments.view")
 def list_invoices():
     try:
-        if _has_hospital_financial_access():
+        if _is_patient():
+            invoices = _patient_invoices()
+        else:
+            _require_invoice_read_access()
+
             invoices = BillingService.list_invoices(
                 g.current_hospital_id,
                 patient_id=request.args.get("patient_id"),
                 invoice_status=request.args.get("status"),
                 limit=_limit(),
             )
-
-        else:
-            # Patients cannot choose another patient's ID.
-            invoices = _patient_invoices()
 
         return _success({
             "invoices": invoices,
@@ -401,9 +404,14 @@ def list_invoices():
 )
 @authentication_required
 @hospital_access_required
-@permission_required("payments.view")
 def my_invoices():
     try:
+        if not _is_patient():
+            return _error(
+                "This endpoint is reserved for patient accounts.",
+                403,
+            )
+
         invoices = _patient_invoices()
 
         return _success({
@@ -434,9 +442,11 @@ def my_invoices():
 )
 @authentication_required
 @hospital_access_required
-@permission_required("payments.view")
 def get_invoice(invoice_id):
     try:
+        if not _is_patient():
+            _require_invoice_read_access()
+
         invoice = BillingService.get_invoice(
             g.current_hospital_id,
             invoice_id,
@@ -448,7 +458,7 @@ def get_invoice(invoice_id):
                 404,
             )
 
-        if not _has_hospital_financial_access():
+        if _is_patient():
             if not _invoice_belongs_to_current_patient(invoice):
                 return _error(
                     "Invoice not found",
@@ -489,17 +499,17 @@ def get_invoice(invoice_id):
 )
 @authentication_required
 @hospital_access_required
-@permission_required("payments.view")
 def outstanding_balances():
     try:
-        if _has_hospital_financial_access():
+        if _is_patient():
+            result = _outstanding_patient_invoices()
+        else:
+            _require_invoice_read_access()
+
             result = BillingService.outstanding_balances(
                 g.current_hospital_id,
                 patient_id=request.args.get("patient_id"),
             )
-
-        else:
-            result = _outstanding_patient_invoices()
 
         return _success(
             result,
