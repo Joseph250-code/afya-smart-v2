@@ -1,9 +1,11 @@
 
-INSERT INTO public.role_permissions (role_id, permission_id)
-SELECT
-    r.id,
-    p.id
-FROM (
+BEGIN;
+
+-- =========================================================
+-- 1. GLOBAL ROLE PERMISSIONS
+-- =========================================================
+
+WITH assignments(role_code, permission_code) AS (
     VALUES
         ('platform_admin', 'platform.manage'),
         ('platform_admin', 'hospitals.manage'),
@@ -36,6 +38,8 @@ FROM (
         ('hospital_admin', 'pharmacy.manage'),
         ('hospital_admin', 'pharmacy.stock.manage'),
         ('hospital_admin', 'pharmacy.view'),
+        ('hospital_admin', 'laboratory.create'),
+        ('hospital_admin', 'laboratory.view'),
         ('hospital_admin', 'laboratory.manage'),
         ('hospital_admin', 'payments.manage'),
         ('hospital_admin', 'payments.view'),
@@ -49,6 +53,8 @@ FROM (
         ('doctor', 'medical_records.create'),
         ('doctor', 'medical_records.update'),
         ('doctor', 'medical_records.view'),
+        ('doctor', 'laboratory.create'),
+        ('doctor', 'laboratory.view'),
         ('doctor', 'prescriptions.create'),
         ('doctor', 'prescriptions.view'),
         ('doctor', 'reports.view'),
@@ -80,6 +86,8 @@ FROM (
 
         ('lab_technician', 'patients.view'),
         ('lab_technician', 'appointments.view'),
+        ('lab_technician', 'laboratory.create'),
+        ('lab_technician', 'laboratory.view'),
         ('lab_technician', 'laboratory.manage'),
         ('lab_technician', 'medical_records.view'),
         ('lab_technician', 'reports.view'),
@@ -89,9 +97,63 @@ FROM (
         ('patient', 'prescriptions.view'),
         ('patient', 'payments.view'),
         ('patient', 'profiles.update')
-) AS assignments(role_code, permission_code)
+)
+INSERT INTO public.role_permissions (role_id, permission_id)
+SELECT
+    r.id,
+    p.id
+FROM assignments a
 JOIN public.roles r
-    ON r.code = assignments.role_code
+    ON r.code = a.role_code
 JOIN public.permissions p
-    ON p.code = assignments.permission_code
+    ON p.code = a.permission_code
 ON CONFLICT (role_id, permission_id) DO NOTHING;
+
+
+-- =========================================================
+-- 2. HOSPITAL-SPECIFIC PERMISSION OVERRIDES
+--
+-- Existing customized roles do not necessarily inherit
+-- global role_permissions.
+--
+-- Add the required laboratory permissions to existing
+-- hospital overrides for the affected roles.
+-- =========================================================
+
+WITH assignments(role_code, permission_code) AS (
+    VALUES
+        ('hospital_admin', 'laboratory.create'),
+        ('hospital_admin', 'laboratory.view'),
+        ('hospital_admin', 'laboratory.manage'),
+
+        ('doctor', 'laboratory.create'),
+        ('doctor', 'laboratory.view'),
+
+        ('lab_technician', 'laboratory.create'),
+        ('lab_technician', 'laboratory.view'),
+        ('lab_technician', 'laboratory.manage')
+)
+INSERT INTO public.hospital_role_permissions (
+    hospital_id,
+    role_id,
+    permission_id
+)
+SELECT
+    hro.hospital_id,
+    hro.role_id,
+    p.id
+FROM assignments a
+JOIN public.roles r
+    ON r.code = a.role_code
+JOIN public.permissions p
+    ON p.code = a.permission_code
+JOIN public.hospital_role_permission_overrides hro
+    ON hro.role_id = r.id
+ON CONFLICT (
+    hospital_id,
+    role_id,
+    permission_id
+) DO NOTHING;
+
+
+COMMIT;
