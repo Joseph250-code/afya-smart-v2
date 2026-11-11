@@ -6,10 +6,18 @@ from flask import jsonify, g, current_app
 from ..extensions import get_supabase_admin
 
 
-PATIENT_READ_PERMISSIONS = {
+# Permissions that a verified patient may use within their
+# own active hospital registration.
+#
+# payments.initiate allows a patient to create their own
+# pending payment and initiate an M-Pesa STK push.
+#
+# It does NOT grant payments.manage or allow invoice settlement.
+PATIENT_ALLOWED_PERMISSIONS = {
     "medical_records.view",
     "prescriptions.view",
     "payments.view",
+    "payments.initiate",
 }
 
 
@@ -55,7 +63,7 @@ def _verify_patient_access(permission_code, user_id, hospital_id):
             403
         )
 
-    if permission_code not in PATIENT_READ_PERMISSIONS:
+    if permission_code not in PATIENT_ALLOWED_PERMISSIONS:
         return _error(
             "This action requires staff permissions.",
             403
@@ -112,7 +120,9 @@ def permission_required(permission_code):
                 None
             )
 
+            # -----------------------------------------
             # PATIENT ACCESS
+            # -----------------------------------------
             if access_type == "patient":
                 patient_error = _verify_patient_access(
                     permission_code,
@@ -125,7 +135,9 @@ def permission_required(permission_code):
 
                 return function(*args, **kwargs)
 
+            # -----------------------------------------
             # STAFF ACCESS
+            # -----------------------------------------
             memberships = getattr(
                 g,
                 "current_memberships",
