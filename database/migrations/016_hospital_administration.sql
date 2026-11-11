@@ -1,21 +1,41 @@
 
+-- ============================================================
+-- 016_hospital_administration.sql
+-- Afya Smart V2
+-- Platform and hospital administration
+-- ============================================================
+
 BEGIN;
 
+-- ------------------------------------------------------------
+-- 1. Platform administrator assignments
+-- ------------------------------------------------------------
+
 CREATE TABLE IF NOT EXISTS public.platform_admin_assignments (
-    profile_id UUID PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
-    assigned_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    profile_id UUID PRIMARY KEY
+        REFERENCES public.profiles(id) ON DELETE CASCADE,
+    assigned_by UUID
+        REFERENCES public.profiles(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+
+-- ------------------------------------------------------------
+-- 2. Hospital departments
+-- ------------------------------------------------------------
+
 CREATE TABLE IF NOT EXISTS public.departments (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    hospital_id UUID NOT NULL REFERENCES public.hospitals(id) ON DELETE CASCADE,
+    hospital_id UUID NOT NULL
+        REFERENCES public.hospitals(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     code TEXT,
     description TEXT,
     status TEXT NOT NULL DEFAULT 'active',
-    head_profile_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
-    created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    head_profile_id UUID
+        REFERENCES public.profiles(id) ON DELETE SET NULL,
+    created_by UUID
+        REFERENCES public.profiles(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
@@ -24,92 +44,128 @@ CREATE TABLE IF NOT EXISTS public.departments (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS departments_hospital_name_unique
-ON public.departments (hospital_id, LOWER(name));
+    ON public.departments (hospital_id, LOWER(name));
 
 CREATE UNIQUE INDEX IF NOT EXISTS departments_hospital_code_unique
-ON public.departments (hospital_id, code)
-WHERE code IS NOT NULL;
+    ON public.departments (hospital_id, code)
+    WHERE code IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS departments_hospital_id_idx
-ON public.departments (hospital_id);
+    ON public.departments (hospital_id);
 
 CREATE INDEX IF NOT EXISTS hospital_memberships_user_status_idx
-ON public.hospital_memberships (user_id, membership_status);
+    ON public.hospital_memberships (user_id, membership_status);
 
 CREATE INDEX IF NOT EXISTS hospital_memberships_hospital_status_idx
-ON public.hospital_memberships (hospital_id, membership_status);
+    ON public.hospital_memberships (hospital_id, membership_status);
 
-ALTER TABLE public.platform_admin_assignments ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.departments ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------------------
+-- 3. Enable row-level security
+-- ------------------------------------------------------------
+
+ALTER TABLE public.platform_admin_assignments
+    ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.departments
+    ENABLE ROW LEVEL SECURITY;
+
+
+-- ------------------------------------------------------------
+-- 4. Security helper functions
+-- ------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.is_platform_admin()
 RETURNS BOOLEAN
 LANGUAGE SQL
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
     SELECT EXISTS (
         SELECT 1
         FROM public.platform_admin_assignments pa
-        WHERE pa.profile_id = auth.uid()
+        WHERE pa.profile_id = (SELECT auth.uid())
     );
 $$;
 
-CREATE OR REPLACE FUNCTION public.is_hospital_admin(p_hospital_id UUID)
+
+CREATE OR REPLACE FUNCTION public.is_hospital_admin(
+    p_hospital_id UUID
+)
 RETURNS BOOLEAN
 LANGUAGE SQL
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
     SELECT EXISTS (
         SELECT 1
         FROM public.hospital_memberships hm
-        JOIN public.roles r ON r.id = hm.role_id
+        JOIN public.roles r
+            ON r.id = hm.role_id
         WHERE hm.hospital_id = p_hospital_id
-          AND hm.user_id = auth.uid()
+          AND hm.user_id = (SELECT auth.uid())
           AND hm.membership_status = 'active'
           AND r.code = 'hospital_admin'
     );
 $$;
 
-CREATE OR REPLACE FUNCTION public.has_active_hospital_membership(p_hospital_id UUID)
+
+CREATE OR REPLACE FUNCTION public.has_active_hospital_membership(
+    p_hospital_id UUID
+)
 RETURNS BOOLEAN
 LANGUAGE SQL
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
     SELECT EXISTS (
         SELECT 1
         FROM public.hospital_memberships hm
         WHERE hm.hospital_id = p_hospital_id
-          AND hm.user_id = auth.uid()
+          AND hm.user_id = (SELECT auth.uid())
           AND hm.membership_status = 'active'
     );
 $$;
 
-REVOKE ALL ON FUNCTION public.is_platform_admin() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.is_hospital_admin(UUID) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.has_active_hospital_membership(UUID) FROM PUBLIC;
 
-GRANT EXECUTE ON FUNCTION public.is_platform_admin() TO authenticated;
-GRANT EXECUTE ON FUNCTION public.is_hospital_admin(UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.has_active_hospital_membership(UUID) TO authenticated;
+REVOKE ALL ON FUNCTION public.is_platform_admin()
+    FROM PUBLIC, anon;
+
+REVOKE ALL ON FUNCTION public.is_hospital_admin(UUID)
+    FROM PUBLIC, anon;
+
+REVOKE ALL ON FUNCTION public.has_active_hospital_membership(UUID)
+    FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION public.is_platform_admin()
+    TO authenticated, service_role;
+
+GRANT EXECUTE ON FUNCTION public.is_hospital_admin(UUID)
+    TO authenticated, service_role;
+
+GRANT EXECUTE ON FUNCTION public.has_active_hospital_membership(UUID)
+    TO authenticated, service_role;
+
+
+-- ------------------------------------------------------------
+-- 5. Platform administrator assignment policies
+-- ------------------------------------------------------------
 
 DROP POLICY IF EXISTS platform_admin_assignments_select
-ON public.platform_admin_assignments;
+    ON public.platform_admin_assignments;
 
 DROP POLICY IF EXISTS platform_admin_assignments_manage
-ON public.platform_admin_assignments;
+    ON public.platform_admin_assignments;
 
 CREATE POLICY platform_admin_assignments_select
 ON public.platform_admin_assignments
 FOR SELECT
 TO authenticated
 USING (
-    profile_id = auth.uid()
+    profile_id = (SELECT auth.uid())
     OR public.is_platform_admin()
 );
 
@@ -120,21 +176,26 @@ TO authenticated
 USING (public.is_platform_admin())
 WITH CHECK (public.is_platform_admin());
 
+
+-- ------------------------------------------------------------
+-- 6. Hospital policies
+-- ------------------------------------------------------------
+
 DROP POLICY IF EXISTS hospitals_registered_by_user
-ON public.hospitals;
+    ON public.hospitals;
 
 DROP POLICY IF EXISTS hospitals_platform_admin_manage
-ON public.hospitals;
+    ON public.hospitals;
 
 DROP POLICY IF EXISTS hospitals_active_membership_select
-ON public.hospitals;
+    ON public.hospitals;
 
 CREATE POLICY hospitals_registered_by_user
 ON public.hospitals
 FOR INSERT
 TO authenticated
 WITH CHECK (
-    created_by = auth.uid()
+    created_by = (SELECT auth.uid())
     AND status = 'pending'
 );
 
@@ -153,20 +214,26 @@ USING (
     public.has_active_hospital_membership(id)
 );
 
+
+-- ------------------------------------------------------------
+-- 7. Hospital membership policies
+-- ------------------------------------------------------------
+
 DROP POLICY IF EXISTS hospital_memberships_admin_select
-ON public.hospital_memberships;
+    ON public.hospital_memberships;
 
 DROP POLICY IF EXISTS hospital_memberships_self_request
-ON public.hospital_memberships;
+    ON public.hospital_memberships;
 
 DROP POLICY IF EXISTS hospital_memberships_admin_insert
-ON public.hospital_memberships;
+    ON public.hospital_memberships;
 
 DROP POLICY IF EXISTS hospital_memberships_admin_update
-ON public.hospital_memberships;
+    ON public.hospital_memberships;
 
 DROP POLICY IF EXISTS hospital_memberships_admin_delete
-ON public.hospital_memberships;
+    ON public.hospital_memberships;
+
 
 CREATE POLICY hospital_memberships_admin_select
 ON public.hospital_memberships
@@ -177,12 +244,13 @@ USING (
     OR public.is_hospital_admin(hospital_id)
 );
 
+
 CREATE POLICY hospital_memberships_self_request
 ON public.hospital_memberships
 FOR INSERT
 TO authenticated
 WITH CHECK (
-    user_id = auth.uid()
+    user_id = (SELECT auth.uid())
     AND membership_status = 'pending'
     AND is_primary = false
     AND approved_by IS NULL
@@ -192,9 +260,13 @@ WITH CHECK (
         SELECT 1
         FROM public.roles r
         WHERE r.id = role_id
-          AND r.code NOT IN ('hospital_admin', 'platform_admin')
+          AND r.code NOT IN (
+              'hospital_admin',
+              'platform_admin'
+          )
     )
 );
+
 
 CREATE POLICY hospital_memberships_admin_insert
 ON public.hospital_memberships
@@ -212,6 +284,7 @@ WITH CHECK (
           AND r.code <> 'platform_admin'
     )
 );
+
 
 CREATE POLICY hospital_memberships_admin_update
 ON public.hospital_memberships
@@ -234,6 +307,7 @@ WITH CHECK (
     )
 );
 
+
 CREATE POLICY hospital_memberships_admin_delete
 ON public.hospital_memberships
 FOR DELETE
@@ -243,17 +317,23 @@ USING (
     OR public.is_hospital_admin(hospital_id)
 );
 
+
+-- ------------------------------------------------------------
+-- 8. Department policies
+-- ------------------------------------------------------------
+
 DROP POLICY IF EXISTS departments_member_select
-ON public.departments;
+    ON public.departments;
 
 DROP POLICY IF EXISTS departments_admin_insert
-ON public.departments;
+    ON public.departments;
 
 DROP POLICY IF EXISTS departments_admin_update
-ON public.departments;
+    ON public.departments;
 
 DROP POLICY IF EXISTS departments_admin_delete
-ON public.departments;
+    ON public.departments;
+
 
 CREATE POLICY departments_member_select
 ON public.departments
@@ -263,6 +343,7 @@ USING (
     public.is_platform_admin()
     OR public.has_active_hospital_membership(hospital_id)
 );
+
 
 CREATE POLICY departments_admin_insert
 ON public.departments
@@ -275,9 +356,10 @@ WITH CHECK (
     )
     AND (
         created_by IS NULL
-        OR created_by = auth.uid()
+        OR created_by = (SELECT auth.uid())
     )
 );
+
 
 CREATE POLICY departments_admin_update
 ON public.departments
@@ -292,6 +374,7 @@ WITH CHECK (
     OR public.is_hospital_admin(hospital_id)
 );
 
+
 CREATE POLICY departments_admin_delete
 ON public.departments
 FOR DELETE
@@ -301,20 +384,29 @@ USING (
     OR public.is_hospital_admin(hospital_id)
 );
 
-GRANT SELECT, INSERT, UPDATE, DELETE
-ON public.platform_admin_assignments
-TO authenticated;
+
+-- ------------------------------------------------------------
+-- 9. Table privileges
+-- ------------------------------------------------------------
 
 GRANT SELECT, INSERT, UPDATE, DELETE
-ON public.departments
-TO authenticated;
+    ON public.platform_admin_assignments
+    TO authenticated;
 
 GRANT SELECT, INSERT, UPDATE, DELETE
-ON public.hospitals
-TO authenticated;
+    ON public.departments
+    TO authenticated;
 
 GRANT SELECT, INSERT, UPDATE, DELETE
-ON public.hospital_memberships
-TO authenticated;
+    ON public.hospitals
+    TO authenticated;
+
+GRANT SELECT, INSERT, UPDATE, DELETE
+    ON public.hospital_memberships
+    TO authenticated;
 
 COMMIT;
+
+-- ============================================================
+-- END 016_hospital_administration.sql
+-- ============================================================
