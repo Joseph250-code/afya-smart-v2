@@ -34,6 +34,23 @@ class MedicalRecordService:
         "admin"
     }
 
+    STAFF_MEDICAL_PERMISSIONS = {
+        "medical_records.view",
+        "medical_records.create",
+        "medical_records.update"
+    }
+
+    @staticmethod
+    def _client():
+        client = get_supabase_admin()
+
+        if client is None:
+            raise RuntimeError(
+                "Medical record database service is unavailable"
+            )
+
+        return client
+
     @staticmethod
     def _empty_scope():
         return {
@@ -43,45 +60,50 @@ class MedicalRecordService:
         }
 
     @staticmethod
-    def get_record_access_scope(hospital_id, user_id, memberships):
+    def get_record_access_scope(
+        hospital_id,
+        user_id,
+        memberships,
+        permissions=None
+    ):
         """
-        Resolve access to medical records.
+        Resolve access to medical records inside one hospital.
 
         Hospital administrators:
-            All records within their hospital.
+            All records in their active hospital.
 
         Doctors:
-            Records assigned to their active doctor membership.
+            Records associated with their active doctor
+            membership IDs.
+
+        Other authorised hospital staff:
+            Hospital records when their active role has at
+            least one relevant medical-record permission.
 
         Patients:
-            Only records linked to their own active patient record.
+            Their own active patient records only.
 
-        Other staff:
-            No medical-record access unless their role is
-            explicitly authorised elsewhere.
-
-        Patient access is resolved independently of staff
-        hospital_memberships.
+        This method intentionally does not query roles.scope.
+        The role lookup uses the roles.code column.
         """
 
-        client = get_supabase_admin()
-
-        if client is None:
-            raise RuntimeError(
-                "Medical record database service is unavailable"
-            )
+        client = MedicalRecordService._client()
 
         if not hospital_id or not user_id:
             return MedicalRecordService._empty_scope()
 
+        permissions = set(
+            permissions or []
+        )
+
         # -------------------------------------------------
         # PATIENT ACCESS
         # -------------------------------------------------
-        # A patient does not need a staff membership or a
-        # patient role to access their own medical records.
         patient_response = (
             client.table("patients")
-            .select("id, hospital_id, profile_id, patient_status")
+            .select(
+                "id, hospital_id, profile_id, patient_status"
+            )
             .eq("hospital_id", hospital_id)
             .eq("profile_id", user_id)
             .eq("patient_status", "active")
@@ -99,12 +121,15 @@ class MedicalRecordService:
             )
         ]
 
-        # Patient-only accounts have no staff memberships.
+        # -------------------------------------------------
+        # ACTIVE STAFF MEMBERSHIPS
+        # -------------------------------------------------
         active_memberships = [
             membership
             for membership in (memberships or [])
             if (
                 isinstance(membership, dict)
+                and str(membership.get("user_id")) == str(user_id)
                 and str(membership.get("hospital_id")) == str(hospital_id)
                 and membership.get("membership_status") == "active"
                 and membership.get("role_id")
@@ -121,9 +146,6 @@ class MedicalRecordService:
 
             return MedicalRecordService._empty_scope()
 
-        # -------------------------------------------------
-        # STAFF ROLE RESOLUTION
-        # -------------------------------------------------
         role_ids = list({
             str(membership.get("role_id"))
             for membership in active_memberships
@@ -140,9 +162,14 @@ class MedicalRecordService:
 
             return MedicalRecordService._empty_scope()
 
+        # -------------------------------------------------
+        # ROLE RESOLUTION
+        # -------------------------------------------------
+        # Do not request "scope". Some deployments do not
+        # have that column in the roles table.
         role_response = (
             client.table("roles")
-            .select("id, code, scope")
+            .select("id, code")
             .in_("id", role_ids)
             .execute()
         )
@@ -155,19 +182,13 @@ class MedicalRecordService:
             if role.get("id")
         }
 
-        role_scopes = {
-            str(role["id"]): str(
-                role.get("scope") or ""
-            ).strip().lower()
-            for role in (role_response.data or [])
-            if role.get("id")
-        }
-
         membership_role_pairs = [
             (
                 membership,
-                role_codes.get(str(membership.get("role_id"))),
-                role_scopes.get(str(membership.get("role_id")))
+                role_codes.get(
+                    str(membership.get("role_id")),
+                    ""
+                )
             )
             for membership in active_memberships
         ]
@@ -177,8 +198,7 @@ class MedicalRecordService:
         # -------------------------------------------------
         is_hospital_admin = any(
             role_code in MedicalRecordService.ADMIN_ROLE_CODES
-            and role_scope == "hospital"
-            for _, role_code, role_scope in membership_role_pairs
+            for _, role_code in membership_role_pairs
         )
 
         if is_hospital_admin:
@@ -193,10 +213,9 @@ class MedicalRecordService:
         # -------------------------------------------------
         doctor_membership_ids = [
             str(membership["id"])
-            for membership, role_code, role_scope in membership_role_pairs
+            for membership, role_code in membership_role_pairs
             if (
                 role_code == "doctor"
-                and role_scope == "hospital"
                 and membership.get("id")
             )
         ]
@@ -209,11 +228,27 @@ class MedicalRecordService:
             }
 
         # -------------------------------------------------
+        # OTHER AUTHORISED STAFF
+        # -------------------------------------------------
+        # Nurses and other hospital personnel can access
+        # records only when the permission middleware has
+        # verified that their active hospital role has an
+        # appropriate medical-record permission.
+        #
+        # The route still checks the specific permission
+        # needed for each operation.
+        if permissions.intersection(
+            MedicalRecordService.STAFF_MEDICAL_PERMISSIONS
+        ):
+            return {
+                "scope": "all",
+                "patient_ids": [],
+                "doctor_membership_ids": []
+            }
+
+        # -------------------------------------------------
         # PATIENT FALLBACK
         # -------------------------------------------------
-        # This also supports accounts that have both a staff
-        # context and an active patient registration, provided
-        # they do not have an authorised admin or doctor scope.
         if patient_ids:
             return {
                 "scope": "patient",
@@ -221,8 +256,6 @@ class MedicalRecordService:
                 "doctor_membership_ids": []
             }
 
-        # Unknown staff roles must never receive unrestricted
-        # access to every medical record.
         return MedicalRecordService._empty_scope()
 
     @staticmethod
@@ -275,12 +308,7 @@ class MedicalRecordService:
         if not records:
             return []
 
-        client = get_supabase_admin()
-
-        if client is None:
-            raise RuntimeError(
-                "Medical record database service is unavailable"
-            )
+        client = MedicalRecordService._client()
 
         patient_ids = list({
             record.get("patient_id")
@@ -367,13 +395,19 @@ class MedicalRecordService:
             )
             created_by = record.get("created_by")
 
-            patient_profile_id = patient_profiles.get(
-                str(patient_id)
-            ) if patient_id else None
+            patient_profile_id = (
+                patient_profiles.get(str(patient_id))
+                if patient_id
+                else None
+            )
 
-            doctor_profile_id = doctor_memberships.get(
-                str(doctor_membership_id)
-            ) if doctor_membership_id else None
+            doctor_profile_id = (
+                doctor_memberships.get(
+                    str(doctor_membership_id)
+                )
+                if doctor_membership_id
+                else None
+            )
 
             patient_name = (
                 profile_names.get(str(patient_profile_id))
@@ -415,7 +449,9 @@ class MedicalRecordService:
                 "full_name": doctor_name
             }
 
-            record["treatment"] = record.get("treatment_plan")
+            record["treatment"] = record.get(
+                "treatment_plan"
+            )
 
             record["recorded_by"] = (
                 doctor_name
@@ -430,7 +466,7 @@ class MedicalRecordService:
     @staticmethod
     def get_record(record_id, hospital_id):
         response = (
-            get_supabase_admin()
+            MedicalRecordService._client()
             .table("medical_records")
             .select("*")
             .eq("id", record_id)
@@ -463,11 +499,21 @@ class MedicalRecordService:
         if not hospital_id:
             raise ValueError("Hospital ID is required")
 
+        try:
+            limit = int(limit)
+            offset = int(offset)
+        except (TypeError, ValueError):
+            raise ValueError(
+                "Invalid medical record pagination values"
+            )
+
         if limit < 1 or limit > 100 or offset < 0:
-            raise ValueError("Invalid medical record pagination values")
+            raise ValueError(
+                "Invalid medical record pagination values"
+            )
 
         query = (
-            get_supabase_admin()
+            MedicalRecordService._client()
             .table("medical_records")
             .select("*")
             .eq("hospital_id", hospital_id)
@@ -482,7 +528,10 @@ class MedicalRecordService:
             if not patient_ids:
                 return []
 
-            query = query.in_("patient_id", patient_ids)
+            query = query.in_(
+                "patient_id",
+                patient_ids
+            )
 
         if doctor_membership_id:
             query = query.eq(
@@ -501,15 +550,25 @@ class MedicalRecordService:
 
         if record_type:
             if record_type not in MedicalRecordService.VALID_TYPES:
-                raise ValueError("Invalid medical record type")
+                raise ValueError(
+                    "Invalid medical record type"
+                )
 
-            query = query.eq("record_type", record_type)
+            query = query.eq(
+                "record_type",
+                record_type
+            )
 
         if record_status:
             if record_status not in {"draft", "finalized"}:
-                raise ValueError("Invalid medical record status")
+                raise ValueError(
+                    "Invalid medical record status"
+                )
 
-            query = query.eq("record_status", record_status)
+            query = query.eq(
+                "record_status",
+                record_status
+            )
 
         response = query.execute()
 
@@ -520,9 +579,11 @@ class MedicalRecordService:
     @staticmethod
     def validate_patient(patient_id, hospital_id):
         response = (
-            get_supabase_admin()
+            MedicalRecordService._client()
             .table("patients")
-            .select("id, hospital_id, patient_status")
+            .select(
+                "id, hospital_id, patient_status"
+            )
             .eq("id", patient_id)
             .eq("hospital_id", hospital_id)
             .limit(1)
@@ -542,8 +603,11 @@ class MedicalRecordService:
             )
 
     @staticmethod
-    def validate_doctor(doctor_membership_id, hospital_id):
-        client = get_supabase_admin()
+    def validate_doctor(
+        doctor_membership_id,
+        hospital_id
+    ):
+        client = MedicalRecordService._client()
 
         membership_response = (
             client.table("hospital_memberships")
@@ -569,9 +633,11 @@ class MedicalRecordService:
                 "Doctor role could not be verified"
             )
 
+        # Do not select roles.scope. The role code is sufficient
+        # to validate that this is a doctor membership.
         role_response = (
             client.table("roles")
-            .select("code, scope")
+            .select("code")
             .eq("id", membership["role_id"])
             .limit(1)
             .execute()
@@ -582,20 +648,11 @@ class MedicalRecordService:
                 "Doctor role could not be verified"
             )
 
-        role = role_response.data[0]
-
         role_code = str(
-            role.get("code") or ""
+            role_response.data[0].get("code") or ""
         ).strip().lower()
 
-        role_scope = str(
-            role.get("scope") or ""
-        ).strip().lower()
-
-        if (
-            role_code != "doctor"
-            or role_scope != "hospital"
-        ):
+        if role_code != "doctor":
             raise ValueError(
                 "Only an authorised hospital doctor can create this medical record"
             )
@@ -611,7 +668,7 @@ class MedicalRecordService:
             return
 
         response = (
-            get_supabase_admin()
+            MedicalRecordService._client()
             .table("appointments")
             .select(
                 "id, hospital_id, patient_id, doctor_membership_id, status"
@@ -667,7 +724,9 @@ class MedicalRecordService:
         follow_up_date=None
     ):
         if record_type not in MedicalRecordService.VALID_TYPES:
-            raise ValueError("Invalid medical record type")
+            raise ValueError(
+                "Invalid medical record type"
+            )
 
         if follow_up_date:
             try:
@@ -724,7 +783,7 @@ class MedicalRecordService:
         }
 
         response = (
-            get_supabase_admin()
+            MedicalRecordService._client()
             .table("medical_records")
             .insert(data)
             .execute()
@@ -774,7 +833,9 @@ class MedicalRecordService:
                 update_data["record_type"]
                 not in MedicalRecordService.VALID_TYPES
             ):
-                raise ValueError("Invalid medical record type")
+                raise ValueError(
+                    "Invalid medical record type"
+                )
 
         if (
             "follow_up_date" in update_data
@@ -795,7 +856,9 @@ class MedicalRecordService:
         )
 
         if not record:
-            raise ValueError("Medical record not found")
+            raise ValueError(
+                "Medical record not found"
+            )
 
         if record.get("record_status") != "draft":
             raise ValueError(
@@ -808,7 +871,7 @@ class MedicalRecordService:
         ).isoformat()
 
         response = (
-            get_supabase_admin()
+            MedicalRecordService._client()
             .table("medical_records")
             .update(update_data)
             .eq("id", record_id)
@@ -834,7 +897,9 @@ class MedicalRecordService:
         )
 
         if not record:
-            raise ValueError("Medical record not found")
+            raise ValueError(
+                "Medical record not found"
+            )
 
         if record.get("record_status") != "draft":
             raise ValueError(
@@ -852,7 +917,7 @@ class MedicalRecordService:
             )
 
         response = (
-            get_supabase_admin()
+            MedicalRecordService._client()
             .table("medical_records")
             .update({
                 "record_status": "finalized",
