@@ -19,15 +19,39 @@ PATIENT_ALLOWED_PERMISSIONS = {
 }
 
 
-# Hospital administrator permissions that are granted
-# specifically to the hospital administrator role.
-#
-# This does not grant these permissions to doctors,
-# nurses, laboratory technicians or patients.
+# =========================================================
+# ROLE-SPECIFIC PERMISSION EXCEPTIONS
+# =========================================================
+
+# Doctors can view laboratory information and request tests.
+# They cannot record or review laboratory results.
+
+DOCTOR_PERMISSION_EXCEPTIONS = {
+    "laboratory.view",
+    "laboratory.create",
+}
+
+
+# Laboratory technicians manage laboratory workflows.
+LAB_TECHNICIAN_PERMISSION_EXCEPTIONS = {
+    "laboratory.view",
+    "laboratory.create",
+    "laboratory.manage",
+}
+
+
+# Hospital administrators retain laboratory administration access.
 HOSPITAL_ADMIN_PERMISSION_EXCEPTIONS = {
     "laboratory.view",
     "laboratory.create",
     "laboratory.manage",
+}
+
+
+ROLE_PERMISSION_EXCEPTIONS = {
+    "doctor": DOCTOR_PERMISSION_EXCEPTIONS,
+    "lab_technician": LAB_TECHNICIAN_PERMISSION_EXCEPTIONS,
+    "hospital_admin": HOSPITAL_ADMIN_PERMISSION_EXCEPTIONS,
 }
 
 
@@ -83,8 +107,12 @@ def _get_staff_permissions(
     3. Permissions from multiple active memberships
        are combined.
 
-    4. Hospital administrator laboratory permissions
-       are explicitly supported for that role only.
+    4. Explicit role-specific exceptions preserve the
+       required laboratory permissions for doctors,
+       laboratory technicians and hospital administrators.
+
+    5. Exceptions do not grant laboratory permissions
+       to nurses or unrelated staff roles.
     """
 
     if not role_ids:
@@ -200,23 +228,25 @@ def _get_staff_permissions(
         }
 
     # ---------------------------------------------
-    # HOSPITAL ADMINISTRATOR LABORATORY ACCESS
+    # APPLY ROLE-SPECIFIC EXCEPTIONS
     # ---------------------------------------------
-    #
-    # This exception applies only to an active
-    # hospital_admin role in the current hospital.
-    #
-    # It avoids locking hospital administrators out
-    # of laboratory workflows when a hospital has
-    # customized permissions.
 
-    if "hospital_admin" in role_codes:
+    for role_code in role_codes:
+        role_exceptions = ROLE_PERMISSION_EXCEPTIONS.get(
+            role_code,
+            set()
+        )
+
         available_permissions.update(
-            HOSPITAL_ADMIN_PERMISSION_EXCEPTIONS
+            role_exceptions
         )
 
     return available_permissions
 
+
+# =========================================================
+# PATIENT ACCESS VERIFICATION
+# =========================================================
 
 def _verify_patient_access(
     permission_code,
@@ -235,13 +265,19 @@ def _verify_patient_access(
             403
         )
 
-    if _normalise_id(patient.get("profile_id")) != _normalise_id(user_id):
+    if (
+        _normalise_id(patient.get("profile_id"))
+        != _normalise_id(user_id)
+    ):
         return _error(
             "Patient account verification failed.",
             403
         )
 
-    if _normalise_id(patient.get("hospital_id")) != _normalise_id(hospital_id):
+    if (
+        _normalise_id(patient.get("hospital_id"))
+        != _normalise_id(hospital_id)
+    ):
         return _error(
             "You do not have access to this hospital.",
             403
