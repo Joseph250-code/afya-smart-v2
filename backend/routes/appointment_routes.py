@@ -49,6 +49,92 @@ def _get_owned_appointment(appointment_id, hospital_id, profile_id):
     return appointment
 
 
+def _get_appointment_visibility_context():
+    """
+    Resolve the authenticated staff member's appointment visibility.
+
+    Doctors are restricted to appointments assigned to their active
+    doctor membership or memberships at the selected hospital.
+
+    Hospital administrators and receptionists retain hospital-wide
+    appointment visibility.
+    """
+    memberships = getattr(g, "current_memberships", []) or []
+
+    if not isinstance(memberships, list):
+        raise ValueError("Invalid hospital membership context.")
+
+    user_id = str(getattr(g, "current_user_id", "") or "")
+    hospital_id = str(getattr(g, "current_hospital_id", "") or "")
+
+    active_memberships = [
+        membership
+        for membership in memberships
+        if (
+            isinstance(membership, dict)
+            and str(membership.get("user_id") or "") == user_id
+            and str(membership.get("hospital_id") or "") == hospital_id
+            and membership.get("membership_status") == "active"
+            and membership.get("id")
+            and membership.get("role_id")
+        )
+    ]
+
+    if not active_memberships:
+        return [], False, False
+
+    role_ids = list({
+        str(membership["role_id"])
+        for membership in active_memberships
+    })
+
+    client = get_supabase_admin()
+
+    if client is None:
+        raise RuntimeError("Database service is unavailable.")
+
+    role_response = (
+        client.table("roles")
+        .select("id,code")
+        .in_("id", role_ids)
+        .execute()
+    )
+
+    role_codes_by_id = {
+        str(role.get("id")): str(role.get("code") or "").strip().lower()
+        for role in (role_response.data or [])
+        if isinstance(role, dict) and role.get("id")
+    }
+
+    doctor_membership_ids = []
+    is_doctor = False
+    has_hospital_wide_role = False
+
+    for membership in active_memberships:
+        role_code = role_codes_by_id.get(
+            str(membership.get("role_id")),
+            ""
+        )
+
+        if role_code == "doctor":
+            is_doctor = True
+            doctor_membership_ids.append(
+                str(membership["id"])
+            )
+
+        if role_code in {
+            "hospital_admin",
+            "receptionist",
+        }:
+            has_hospital_wide_role = True
+
+    return (
+        doctor_membership_ids,
+        is_doctor,
+        has_hospital_wide_role
+    )
+
+
 def _doctor_or_admin_can_manage(appointment):
     """Only the assigned doctor or a hospital administrator may decide."""
     memberships = getattr(g, "current_memberships", []) or []
@@ -309,15 +395,40 @@ def list_appointments():
         if limit < 1 or limit > 100 or offset < 0:
             return jsonify({"error": "Invalid pagination values"}), 400
 
-        appointments = AppointmentService.list_appointments(
-            hospital_id=g.current_hospital_id,
-            appointment_date=request.args.get("date"),
-            status=request.args.get("status"),
-            patient_id=request.args.get("patient_id"),
-            doctor_membership_id=request.args.get("doctor_membership_id"),
-            limit=limit,
-            offset=offset
-        )
+        (
+            doctor_membership_ids,
+            is_doctor,
+            has_hospital_wide_role
+        ) = _get_appointment_visibility_context()
+
+        # A doctor cannot override this filter using a query parameter.
+        # Hospital administrators and receptionists retain hospital-wide
+        # visibility, even if they also hold a doctor membership.
+        if is_doctor and not has_hospital_wide_role:
+            if not doctor_membership_ids:
+                return jsonify({
+                    "error": "Your active doctor membership could not be verified."
+                }), 403
+
+            appointments = AppointmentService.list_appointments(
+                hospital_id=g.current_hospital_id,
+                appointment_date=request.args.get("date"),
+                status=request.args.get("status"),
+                patient_id=request.args.get("patient_id"),
+                doctor_membership_ids=doctor_membership_ids,
+                limit=limit,
+                offset=offset
+            )
+        else:
+            appointments = AppointmentService.list_appointments(
+                hospital_id=g.current_hospital_id,
+                appointment_date=request.args.get("date"),
+                status=request.args.get("status"),
+                patient_id=request.args.get("patient_id"),
+                doctor_membership_id=request.args.get("doctor_membership_id"),
+                limit=limit,
+                offset=offset
+            )
 
         return jsonify({
             "appointments": appointments,
@@ -345,6 +456,22 @@ def get_appointment(appointment_id):
         )
 
         if not appointment:
+            return jsonify({"error": "Appointment not found"}), 404
+
+        (
+            doctor_membership_ids,
+            is_doctor,
+            has_hospital_wide_role
+        ) = _get_appointment_visibility_context()
+
+        # Prevent doctors from opening another doctor's appointment
+        # directly by supplying an appointment ID.
+        if (
+            is_doctor
+            and not has_hospital_wide_role
+            and str(appointment.get("doctor_membership_id"))
+            not in doctor_membership_ids
+        ):
             return jsonify({"error": "Appointment not found"}), 404
 
         return jsonify({"appointment": appointment}), 200
