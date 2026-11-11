@@ -19,6 +19,21 @@ from ..middleware.permissions import permission_required
 billing_bp = Blueprint("billing", __name__)
 
 
+PATIENT_ACCESS_TYPES = {
+    "patient",
+    "registered_patient",
+    "hospital_patient",
+}
+
+STAFF_ACCESS_TYPES = {
+    "staff",
+    "hospital_staff",
+    "admin",
+    "hospital_admin",
+    "platform_admin",
+}
+
+
 def _user_id():
     for attribute in ("current_user_id", "user_id"):
         value = getattr(g, attribute, None)
@@ -38,13 +53,6 @@ def _user_id():
         )
 
     return None
-
-
-def _is_patient():
-    return (
-        getattr(g, "current_access_type", None)
-        == "patient"
-    )
 
 
 def _current_patient():
@@ -69,13 +77,34 @@ def _current_patient():
     if str(patient.get("hospital_id")) != str(hospital_id):
         return None
 
-    if patient.get("patient_status") != "active":
+    if str(patient.get("patient_status", "")).strip().lower() != "active":
         return None
 
     if not patient.get("id"):
         return None
 
     return patient
+
+
+def _is_patient():
+    """
+    Identify patient access without relying on one exact middleware label.
+
+    Explicit staff access remains staff access. When the middleware does
+    not provide an access type, a valid active patient record belonging
+    to the authenticated profile can establish patient context.
+    """
+    access_type = str(
+        getattr(g, "current_access_type", "") or ""
+    ).strip().lower()
+
+    if access_type in PATIENT_ACCESS_TYPES:
+        return _current_patient() is not None
+
+    if access_type in STAFF_ACCESS_TYPES:
+        return False
+
+    return _current_patient() is not None
 
 
 def _current_patient_id():
@@ -255,14 +284,15 @@ def _patient_invoices():
             "Active patient registration is required."
         )
 
+    # The service resolves the patient's hospital record using the
+    # authenticated profile ID and selected hospital ID.
     invoices = BillingService.get_patient_invoices(
         g.current_hospital_id,
         _require_user(),
         _limit(),
     )
 
-    # Enforce the active hospital-specific patient record again
-    # before returning invoice data.
+    # Apply a second ownership check before returning any invoice.
     return [
         invoice
         for invoice in (invoices or [])
@@ -446,6 +476,11 @@ def get_invoice(invoice_id):
     try:
         if not _is_patient():
             _require_invoice_read_access()
+        elif not _current_patient():
+            return _error(
+                "An active patient registration is required.",
+                403,
+            )
 
         invoice = BillingService.get_invoice(
             g.current_hospital_id,
@@ -460,6 +495,8 @@ def get_invoice(invoice_id):
 
         if _is_patient():
             if not _invoice_belongs_to_current_patient(invoice):
+                # Return the same response as a missing invoice so
+                # another patient's invoice cannot be discovered.
                 return _error(
                     "Invoice not found",
                     404,
