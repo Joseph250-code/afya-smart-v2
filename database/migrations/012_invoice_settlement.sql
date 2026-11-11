@@ -5,10 +5,14 @@
 -- Atomic invoice payment settlement
 -- ============================================================
 
+BEGIN;
+
 -- ------------------------------------------------------------
 -- 1. Enforce hospital ownership of invoice payments
 -- ------------------------------------------------------------
 
+-- Migration 011 already creates this composite foreign key.
+-- Add it here only if it is genuinely missing.
 DO $$
 BEGIN
     IF NOT EXISTS (
@@ -25,6 +29,7 @@ BEGIN
     END IF;
 END;
 $$;
+
 
 -- ------------------------------------------------------------
 -- 2. Atomic invoice settlement
@@ -52,19 +57,13 @@ DECLARE
 
     v_now TIMESTAMPTZ := NOW();
 BEGIN
-    -- --------------------------------------------------------
-    -- Validate request identifiers
-    -- --------------------------------------------------------
-
+    -- Validate request identifiers.
     IF p_payment_id IS NULL OR p_hospital_id IS NULL THEN
         RAISE EXCEPTION
             'Payment ID and hospital ID are required';
     END IF;
 
-    -- --------------------------------------------------------
-    -- Lock payment row
-    -- --------------------------------------------------------
-
+    -- Lock the payment row to prevent duplicate settlement.
     SELECT *
     INTO v_payment
     FROM public.payments
@@ -77,10 +76,7 @@ BEGIN
             'Payment not found for this hospital';
     END IF;
 
-    -- --------------------------------------------------------
-    -- Idempotency protection
-    -- --------------------------------------------------------
-
+    -- Idempotency: an already-paid payment must not be applied twice.
     IF v_payment.payment_status = 'paid' THEN
         RETURN jsonb_build_object(
             'success', TRUE,
@@ -91,8 +87,8 @@ BEGIN
         );
     END IF;
 
-    -- Only verified payments in pending or processing state
-    -- may be settled through this function.
+    -- Only pending or processing payments can be settled.
+    -- The trusted backend must verify the payment before calling this RPC.
     IF v_payment.payment_status NOT IN ('pending', 'processing') THEN
         RAISE EXCEPTION
             'Payment cannot be settled from status %',
@@ -109,10 +105,8 @@ BEGIN
             'Payment amount must be positive';
     END IF;
 
-    -- --------------------------------------------------------
-    -- Lock invoice row
-    -- --------------------------------------------------------
-
+    -- Lock the invoice row. This serializes concurrent payments
+    -- against the same outstanding invoice balance.
     SELECT *
     INTO v_invoice
     FROM public.invoices
@@ -125,10 +119,7 @@ BEGIN
             'Invoice not found for this hospital';
     END IF;
 
-    -- --------------------------------------------------------
-    -- Validate invoice patient ownership
-    -- --------------------------------------------------------
-
+    -- Validate that the payment and invoice belong to the same patient.
     SELECT profile_id
     INTO v_patient_profile_id
     FROM public.patients
@@ -146,10 +137,7 @@ BEGIN
             'Payment patient does not match invoice patient';
     END IF;
 
-    -- --------------------------------------------------------
-    -- Validate invoice financial consistency
-    -- --------------------------------------------------------
-
+    -- Validate invoice financial consistency.
     IF v_invoice.total_amount IS NULL
        OR v_invoice.amount_paid IS NULL
        OR v_invoice.balance_due IS NULL THEN
@@ -186,31 +174,18 @@ BEGIN
             'Invoice has no outstanding balance';
     END IF;
 
-    -- --------------------------------------------------------
-    -- Validate payment amount against current outstanding
-    -- balance while the invoice is locked.
-    -- --------------------------------------------------------
-
+    -- Never allow a payment to exceed the current outstanding balance.
     IF v_payment.amount > v_invoice.balance_due THEN
         RAISE EXCEPTION
             'Payment exceeds the outstanding invoice balance';
     END IF;
 
-    -- --------------------------------------------------------
-    -- Calculate new invoice values
-    -- --------------------------------------------------------
-
+    -- Calculate the new invoice values.
     v_new_amount_paid :=
-        ROUND(
-            COALESCE(v_invoice.amount_paid, 0) + v_payment.amount,
-            2
-        );
+        ROUND(v_invoice.amount_paid + v_payment.amount, 2);
 
     v_new_balance :=
-        ROUND(
-            v_invoice.total_amount - v_new_amount_paid,
-            2
-        );
+        ROUND(v_invoice.total_amount - v_new_amount_paid, 2);
 
     IF v_new_balance < 0 THEN
         RAISE EXCEPTION
@@ -223,13 +198,7 @@ BEGIN
         v_new_status := 'partially_paid';
     END IF;
 
-    -- --------------------------------------------------------
-    -- Update invoice
-    --
-    -- This occurs only after the payment has been verified
-    -- by the trusted backend payment workflow.
-    -- --------------------------------------------------------
-
+    -- Update invoice only after trusted backend verification.
     UPDATE public.invoices
     SET
         amount_paid = v_new_amount_paid,
@@ -239,10 +208,7 @@ BEGIN
     WHERE id = v_invoice.id
       AND hospital_id = p_hospital_id;
 
-    -- --------------------------------------------------------
-    -- Mark payment as paid
-    -- --------------------------------------------------------
-
+    -- Mark the payment as paid.
     UPDATE public.payments
     SET
         payment_status = 'paid',
@@ -256,10 +222,7 @@ BEGIN
     WHERE id = v_payment.id
       AND hospital_id = p_hospital_id;
 
-    -- --------------------------------------------------------
-    -- Update appointment payment status when applicable
-    -- --------------------------------------------------------
-
+    -- Update appointment payment status when applicable.
     IF v_payment.service_type = 'appointment'
        AND v_payment.service_reference_id IS NOT NULL THEN
 
@@ -270,10 +233,6 @@ BEGIN
         WHERE id = v_payment.service_reference_id
           AND hospital_id = p_hospital_id;
     END IF;
-
-    -- --------------------------------------------------------
-    -- Return settlement result
-    -- --------------------------------------------------------
 
     RETURN jsonb_build_object(
         'success', TRUE,
@@ -294,19 +253,20 @@ BEGIN
 END;
 $$;
 
+
 -- ------------------------------------------------------------
--- 3. Restrict execution
+-- 3. Restrict execution to the trusted backend
 -- ------------------------------------------------------------
 
 REVOKE ALL ON FUNCTION public.settle_invoice_payment(
     UUID, UUID, TEXT
-)
-FROM PUBLIC, anon, authenticated;
+) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.settle_invoice_payment(
     UUID, UUID, TEXT
-)
-TO service_role;
+) TO service_role;
+
+COMMIT;
 
 -- ============================================================
 -- END 012_invoice_settlement.sql
