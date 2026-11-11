@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
@@ -26,7 +25,7 @@ const ENDPOINTS = {
 
 const STAFF_ADMIN_ROLES = ["hospital_admin", "hospital_administrator"];
 const PHARMACY_ROLES = ["pharmacist", ...STAFF_ADMIN_ROLES];
-const LAB_REQUEST_ROLES = ["doctor", "nurse", ...STAFF_ADMIN_ROLES];
+const LAB_REQUEST_ROLES = ["doctor", "lab_technician", ...STAFF_ADMIN_ROLES];
 const LAB_PROCESS_ROLES = ["lab_technician", ...STAFF_ADMIN_ROLES];
 const BILLING_ROLES = ["receptionist", "finance_officer", "accountant", ...STAFF_ADMIN_ROLES];
 
@@ -915,22 +914,27 @@ export function LaboratoryModule() {
   const submitResult = async (event) => {
     event.preventDefault();
     setFormError("");
+
     if (!selectedRequest?.id || !resultForm.result.trim()) {
       setFormError("Enter the laboratory result before saving.");
       return;
     }
 
     setSubmitting(true);
+
     try {
-      await apiRequest(ENDPOINTS.labResults, {
-        method: "POST",
-        body: {
-          laboratory_request_id: selectedRequest.id,
-          result: resultForm.result.trim(),
-          interpretation: resultForm.interpretation.trim() || null,
-          notes: resultForm.notes.trim() || null
+      await apiRequest(
+        `${ENDPOINTS.labRequests}/${encodeURIComponent(selectedRequest.id)}/results`,
+        {
+          method: "POST",
+          body: {
+            result: resultForm.result.trim(),
+            interpretation: resultForm.interpretation.trim() || null,
+            notes: resultForm.notes.trim() || null
+          }
         }
-      });
+      );
+
       setResultOpen(false);
       setSelectedRequest(null);
       await Promise.all([load(), loadResults()]);
