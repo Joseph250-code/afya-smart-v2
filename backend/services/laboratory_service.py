@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 
 from ..extensions import get_supabase_admin
@@ -60,6 +59,10 @@ class LaboratoryService:
 
         return value or None
 
+    # --------------------------------------------------
+    # PATIENT VALIDATION
+    # --------------------------------------------------
+
     @staticmethod
     def _validate_patient(patient_id, hospital_id):
         if not patient_id:
@@ -90,6 +93,10 @@ class LaboratoryService:
             raise ValueError(
                 "Patient account is not active"
             )
+
+    # --------------------------------------------------
+    # REQUEST RETRIEVAL
+    # --------------------------------------------------
 
     @staticmethod
     def _get_request(request_id, hospital_id):
@@ -125,7 +132,6 @@ class LaboratoryService:
         if not record:
             return None
 
-        # Always filter results by both request and hospital.
         results_response = (
             LaboratoryService._client()
             .table("laboratory_results")
@@ -148,6 +154,10 @@ class LaboratoryService:
         record["results"] = results
 
         return record
+
+    # --------------------------------------------------
+    # LIST LABORATORY REQUESTS
+    # --------------------------------------------------
 
     @staticmethod
     def list_requests(
@@ -217,6 +227,153 @@ class LaboratoryService:
         response = query.execute()
 
         return response.data or []
+
+    # --------------------------------------------------
+    # LIST ALL LABORATORY RESULTS FOR A HOSPITAL
+    # --------------------------------------------------
+
+    @staticmethod
+    def list_results(
+        hospital_id,
+        patient_id=None,
+        include_pending_review=True,
+        limit=50,
+        offset=0
+    ):
+        """
+        Retrieve laboratory results across all requests
+        belonging to one hospital.
+
+        This is the service method used by:
+
+            GET /api/laboratory/results
+
+        Hospital isolation is enforced by hospital_id.
+
+        When patient_id is supplied, results are restricted
+        to that patient.
+
+        When include_pending_review is False, results awaiting
+        review are excluded.
+        """
+
+        if not hospital_id:
+            raise ValueError(
+                "Hospital ID is required"
+            )
+
+        try:
+            limit = int(limit)
+            offset = int(offset)
+        except (TypeError, ValueError):
+            raise ValueError(
+                "Invalid pagination values"
+            )
+
+        if limit < 1 or limit > 100:
+            raise ValueError(
+                "Limit must be between 1 and 100"
+            )
+
+        if offset < 0:
+            raise ValueError(
+                "Offset cannot be negative"
+            )
+
+        query = (
+            LaboratoryService._client()
+            .table("laboratory_results")
+            .select("*")
+            .eq("hospital_id", hospital_id)
+            .order("created_at", desc=True)
+            .range(offset, offset + limit - 1)
+        )
+
+        if patient_id:
+            query = query.eq(
+                "patient_id",
+                patient_id
+            )
+
+        if not include_pending_review:
+            query = query.neq(
+                "result_status",
+                "pending_review"
+            )
+
+        response = query.execute()
+
+        results = response.data or []
+
+        if not results:
+            return []
+
+        # Retrieve associated requests in one additional query.
+        # This provides test information without querying outside
+        # the current hospital.
+        request_ids = list({
+            result.get("request_id")
+            for result in results
+            if result.get("request_id")
+        })
+
+        if not request_ids:
+            return results
+
+        requests_response = (
+            LaboratoryService._client()
+            .table("laboratory_requests")
+            .select(
+                "id, patient_id, test_name, test_category, "
+                "priority, request_status, appointment_id, "
+                "created_at"
+            )
+            .eq("hospital_id", hospital_id)
+            .in_("id", request_ids)
+            .execute()
+        )
+
+        requests_by_id = {
+            str(item["id"]): item
+            for item in (requests_response.data or [])
+        }
+
+        enriched_results = []
+
+        for result in results:
+            item = dict(result)
+
+            laboratory_request = requests_by_id.get(
+                str(result.get("request_id"))
+            )
+
+            if laboratory_request:
+                item["laboratory_request"] = laboratory_request
+
+                # Convenient fields for frontend result tables.
+                item["test_name"] = laboratory_request.get(
+                    "test_name"
+                )
+
+                item["test_category"] = laboratory_request.get(
+                    "test_category"
+                )
+
+                item["priority"] = laboratory_request.get(
+                    "priority"
+                )
+
+                item["request_status"] = laboratory_request.get(
+                    "request_status"
+                )
+
+            enriched_results.append(item)
+
+        return enriched_results
+
+    # --------------------------------------------------
+    # CREATE LABORATORY REQUEST
+    # --------------------------------------------------
 
     @staticmethod
     def create_request(
@@ -327,6 +484,10 @@ class LaboratoryService:
             hospital_id
         )
 
+    # --------------------------------------------------
+    # RECORD RESULTS
+    # --------------------------------------------------
+
     @staticmethod
     def record_results(
         hospital_id,
@@ -385,7 +546,7 @@ class LaboratoryService:
 
         # New results must enter the review workflow.
         # The submitting user cannot bypass review by sending
-        # result_status="normal", "abnormal" or "critical".
+        # normal, abnormal or critical as the initial status.
         supplied_status = data.get("result_status")
 
         if supplied_status:
@@ -428,8 +589,7 @@ class LaboratoryService:
                 "Laboratory results could not be saved"
             )
 
-        # Recording a result does not complete the request.
-        # It moves the request into the review workflow.
+        # Recording results does not complete the request.
         update_response = (
             LaboratoryService._client()
             .table("laboratory_requests")
@@ -456,6 +616,10 @@ class LaboratoryService:
             request_id,
             hospital_id
         )
+
+    # --------------------------------------------------
+    # REVIEW RESULTS
+    # --------------------------------------------------
 
     @staticmethod
     def review_result(
@@ -499,8 +663,6 @@ class LaboratoryService:
                 "This laboratory request has already been completed"
             )
 
-        # Confirm that this result belongs to the supplied
-        # request and hospital before changing its status.
         result_response = (
             LaboratoryService._client()
             .table("laboratory_results")
@@ -543,8 +705,6 @@ class LaboratoryService:
                 "It may already have been reviewed."
             )
 
-        # Complete the request only when every result has
-        # been reviewed. A pending result keeps it in progress.
         all_results_response = (
             LaboratoryService._client()
             .table("laboratory_results")
@@ -596,6 +756,10 @@ class LaboratoryService:
             hospital_id
         )
 
+    # --------------------------------------------------
+    # GET RESULTS FOR ONE REQUEST
+    # --------------------------------------------------
+
     @staticmethod
     def get_results(
         hospital_id,
@@ -630,6 +794,10 @@ class LaboratoryService:
         response = query.execute()
 
         return response.data or []
+
+    # --------------------------------------------------
+    # UPDATE REQUEST STATUS
+    # --------------------------------------------------
 
     @staticmethod
     def update_request_status(
