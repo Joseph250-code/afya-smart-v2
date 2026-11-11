@@ -1,4 +1,3 @@
-
 import hmac
 
 from flask import (
@@ -19,7 +18,11 @@ from ..middleware.permissions import permission_required
 payment_bp = Blueprint("payments", __name__)
 
 
-def success(data, message="Request completed successfully", status=200):
+def success(
+    data,
+    message="Request completed successfully",
+    status=200,
+):
     return jsonify({
         "success": True,
         "message": message,
@@ -48,17 +51,42 @@ def current_user():
     user = getattr(g, "current_user", None)
 
     if isinstance(user, dict):
-        return user.get("id")
+        return user.get("id") or user.get("profile_id")
 
     if user:
-        return getattr(user, "id", None)
+        return (
+            getattr(user, "id", None)
+            or getattr(user, "profile_id", None)
+        )
 
     return None
 
 
+def is_patient_access():
+    return (
+        getattr(g, "current_access_type", None)
+        == "patient"
+    )
+
+
 def has_hospital_financial_access():
-    """Check the authenticated user's hospital financial permissions."""
-    memberships = getattr(g, "current_memberships", []) or []
+    """
+    Determine whether the current user can view hospital-wide
+    payment records.
+
+    Patient access is always restricted to the current patient's
+    own payments, regardless of any permission accidentally
+    included in the request context.
+    """
+
+    if is_patient_access():
+        return False
+
+    memberships = getattr(
+        g,
+        "current_memberships",
+        [],
+    ) or []
 
     role_ids = list({
         item.get("role_id")
@@ -75,7 +103,8 @@ def has_hospital_financial_access():
         return False
 
     response = (
-        supabase.table("roles")
+        supabase
+        .table("roles")
         .select("id,code")
         .in_("id", role_ids)
         .execute()
@@ -84,15 +113,20 @@ def has_hospital_financial_access():
     codes = {
         str(item.get("code", "")).strip().lower()
         for item in (response.data or [])
+        if item.get("code")
     }
 
     if "hospital_admin" in codes:
         return True
 
-    if codes and codes.issubset({"patient"}):
-        return False
+    permissions = getattr(
+        g,
+        "current_permissions",
+        set(),
+    ) or set()
 
-    permissions = getattr(g, "current_permissions", set()) or set()
+    if not isinstance(permissions, (set, list, tuple)):
+        permissions = set()
 
     return bool({
         "payments.view",
@@ -127,6 +161,21 @@ def require_identity():
     return None
 
 
+def _payment_owned_by_current_user(payment):
+    if not isinstance(payment, dict):
+        return False
+
+    user_id = current_user()
+
+    if not user_id:
+        return False
+
+    return (
+        str(payment.get("patient_profile_id"))
+        == str(user_id)
+    )
+
+
 # ============================================================
 # PATIENT PAYMENT ENDPOINTS
 # ============================================================
@@ -144,7 +193,9 @@ def create_my_payment():
 
         data = request_data()
 
-        supplied_patient = data.get("patient_profile_id")
+        supplied_patient = data.get(
+            "patient_profile_id"
+        )
 
         if (
             supplied_patient
@@ -176,7 +227,7 @@ def create_my_payment():
             data,
         )
 
-        if str(payment.get("patient_profile_id")) != str(current_user()):
+        if not _payment_owned_by_current_user(payment):
             current_app.logger.error(
                 "Patient payment ownership validation failed."
             )
@@ -220,7 +271,9 @@ def list_my_payments():
         rows = PaymentService.list_payments(
             current_hospital(),
             patient_profile_id=current_user(),
-            payment_status=request.args.get("payment_status"),
+            payment_status=request.args.get(
+                "payment_status"
+            ),
             limit=request.args.get("limit", 100),
         )
 
@@ -259,19 +312,25 @@ def get_my_payment(payment_id):
             payment_id,
         )
 
-        if str(payment.get("patient_profile_id")) != str(current_user()):
+        if not _payment_owned_by_current_user(payment):
             return failure(
                 "Payment not found.",
                 404,
             )
 
-        return success(payment)
-
-    except ValueError:
-        return failure(
-            "Payment not found.",
-            404,
+        return success(
+            payment,
+            "Payment retrieved successfully.",
         )
+
+    except ValueError as error:
+        if str(error) == "Payment not found.":
+            return failure(
+                "Payment not found.",
+                404,
+            )
+
+        return failure(error)
 
     except Exception:
         current_app.logger.exception(
@@ -375,19 +434,27 @@ def list_payments():
         if identity_error:
             return identity_error
 
-        patient_profile_id = request.args.get("patient_profile_id")
+        patient_profile_id = request.args.get(
+            "patient_profile_id"
+        )
 
         if not has_hospital_financial_access():
+            # Never trust a patient ID supplied by the browser.
             patient_profile_id = current_user()
 
         rows = PaymentService.list_payments(
             current_hospital(),
             patient_profile_id=patient_profile_id,
-            payment_status=request.args.get("payment_status"),
+            payment_status=request.args.get(
+                "payment_status"
+            ),
             limit=request.args.get("limit", 100),
         )
 
-        return success(rows)
+        return success(
+            rows,
+            "Payments retrieved successfully.",
+        )
 
     except ValueError as error:
         return failure(error)
@@ -420,19 +487,25 @@ def get_payment(payment_id):
         )
 
         if not has_hospital_financial_access():
-            if str(payment.get("patient_profile_id")) != str(current_user()):
+            if not _payment_owned_by_current_user(payment):
                 return failure(
                     "Payment not found.",
                     404,
                 )
 
-        return success(payment)
-
-    except ValueError:
-        return failure(
-            "Payment not found.",
-            404,
+        return success(
+            payment,
+            "Payment retrieved successfully.",
         )
+
+    except ValueError as error:
+        if str(error) == "Payment not found.":
+            return failure(
+                "Payment not found.",
+                404,
+            )
+
+        return failure(error)
 
     except Exception:
         current_app.logger.exception(
@@ -495,10 +568,14 @@ def mpesa_callback():
         "MPESA_CALLBACK_TOKEN"
     )
 
-    received_token = request.args.get("token", "")
+    received_token = request.args.get(
+        "token",
+        "",
+    )
 
     if (
         not configured_token
+        or not received_token
         or not hmac.compare_digest(
             str(configured_token),
             str(received_token),
@@ -518,7 +595,9 @@ def mpesa_callback():
         )
 
     try:
-        result = PaymentService.process_mpesa_callback(callback)
+        result = PaymentService.process_mpesa_callback(
+            callback
+        )
 
         return jsonify({
             "ResultCode": 0,
@@ -551,7 +630,7 @@ def mpesa_callback():
 
 
 # ============================================================
-# CASH, EXTERNAL PAYMENTS AND REFUNDS
+# CASH PAYMENT CONFIRMATION
 # ============================================================
 
 @payment_bp.post("/<payment_id>/cash/confirm")
@@ -593,6 +672,10 @@ def confirm_cash_payment(payment_id):
         )
 
 
+# ============================================================
+# BANK TRANSFER AND CARD REFERENCES
+# ============================================================
+
 @payment_bp.post("/<payment_id>/external-reference")
 @authentication_required
 @hospital_access_required
@@ -615,7 +698,10 @@ def record_external_payment(payment_id):
 
         return success(
             result,
-            "External payment reference recorded. Payment remains unverified.",
+            (
+                "External payment reference recorded. "
+                "Payment remains unverified."
+            ),
             201,
         )
 
@@ -632,6 +718,10 @@ def record_external_payment(payment_id):
             500,
         )
 
+
+# ============================================================
+# REFUNDS
+# ============================================================
 
 @payment_bp.post("/<payment_id>/refunds")
 @authentication_required
