@@ -928,7 +928,7 @@ export function LaboratoryModule() {
         {
           method: "POST",
           body: {
-            result: resultForm.result.trim(),
+            result_value: resultForm.result.trim(),
             interpretation: resultForm.interpretation.trim() || null,
             notes: resultForm.notes.trim() || null
           }
