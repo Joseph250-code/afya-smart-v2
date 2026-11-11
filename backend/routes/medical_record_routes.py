@@ -14,15 +14,24 @@ def _current_user_id():
     current_user = getattr(g, "current_user", None)
 
     if isinstance(current_user, dict):
-        user_id = current_user.get("id")
+        user_id = (
+            current_user.get("id")
+            or current_user.get("profile_id")
+        )
     else:
-        user_id = getattr(current_user, "id", None)
+        user_id = (
+            getattr(current_user, "id", None)
+            or getattr(current_user, "profile_id", None)
+        )
 
     return user_id or getattr(g, "current_user_id", None)
 
 
 def _is_patient():
-    return getattr(g, "current_access_type", None) == "patient"
+    return (
+        getattr(g, "current_access_type", None)
+        == "patient"
+    )
 
 
 def _current_patient_id():
@@ -48,11 +57,25 @@ def _current_patient_id():
     return patient_id
 
 
+def _current_permissions():
+    permissions = getattr(
+        g,
+        "current_permissions",
+        set()
+    ) or set()
+
+    if isinstance(permissions, (list, tuple, set)):
+        return set(permissions)
+
+    return set()
+
+
 def _record_access_scope():
     return MedicalRecordService.get_record_access_scope(
         hospital_id=g.current_hospital_id,
         user_id=_current_user_id(),
-        memberships=getattr(g, "current_memberships", [])
+        memberships=getattr(g, "current_memberships", []),
+        permissions=_current_permissions()
     )
 
 
@@ -88,6 +111,11 @@ def list_medical_records():
         limit = request.args.get("limit", 50, type=int)
         offset = request.args.get("offset", 0, type=int)
 
+        if limit is None or offset is None:
+            return jsonify({
+                "error": "Invalid pagination values"
+            }), 400
+
         if limit < 1 or limit > 100 or offset < 0:
             return jsonify({
                 "error": "Invalid pagination values"
@@ -104,7 +132,7 @@ def list_medical_records():
                     "error": "Active patient registration is required."
                 }), 403
 
-            # Never accept patient_id from a patient request.
+            # Patient-supplied patient_id values are never trusted.
             patient_ids = [patient_id]
 
         else:
@@ -122,8 +150,23 @@ def list_medical_records():
                     access_scope.get("doctor_membership_ids", [])
                 )
 
+                if not doctor_membership_ids:
+                    return jsonify({
+                        "medical_records": [],
+                        "count": 0
+                    }), 200
+
             elif scope == "patient":
-                patient_ids = access_scope.get("patient_ids", [])
+                patient_ids = access_scope.get(
+                    "patient_ids",
+                    []
+                )
+
+                if not patient_ids:
+                    return jsonify({
+                        "medical_records": [],
+                        "count": 0
+                    }), 200
 
             elif scope != "all":
                 return jsonify({
@@ -161,7 +204,9 @@ def list_medical_records():
         }), 200
 
     except ValueError as error:
-        return jsonify({"error": str(error)}), 400
+        return jsonify({
+            "error": str(error)
+        }), 400
 
     except Exception:
         current_app.logger.exception(
@@ -207,6 +252,11 @@ def get_medical_record(record_id):
             "medical_record": record
         }), 200
 
+    except ValueError as error:
+        return jsonify({
+            "error": str(error)
+        }), 400
+
     except Exception:
         current_app.logger.exception(
             "Medical record retrieval failed"
@@ -227,7 +277,12 @@ def create_medical_record():
             "error": "Patient accounts cannot create medical records"
         }), 403
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "error": "Request body must be a valid JSON object."
+        }), 400
 
     required_fields = [
         "patient_id",
@@ -235,7 +290,9 @@ def create_medical_record():
     ]
 
     missing_fields = [
-        field for field in required_fields if not data.get(field)
+        field
+        for field in required_fields
+        if not data.get(field)
     ]
 
     if missing_fields:
@@ -246,30 +303,39 @@ def create_medical_record():
 
     try:
         access_scope = _record_access_scope()
+        scope = access_scope.get("scope")
 
-        if access_scope.get("scope") == "none":
+        if scope == "none":
             return jsonify({
-                "error": "You do not have access to create medical records."
+                "error": (
+                    "You do not have access to create medical records."
+                )
             }), 403
 
-        if access_scope.get("scope") == "doctor":
-            allowed_memberships = (
-                access_scope.get("doctor_membership_ids", [])
-            )
+        if scope == "doctor":
+            allowed_memberships = {
+                str(item)
+                for item in (
+                    access_scope.get("doctor_membership_ids", [])
+                )
+            }
 
-            if str(data["doctor_membership_id"]) not in {
-                str(item) for item in allowed_memberships
-            }:
+            if str(data["doctor_membership_id"]) not in allowed_memberships:
                 return jsonify({
                     "error": (
                         "You can only create medical records "
-                        "under your own doctor account"
+                        "under your own doctor account."
                     )
                 }), 403
 
-        if access_scope.get("scope") == "patient":
+        elif scope == "patient":
             return jsonify({
                 "error": "Patient accounts cannot create medical records"
+            }), 403
+
+        elif scope != "all":
+            return jsonify({
+                "error": "Medical record access could not be verified."
             }), 403
 
         user_id = _current_user_id()
@@ -285,10 +351,15 @@ def create_medical_record():
             doctor_membership_id=data["doctor_membership_id"],
             created_by=user_id,
             appointment_id=data.get("appointment_id"),
-            record_type=data.get("record_type", "consultation"),
+            record_type=data.get(
+                "record_type",
+                "consultation"
+            ),
             chief_complaint=data.get("chief_complaint"),
             symptoms=data.get("symptoms"),
-            examination_findings=data.get("examination_findings"),
+            examination_findings=data.get(
+                "examination_findings"
+            ),
             diagnosis=data.get("diagnosis"),
             assessment=data.get("assessment"),
             treatment_plan=data.get("treatment_plan"),
@@ -307,7 +378,9 @@ def create_medical_record():
         }), 201
 
     except ValueError as error:
-        return jsonify({"error": str(error)}), 400
+        return jsonify({
+            "error": str(error)
+        }), 400
 
     except Exception:
         current_app.logger.exception(
@@ -329,7 +402,12 @@ def update_medical_record(record_id):
             "error": "Patient accounts cannot update medical records"
         }), 403
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "error": "Request body must be a valid JSON object."
+        }), 400
 
     try:
         existing_record = MedicalRecordService.get_record(
@@ -374,7 +452,9 @@ def update_medical_record(record_id):
         }), 200
 
     except ValueError as error:
-        return jsonify({"error": str(error)}), 400
+        return jsonify({
+            "error": str(error)
+        }), 400
 
     except Exception:
         current_app.logger.exception(
@@ -430,7 +510,9 @@ def finalize_medical_record(record_id):
         }), 200
 
     except ValueError as error:
-        return jsonify({"error": str(error)}), 400
+        return jsonify({
+            "error": str(error)
+        }), 400
 
     except Exception:
         current_app.logger.exception(
