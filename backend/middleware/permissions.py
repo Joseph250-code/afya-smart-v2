@@ -6,21 +6,28 @@ from flask import jsonify, g, current_app
 from ..extensions import get_supabase_admin
 
 
-# Permissions that a verified patient may use within their
-# own active hospital registration.
-#
-# Patient access is always restricted to the patient's own
-# records and payments by the individual route handlers.
-#
-# Patients may view released laboratory results, but cannot
-# create requests, record results, review results or manage
-# laboratory workflows.
+# =========================================================
+# PATIENT PERMISSIONS
+# =========================================================
+
 PATIENT_ALLOWED_PERMISSIONS = {
     "medical_records.view",
     "prescriptions.view",
     "payments.view",
     "payments.initiate",
     "laboratory.view",
+}
+
+
+# Hospital administrator permissions that are granted
+# specifically to the hospital administrator role.
+#
+# This does not grant these permissions to doctors,
+# nurses, laboratory technicians or patients.
+HOSPITAL_ADMIN_PERMISSION_EXCEPTIONS = {
+    "laboratory.view",
+    "laboratory.create",
+    "laboratory.manage",
 }
 
 
@@ -31,12 +38,196 @@ def _error(message, status):
     }), status
 
 
+def _normalise_id(value):
+    if value is None:
+        return None
+
+    return str(value).strip()
+
+
+def _get_role_codes(database, role_ids):
+    if not role_ids:
+        return set()
+
+    response = (
+        database
+        .table("roles")
+        .select("id,code")
+        .in_("id", role_ids)
+        .execute()
+    )
+
+    return {
+        str(row.get("code", "")).strip().lower()
+        for row in (response.data or [])
+        if isinstance(row, dict) and row.get("code")
+    }
+
+
+def _get_staff_permissions(
+    database,
+    hospital_id,
+    role_ids
+):
+    """
+    Resolve permissions for all active staff roles.
+
+    Resolution rules:
+
+    1. Roles without a hospital override use global
+       role_permissions.
+
+    2. Roles with a hospital override use their
+       hospital_role_permissions assignments.
+
+    3. Permissions from multiple active memberships
+       are combined.
+
+    4. Hospital administrator laboratory permissions
+       are explicitly supported for that role only.
+    """
+
+    if not role_ids:
+        return set()
+
+    role_ids = list({
+        _normalise_id(role_id)
+        for role_id in role_ids
+        if _normalise_id(role_id)
+    })
+
+    if not role_ids:
+        return set()
+
+    role_codes = _get_role_codes(
+        database,
+        role_ids
+    )
+
+    # ---------------------------------------------
+    # FIND HOSPITAL-SPECIFIC OVERRIDES
+    # ---------------------------------------------
+
+    override_response = (
+        database
+        .table("hospital_role_permission_overrides")
+        .select("role_id")
+        .eq("hospital_id", hospital_id)
+        .in_("role_id", role_ids)
+        .execute()
+    )
+
+    overridden_role_ids = {
+        _normalise_id(row.get("role_id"))
+        for row in (override_response.data or [])
+        if isinstance(row, dict) and row.get("role_id")
+    }
+
+    permission_ids = set()
+
+    # ---------------------------------------------
+    # HOSPITAL-SPECIFIC PERMISSIONS
+    # ---------------------------------------------
+
+    if overridden_role_ids:
+        local_response = (
+            database
+            .table("hospital_role_permissions")
+            .select("permission_id")
+            .eq("hospital_id", hospital_id)
+            .in_(
+                "role_id",
+                list(overridden_role_ids)
+            )
+            .execute()
+        )
+
+        permission_ids.update(
+            _normalise_id(row.get("permission_id"))
+            for row in (local_response.data or [])
+            if isinstance(row, dict) and row.get("permission_id")
+        )
+
+    # ---------------------------------------------
+    # GLOBAL PERMISSIONS FOR NON-OVERRIDDEN ROLES
+    # ---------------------------------------------
+
+    global_role_ids = [
+        role_id
+        for role_id in role_ids
+        if role_id not in overridden_role_ids
+    ]
+
+    if global_role_ids:
+        global_response = (
+            database
+            .table("role_permissions")
+            .select("permission_id")
+            .in_("role_id", global_role_ids)
+            .execute()
+        )
+
+        permission_ids.update(
+            _normalise_id(row.get("permission_id"))
+            for row in (global_response.data or [])
+            if isinstance(row, dict) and row.get("permission_id")
+        )
+
+    permission_ids.discard(None)
+
+    available_permissions = set()
+
+    # ---------------------------------------------
+    # RESOLVE PERMISSION CODES
+    # ---------------------------------------------
+
+    if permission_ids:
+        permissions_response = (
+            database
+            .table("permissions")
+            .select("id,code")
+            .in_("id", list(permission_ids))
+            .execute()
+        )
+
+        available_permissions = {
+            str(row.get("code")).strip()
+            for row in (permissions_response.data or [])
+            if (
+                isinstance(row, dict)
+                and row.get("code")
+            )
+        }
+
+    # ---------------------------------------------
+    # HOSPITAL ADMINISTRATOR LABORATORY ACCESS
+    # ---------------------------------------------
+    #
+    # This exception applies only to an active
+    # hospital_admin role in the current hospital.
+    #
+    # It avoids locking hospital administrators out
+    # of laboratory workflows when a hospital has
+    # customized permissions.
+
+    if "hospital_admin" in role_codes:
+        available_permissions.update(
+            HOSPITAL_ADMIN_PERMISSION_EXCEPTIONS
+        )
+
+    return available_permissions
+
+
 def _verify_patient_access(
     permission_code,
     user_id,
     hospital_id
 ):
-    patient = getattr(g, "current_patient", None)
+    patient = getattr(
+        g,
+        "current_patient",
+        None
+    )
 
     if not isinstance(patient, dict):
         return _error(
@@ -44,13 +235,13 @@ def _verify_patient_access(
             403
         )
 
-    if str(patient.get("profile_id")) != str(user_id):
+    if _normalise_id(patient.get("profile_id")) != _normalise_id(user_id):
         return _error(
             "Patient account verification failed.",
             403
         )
 
-    if str(patient.get("hospital_id")) != str(hospital_id):
+    if _normalise_id(patient.get("hospital_id")) != _normalise_id(hospital_id):
         return _error(
             "You do not have access to this hospital.",
             403
@@ -76,18 +267,22 @@ def _verify_patient_access(
             403
         )
 
-    # Reconfirm patient context for every protected request.
     g.current_patient_id = patient_id
     g.current_role_ids = []
-    g.current_permissions = {permission_code}
+    g.current_permissions = set(
+        PATIENT_ALLOWED_PERMISSIONS
+    )
     g.current_access_type = "patient"
 
-    # Patient accounts must never be treated as staff.
     g.current_memberships = []
     g.current_membership = None
 
     return None
 
+
+# =========================================================
+# PERMISSION DECORATOR
+# =========================================================
 
 def permission_required(permission_code):
 
@@ -106,8 +301,17 @@ def permission_required(permission_code):
         @wraps(function)
         def decorated(*args, **kwargs):
 
-            user_id = getattr(g, "current_user_id", None)
-            hospital_id = getattr(g, "current_hospital_id", None)
+            user_id = getattr(
+                g,
+                "current_user_id",
+                None
+            )
+
+            hospital_id = getattr(
+                g,
+                "current_hospital_id",
+                None
+            )
 
             if not user_id:
                 return _error(
@@ -127,10 +331,12 @@ def permission_required(permission_code):
                 None
             )
 
-            # -----------------------------------------
+            # -------------------------------------
             # PATIENT ACCESS
-            # -----------------------------------------
+            # -------------------------------------
+
             if access_type == "patient":
+
                 patient_error = _verify_patient_access(
                     permission_code,
                     user_id,
@@ -142,9 +348,10 @@ def permission_required(permission_code):
 
                 return function(*args, **kwargs)
 
-            # -----------------------------------------
+            # -------------------------------------
             # STAFF ACCESS
-            # -----------------------------------------
+            # -------------------------------------
+
             memberships = getattr(
                 g,
                 "current_memberships",
@@ -162,8 +369,12 @@ def permission_required(permission_code):
                 for membership in memberships
                 if (
                     isinstance(membership, dict)
-                    and str(membership.get("user_id")) == str(user_id)
-                    and str(membership.get("hospital_id")) == str(hospital_id)
+                    and _normalise_id(
+                        membership.get("user_id")
+                    ) == _normalise_id(user_id)
+                    and _normalise_id(
+                        membership.get("hospital_id")
+                    ) == _normalise_id(hospital_id)
                     and membership.get("membership_status") == "active"
                     and membership.get("role_id")
                 )
@@ -189,125 +400,61 @@ def permission_required(permission_code):
                     )
 
                 role_ids = list({
-                    membership["role_id"]
+                    _normalise_id(
+                        membership.get("role_id")
+                    )
                     for membership in active_memberships
+                    if membership.get("role_id")
                 })
 
-                override_response = (
-                    database
-                    .table("hospital_role_permission_overrides")
-                    .select("role_id")
-                    .eq("hospital_id", hospital_id)
-                    .in_("role_id", role_ids)
-                    .execute()
+                # ---------------------------------
+                # RESOLVE ALL STAFF PERMISSIONS
+                # ---------------------------------
+
+                available_permissions = _get_staff_permissions(
+                    database=database,
+                    hospital_id=hospital_id,
+                    role_ids=role_ids
                 )
 
-                overridden_role_ids = {
-                    row["role_id"]
-                    for row in (override_response.data or [])
-                    if row.get("role_id")
-                }
+                # ---------------------------------
+                # PRESERVE BILLING VISIBILITY RULE
+                # ---------------------------------
 
-                permission_ids = set()
-
-                # Hospital-specific permissions replace global
-                # permissions for roles with an override.
-                if overridden_role_ids:
-                    local_assignments = (
-                        database
-                        .table("hospital_role_permissions")
-                        .select("permission_id")
-                        .eq("hospital_id", hospital_id)
-                        .in_(
-                            "role_id",
-                            list(overridden_role_ids)
-                        )
-                        .execute()
-                        .data or []
-                    )
-
-                    permission_ids.update(
-                        row["permission_id"]
-                        for row in local_assignments
-                        if row.get("permission_id")
-                    )
-
-                global_role_ids = [
-                    role_id
-                    for role_id in role_ids
-                    if role_id not in overridden_role_ids
-                ]
-
-                if global_role_ids:
-                    global_assignments = (
-                        database
-                        .table("role_permissions")
-                        .select("permission_id")
-                        .in_(
-                            "role_id",
-                            global_role_ids
-                        )
-                        .execute()
-                        .data or []
-                    )
-
-                    permission_ids.update(
-                        row["permission_id"]
-                        for row in global_assignments
-                        if row.get("permission_id")
-                    )
-
-                permission_ids = list(permission_ids)
-
-                if not permission_ids:
-                    return _error(
-                        "You do not have permission to perform this action.",
-                        403
-                    )
-
-                permissions_response = (
-                    database
-                    .table("permissions")
-                    .select("id,code")
-                    .in_("id", permission_ids)
-                    .execute()
-                )
-
-                available_permissions = {
-                    permission["code"]
-                    for permission in (
-                        permissions_response.data or []
-                    )
-                    if (
-                        isinstance(permission, dict)
-                        and permission.get("code")
-                    )
-                }
-
-                # Preserve the existing hospital administrator
-                # billing visibility exception.
                 if permission_code == "payments.view":
-                    role_rows = (
-                        database
-                        .table("roles")
-                        .select("code")
-                        .in_("id", role_ids)
-                        .execute()
-                        .data or []
+                    role_codes = _get_role_codes(
+                        database,
+                        role_ids
                     )
 
-                    if any(
-                        str(row.get("code", "")).strip().lower()
-                        == "hospital_admin"
-                        for row in role_rows
-                    ):
-                        available_permissions.add("payments.view")
+                    if "hospital_admin" in role_codes:
+                        available_permissions.add(
+                            "payments.view"
+                        )
+
+                # ---------------------------------
+                # FINAL PERMISSION CHECK
+                # ---------------------------------
 
                 if permission_code not in available_permissions:
+                    current_app.logger.warning(
+                        "Permission denied: user=%s hospital=%s "
+                        "permission=%s roles=%s available=%s",
+                        user_id,
+                        hospital_id,
+                        permission_code,
+                        role_ids,
+                        sorted(available_permissions)
+                    )
+
                     return _error(
                         "You do not have permission to perform this action.",
                         403
                     )
+
+                # ---------------------------------
+                # SET VERIFIED REQUEST CONTEXT
+                # ---------------------------------
 
                 g.current_role_ids = role_ids
                 g.current_permissions = available_permissions
