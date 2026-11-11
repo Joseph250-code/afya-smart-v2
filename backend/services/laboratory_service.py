@@ -1,6 +1,5 @@
 
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
 
 from ..extensions import get_supabase_admin
 
@@ -21,9 +20,22 @@ class LaboratoryService:
         "pending_review"
     }
 
+    REVIEW_DECISIONS = {
+        "normal",
+        "abnormal",
+        "critical"
+    }
+
     @staticmethod
     def _client():
-        return get_supabase_admin()
+        client = get_supabase_admin()
+
+        if client is None:
+            raise RuntimeError(
+                "Laboratory database service is unavailable"
+            )
+
+        return client
 
     @staticmethod
     def _now():
@@ -33,25 +45,34 @@ class LaboratoryService:
     def _text(value, field, required=False):
         if value is None:
             if required:
-                raise ValueError(f"{field} is required")
+                raise ValueError(
+                    f"{field} is required"
+                )
+
             return None
 
         value = str(value).strip()
 
         if required and not value:
-            raise ValueError(f"{field} is required")
+            raise ValueError(
+                f"{field} is required"
+            )
 
         return value or None
 
     @staticmethod
     def _validate_patient(patient_id, hospital_id):
         if not patient_id:
-            raise ValueError("Patient ID is required")
+            raise ValueError(
+                "Patient ID is required"
+            )
 
         response = (
             LaboratoryService._client()
             .table("patients")
-            .select("id, patient_status")
+            .select(
+                "id, hospital_id, patient_status"
+            )
             .eq("id", patient_id)
             .eq("hospital_id", hospital_id)
             .limit(1)
@@ -63,11 +84,18 @@ class LaboratoryService:
                 "Patient does not belong to this hospital"
             )
 
-        if response.data[0].get("patient_status") != "active":
-            raise ValueError("Patient account is not active")
+        patient = response.data[0]
+
+        if patient.get("patient_status") != "active":
+            raise ValueError(
+                "Patient account is not active"
+            )
 
     @staticmethod
     def _get_request(request_id, hospital_id):
+        if not request_id or not hospital_id:
+            return None
+
         response = (
             LaboratoryService._client()
             .table("laboratory_requests")
@@ -84,7 +112,11 @@ class LaboratoryService:
         return response.data[0]
 
     @staticmethod
-    def get_request(request_id, hospital_id):
+    def get_request(
+        request_id,
+        hospital_id,
+        include_pending_review=True
+    ):
         record = LaboratoryService._get_request(
             request_id,
             hospital_id
@@ -93,16 +125,27 @@ class LaboratoryService:
         if not record:
             return None
 
+        # Always filter results by both request and hospital.
         results_response = (
             LaboratoryService._client()
             .table("laboratory_results")
             .select("*")
             .eq("request_id", request_id)
+            .eq("hospital_id", hospital_id)
             .order("created_at")
             .execute()
         )
 
-        record["results"] = results_response.data or []
+        results = results_response.data or []
+
+        if not include_pending_review:
+            results = [
+                result
+                for result in results
+                if result.get("result_status") != "pending_review"
+            ]
+
+        record["results"] = results
 
         return record
 
@@ -114,21 +157,41 @@ class LaboratoryService:
         limit=50,
         offset=0
     ):
+        if not hospital_id:
+            raise ValueError(
+                "Hospital ID is required"
+            )
+
         try:
             limit = int(limit)
             offset = int(offset)
         except (TypeError, ValueError):
-            raise ValueError("Invalid pagination values")
+            raise ValueError(
+                "Invalid pagination values"
+            )
 
         if limit < 1 or limit > 100:
-            raise ValueError("Limit must be between 1 and 100")
+            raise ValueError(
+                "Limit must be between 1 and 100"
+            )
 
         if offset < 0:
-            raise ValueError("Offset cannot be negative")
+            raise ValueError(
+                "Offset cannot be negative"
+            )
 
         if request_status:
-            if request_status not in LaboratoryService.VALID_REQUEST_STATUSES:
-                raise ValueError("Invalid laboratory request status")
+            request_status = str(
+                request_status
+            ).strip().lower()
+
+            if (
+                request_status
+                not in LaboratoryService.VALID_REQUEST_STATUSES
+            ):
+                raise ValueError(
+                    "Invalid laboratory request status"
+                )
 
         query = (
             LaboratoryService._client()
@@ -140,10 +203,16 @@ class LaboratoryService:
         )
 
         if patient_id:
-            query = query.eq("patient_id", patient_id)
+            query = query.eq(
+                "patient_id",
+                patient_id
+            )
 
         if request_status:
-            query = query.eq("request_status", request_status)
+            query = query.eq(
+                "request_status",
+                request_status
+            )
 
         response = query.execute()
 
@@ -156,9 +225,17 @@ class LaboratoryService:
         data
     ):
         if not isinstance(data, dict):
-            raise ValueError("Request data must be an object")
+            raise ValueError(
+                "Request data must be an object"
+            )
+
+        if not hospital_id or not requested_by:
+            raise ValueError(
+                "Hospital and requesting user are required"
+            )
 
         patient_id = data.get("patient_id")
+
         test_name = LaboratoryService._text(
             data.get("test_name"),
             "Test name",
@@ -174,8 +251,14 @@ class LaboratoryService:
             data.get("priority", "normal")
         ).strip().lower()
 
-        if priority not in {"normal", "urgent", "emergency"}:
-            raise ValueError("Invalid laboratory test priority")
+        if priority not in {
+            "normal",
+            "urgent",
+            "emergency"
+        }:
+            raise ValueError(
+                "Invalid laboratory test priority"
+            )
 
         LaboratoryService._validate_patient(
             patient_id,
@@ -188,7 +271,9 @@ class LaboratoryService:
             appointment_response = (
                 LaboratoryService._client()
                 .table("appointments")
-                .select("id, hospital_id, patient_id")
+                .select(
+                    "id, hospital_id, patient_id"
+                )
                 .eq("id", appointment_id)
                 .eq("hospital_id", hospital_id)
                 .limit(1)
@@ -202,7 +287,9 @@ class LaboratoryService:
 
             appointment = appointment_response.data[0]
 
-            if str(appointment.get("patient_id")) != str(patient_id):
+            if str(
+                appointment.get("patient_id")
+            ) != str(patient_id):
                 raise ValueError(
                     "Appointment belongs to a different patient"
                 )
@@ -248,7 +335,14 @@ class LaboratoryService:
         data
     ):
         if not isinstance(data, dict):
-            raise ValueError("Result data must be an object")
+            raise ValueError(
+                "Result data must be an object"
+            )
+
+        if not recorded_by:
+            raise ValueError(
+                "The recording user could not be identified"
+            )
 
         laboratory_request = LaboratoryService._get_request(
             request_id,
@@ -256,7 +350,9 @@ class LaboratoryService:
         )
 
         if not laboratory_request:
-            raise ValueError("Laboratory request not found")
+            raise ValueError(
+                "Laboratory request not found"
+            )
 
         if laboratory_request.get("request_status") in {
             "completed",
@@ -287,12 +383,21 @@ class LaboratoryService:
             "Interpretation"
         )
 
-        result_status = str(
-            data.get("result_status", "pending_review")
-        ).strip().lower()
+        # New results must enter the review workflow.
+        # The submitting user cannot bypass review by sending
+        # result_status="normal", "abnormal" or "critical".
+        supplied_status = data.get("result_status")
 
-        if result_status not in LaboratoryService.VALID_RESULT_STATUSES:
-            raise ValueError("Invalid laboratory result status")
+        if supplied_status:
+            supplied_status = str(
+                supplied_status
+            ).strip().lower()
+
+            if supplied_status != "pending_review":
+                raise ValueError(
+                    "New laboratory results must be submitted "
+                    "with pending_review status."
+                )
 
         result = {
             "hospital_id": hospital_id,
@@ -302,7 +407,7 @@ class LaboratoryService:
             "result_unit": result_unit,
             "reference_range": reference_range,
             "interpretation": interpretation,
-            "result_status": result_status,
+            "result_status": "pending_review",
             "notes": LaboratoryService._text(
                 data.get("notes"),
                 "Result notes"
@@ -323,17 +428,29 @@ class LaboratoryService:
                 "Laboratory results could not be saved"
             )
 
-        (
+        # Recording a result does not complete the request.
+        # It moves the request into the review workflow.
+        update_response = (
             LaboratoryService._client()
             .table("laboratory_requests")
             .update({
-                "request_status": "completed",
+                "request_status": "in_progress",
                 "updated_at": LaboratoryService._now()
             })
             .eq("id", request_id)
             .eq("hospital_id", hospital_id)
+            .in_(
+                "request_status",
+                ["pending", "in_progress"]
+            )
             .execute()
         )
+
+        if not update_response.data:
+            raise RuntimeError(
+                "Result was saved, but the laboratory request "
+                "status could not be updated."
+            )
 
         return LaboratoryService.get_request(
             request_id,
@@ -341,24 +458,176 @@ class LaboratoryService:
         )
 
     @staticmethod
-    def get_results(hospital_id, request_id):
+    def review_result(
+        hospital_id,
+        request_id,
+        result_id,
+        reviewed_by,
+        result_status
+    ):
+        if not reviewed_by:
+            raise ValueError(
+                "The reviewing user could not be identified"
+            )
+
+        result_status = str(
+            result_status or ""
+        ).strip().lower()
+
+        if result_status not in LaboratoryService.REVIEW_DECISIONS:
+            raise ValueError(
+                "Review decision must be normal, abnormal or critical"
+            )
+
         laboratory_request = LaboratoryService._get_request(
             request_id,
             hospital_id
         )
 
         if not laboratory_request:
-            raise ValueError("Laboratory request not found")
+            raise ValueError(
+                "Laboratory request not found"
+            )
 
-        response = (
+        if laboratory_request.get("request_status") == "cancelled":
+            raise ValueError(
+                "Cancelled laboratory requests cannot be reviewed"
+            )
+
+        if laboratory_request.get("request_status") == "completed":
+            raise ValueError(
+                "This laboratory request has already been completed"
+            )
+
+        # Confirm that this result belongs to the supplied
+        # request and hospital before changing its status.
+        result_response = (
+            LaboratoryService._client()
+            .table("laboratory_results")
+            .select("*")
+            .eq("id", result_id)
+            .eq("request_id", request_id)
+            .eq("hospital_id", hospital_id)
+            .limit(1)
+            .execute()
+        )
+
+        if not result_response.data:
+            raise ValueError(
+                "Laboratory result not found"
+            )
+
+        existing_result = result_response.data[0]
+
+        if existing_result.get("result_status") != "pending_review":
+            raise ValueError(
+                "This laboratory result has already been reviewed"
+            )
+
+        update_response = (
+            LaboratoryService._client()
+            .table("laboratory_results")
+            .update({
+                "result_status": result_status
+            })
+            .eq("id", result_id)
+            .eq("request_id", request_id)
+            .eq("hospital_id", hospital_id)
+            .eq("result_status", "pending_review")
+            .execute()
+        )
+
+        if not update_response.data:
+            raise ValueError(
+                "Laboratory result could not be reviewed. "
+                "It may already have been reviewed."
+            )
+
+        # Complete the request only when every result has
+        # been reviewed. A pending result keeps it in progress.
+        all_results_response = (
+            LaboratoryService._client()
+            .table("laboratory_results")
+            .select("id, result_status")
+            .eq("request_id", request_id)
+            .eq("hospital_id", hospital_id)
+            .execute()
+        )
+
+        all_results = all_results_response.data or []
+
+        if not all_results:
+            raise ValueError(
+                "No laboratory results were found for this request"
+            )
+
+        has_pending_results = any(
+            item.get("result_status") == "pending_review"
+            for item in all_results
+        )
+
+        next_request_status = (
+            "in_progress"
+            if has_pending_results
+            else "completed"
+        )
+
+        status_update = (
+            LaboratoryService._client()
+            .table("laboratory_requests")
+            .update({
+                "request_status": next_request_status,
+                "updated_at": LaboratoryService._now()
+            })
+            .eq("id", request_id)
+            .eq("hospital_id", hospital_id)
+            .eq("request_status", "in_progress")
+            .execute()
+        )
+
+        if not status_update.data:
+            raise RuntimeError(
+                "The result was reviewed, but the laboratory "
+                "request status could not be updated."
+            )
+
+        return LaboratoryService.get_request(
+            request_id,
+            hospital_id
+        )
+
+    @staticmethod
+    def get_results(
+        hospital_id,
+        request_id,
+        include_pending_review=True
+    ):
+        laboratory_request = LaboratoryService._get_request(
+            request_id,
+            hospital_id
+        )
+
+        if not laboratory_request:
+            raise ValueError(
+                "Laboratory request not found"
+            )
+
+        query = (
             LaboratoryService._client()
             .table("laboratory_results")
             .select("*")
             .eq("hospital_id", hospital_id)
             .eq("request_id", request_id)
             .order("created_at")
-            .execute()
         )
+
+        if not include_pending_review:
+            query = query.neq(
+                "result_status",
+                "pending_review"
+            )
+
+        response = query.execute()
 
         return response.data or []
 
@@ -369,10 +638,19 @@ class LaboratoryService:
         status,
         updated_by
     ):
-        status = str(status).strip().lower()
+        if not updated_by:
+            raise ValueError(
+                "The updating user could not be identified"
+            )
+
+        status = str(
+            status or ""
+        ).strip().lower()
 
         if status not in LaboratoryService.VALID_REQUEST_STATUSES:
-            raise ValueError("Invalid laboratory request status")
+            raise ValueError(
+                "Invalid laboratory request status"
+            )
 
         laboratory_request = LaboratoryService._get_request(
             request_id,
@@ -380,11 +658,18 @@ class LaboratoryService:
         )
 
         if not laboratory_request:
-            raise ValueError("Laboratory request not found")
+            raise ValueError(
+                "Laboratory request not found"
+            )
 
-        current_status = laboratory_request.get("request_status")
+        current_status = laboratory_request.get(
+            "request_status"
+        )
 
-        if current_status in {"completed", "cancelled"}:
+        if current_status in {
+            "completed",
+            "cancelled"
+        }:
             raise ValueError(
                 "Completed or cancelled requests cannot be modified"
             )
@@ -393,16 +678,26 @@ class LaboratoryService:
             results_response = (
                 LaboratoryService._client()
                 .table("laboratory_results")
-                .select("id")
+                .select("id, result_status")
                 .eq("request_id", request_id)
                 .eq("hospital_id", hospital_id)
-                .limit(1)
                 .execute()
             )
 
-            if not results_response.data:
+            results = results_response.data or []
+
+            if not results:
                 raise ValueError(
                     "At least one result must be recorded before completion"
+                )
+
+            if any(
+                result.get("result_status") == "pending_review"
+                for result in results
+            ):
+                raise ValueError(
+                    "All laboratory results must be reviewed "
+                    "before completing this request"
                 )
 
         response = (
@@ -414,6 +709,10 @@ class LaboratoryService:
             })
             .eq("id", request_id)
             .eq("hospital_id", hospital_id)
+            .in_(
+                "request_status",
+                ["pending", "in_progress"]
+            )
             .execute()
         )
 
@@ -426,4 +725,3 @@ class LaboratoryService:
             request_id,
             hospital_id
         )
-
