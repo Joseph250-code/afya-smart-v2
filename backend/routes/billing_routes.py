@@ -1,6 +1,13 @@
+
 from decimal import Decimal, InvalidOperation
 
-from flask import Blueprint, jsonify, request, g, current_app
+from flask import (
+    Blueprint,
+    jsonify,
+    request,
+    g,
+    current_app,
+)
 
 from ..services.billing_service import BillingService
 from ..extensions import get_supabase_admin
@@ -34,7 +41,10 @@ def _user_id():
 
 
 def _is_patient():
-    return getattr(g, "current_access_type", None) == "patient"
+    return (
+        getattr(g, "current_access_type", None)
+        == "patient"
+    )
 
 
 def _current_patient():
@@ -44,7 +54,11 @@ def _current_patient():
         return None
 
     user_id = _user_id()
-    hospital_id = getattr(g, "current_hospital_id", None)
+    hospital_id = getattr(
+        g,
+        "current_hospital_id",
+        None,
+    )
 
     if not user_id or not hospital_id:
         return None
@@ -66,7 +80,12 @@ def _current_patient():
 
 def _current_patient_id():
     patient = _current_patient()
-    return patient.get("id") if patient else None
+
+    return (
+        patient.get("id")
+        if patient
+        else None
+    )
 
 
 def _invoice_belongs_to_current_patient(invoice):
@@ -75,31 +94,45 @@ def _invoice_belongs_to_current_patient(invoice):
     if not patient_id or not isinstance(invoice, dict):
         return False
 
-    invoice_patient_id = invoice.get("patient_id")
+    invoice_patient_id = invoice.get(
+        "patient_id"
+    )
 
     if invoice_patient_id is not None:
-        return str(invoice_patient_id) == str(patient_id)
+        return (
+            str(invoice_patient_id)
+            == str(patient_id)
+        )
 
     related_patient = invoice.get("patients")
 
     if isinstance(related_patient, list):
         related_patient = (
-            related_patient[0] if related_patient else None
+            related_patient[0]
+            if related_patient
+            else None
         )
 
     if not isinstance(related_patient, dict):
         return False
 
-    return str(related_patient.get("id")) == str(patient_id)
+    return (
+        str(related_patient.get("id"))
+        == str(patient_id)
+    )
 
 
 def _role_codes():
-    memberships = getattr(g, "current_memberships", []) or []
+    memberships = (
+        getattr(g, "current_memberships", [])
+        or []
+    )
 
     role_ids = list({
         item.get("role_id")
         for item in memberships
-        if isinstance(item, dict) and item.get("role_id")
+        if isinstance(item, dict)
+        and item.get("role_id")
     })
 
     if not role_ids:
@@ -121,7 +154,8 @@ def _role_codes():
     return {
         str(role.get("code")).strip().lower()
         for role in (response.data or [])
-        if isinstance(role, dict) and role.get("code")
+        if isinstance(role, dict)
+        and role.get("code")
     }
 
 
@@ -135,9 +169,15 @@ def _has_hospital_financial_access():
     if "hospital_admin" in roles:
         return True
 
-    permissions = getattr(g, "current_permissions", set()) or set()
+    permissions = (
+        getattr(g, "current_permissions", set())
+        or set()
+    )
 
-    if not isinstance(permissions, (set, list, tuple)):
+    if not isinstance(
+        permissions,
+        (set, list, tuple),
+    ):
         permissions = set()
 
     return bool({
@@ -185,7 +225,9 @@ def _require_user():
 
 def _limit(default=100, maximum=500):
     try:
-        value = int(request.args.get("limit", default))
+        value = int(
+            request.args.get("limit", default)
+        )
 
     except (TypeError, ValueError):
         raise ValueError(
@@ -214,8 +256,8 @@ def _patient_invoices():
         _limit(),
     )
 
-    # Enforce the active hospital-specific patient record again
-    # before returning any invoice data.
+    # Enforce the active hospital-specific patient record
+    # again before returning invoice data.
     return [
         invoice
         for invoice in (invoices or [])
@@ -236,23 +278,40 @@ def _outstanding_patient_invoices():
         }
     ]
 
-    total = sum(
-        (
-            Decimal(str(invoice.get("balance_due", 0)))
-            for invoice in outstanding
-        ),
-        Decimal("0.00"),
-    )
+    total = Decimal("0.00")
+
+    for invoice in outstanding:
+        try:
+            balance = Decimal(
+                str(invoice.get("balance_due", 0))
+            )
+
+        except (InvalidOperation, TypeError, ValueError):
+            raise RuntimeError(
+                "An invoice has an invalid balance"
+            )
+
+        if not balance.is_finite() or balance < 0:
+            raise RuntimeError(
+                "An invoice has an invalid balance"
+            )
+
+        total += balance
 
     return {
         "invoices": outstanding,
         "count": len(outstanding),
-        "total_outstanding": float(total),
+        "total_outstanding": float(
+            total.quantize(Decimal("0.01"))
+        ),
         "currency": "KES",
     }
 
 
-@billing_bp.route("/invoices", methods=["POST"])
+@billing_bp.route(
+    "/invoices",
+    methods=["POST"],
+)
 @authentication_required
 @hospital_access_required
 @permission_required("payments.manage")
@@ -286,13 +345,17 @@ def create_invoice():
         current_app.logger.exception(
             "Unable to create invoice"
         )
+
         return _error(
             "Unable to create invoice",
             500,
         )
 
 
-@billing_bp.route("/invoices", methods=["GET"])
+@billing_bp.route(
+    "/invoices",
+    methods=["GET"],
+)
 @authentication_required
 @hospital_access_required
 @permission_required("payments.view")
@@ -305,8 +368,9 @@ def list_invoices():
                 invoice_status=request.args.get("status"),
                 limit=_limit(),
             )
+
         else:
-            # Patient accounts cannot select another patient's ID.
+            # Patients cannot choose another patient's ID.
             invoices = _patient_invoices()
 
         return _success({
@@ -324,13 +388,17 @@ def list_invoices():
         current_app.logger.exception(
             "Unable to retrieve invoices"
         )
+
         return _error(
             "Unable to retrieve invoices",
             500,
         )
 
 
-@billing_bp.route("/invoices/mine", methods=["GET"])
+@billing_bp.route(
+    "/invoices/mine",
+    methods=["GET"],
+)
 @authentication_required
 @hospital_access_required
 @permission_required("payments.view")
@@ -353,13 +421,17 @@ def my_invoices():
         current_app.logger.exception(
             "Unable to retrieve patient invoices"
         )
+
         return _error(
             "Unable to retrieve your invoices",
             500,
         )
 
 
-@billing_bp.route("/invoices/<invoice_id>", methods=["GET"])
+@billing_bp.route(
+    "/invoices/<invoice_id>",
+    methods=["GET"],
+)
 @authentication_required
 @hospital_access_required
 @permission_required("payments.view")
@@ -397,19 +469,24 @@ def get_invoice(invoice_id):
             if str(error) == "Invoice not found"
             else 400
         )
+
         return _error(error, status)
 
     except Exception:
         current_app.logger.exception(
             "Unable to retrieve invoice"
         )
+
         return _error(
             "Unable to retrieve invoice",
             500,
         )
 
 
-@billing_bp.route("/outstanding", methods=["GET"])
+@billing_bp.route(
+    "/outstanding",
+    methods=["GET"],
+)
 @authentication_required
 @hospital_access_required
 @permission_required("payments.view")
@@ -420,6 +497,7 @@ def outstanding_balances():
                 g.current_hospital_id,
                 patient_id=request.args.get("patient_id"),
             )
+
         else:
             result = _outstanding_patient_invoices()
 
@@ -438,6 +516,7 @@ def outstanding_balances():
         current_app.logger.exception(
             "Unable to retrieve outstanding balances"
         )
+
         return _error(
             "Unable to retrieve outstanding balances",
             500,
@@ -475,12 +554,14 @@ def cancel_invoice(invoice_id):
             if str(error) == "Invoice not found"
             else 400
         )
+
         return _error(error, status)
 
     except Exception:
         current_app.logger.exception(
             "Unable to cancel invoice"
         )
+
         return _error(
             "Unable to cancel invoice",
             500,
