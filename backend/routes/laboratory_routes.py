@@ -1,4 +1,3 @@
-
 from flask import Blueprint, request, jsonify, g, current_app
 
 from ..middleware.authentication import authentication_required
@@ -117,22 +116,92 @@ def _patient_owns_request(record):
     )
 
 
-@laboratory_bp.route("/requests", methods=["GET"])
+def _patient_access_id():
+    if not is_patient():
+        return None
+
+    patient_id = current_patient_id()
+
+    if not patient_id:
+        raise ValueError(
+            "Active patient registration is required."
+        )
+
+    return patient_id
+
+
+# --------------------------------------------------
+# LABORATORY RESULTS
+# --------------------------------------------------
+
+@laboratory_bp.route(
+    "/results",
+    methods=["GET"]
+)
+@authentication_required
+@hospital_access_required
+@permission_required("laboratory.view")
+def list_results():
+    """
+    Retrieve laboratory results for the current hospital.
+
+    Staff:
+        Can retrieve results belonging to their hospital,
+        including results awaiting review, provided they
+        have laboratory.view permission.
+
+    Patients:
+        Can retrieve only their own results.
+        Results awaiting review are hidden.
+    """
+
+    try:
+        patient_id = _patient_access_id()
+
+        results = LaboratoryService.list_results(
+            hospital_id=current_hospital(),
+            patient_id=patient_id,
+            include_pending_review=not is_patient(),
+            limit=request.args.get("limit", 50),
+            offset=request.args.get("offset", 0)
+        )
+
+        return success(
+            results,
+            "Laboratory results retrieved successfully"
+        )
+
+    except ValueError as error:
+        return failure(str(error), 400)
+
+    except Exception:
+        current_app.logger.exception(
+            "Laboratory results listing failed."
+        )
+
+        return failure(
+            "Unable to retrieve laboratory results",
+            500
+        )
+
+
+# --------------------------------------------------
+# LABORATORY REQUESTS
+# --------------------------------------------------
+
+@laboratory_bp.route(
+    "/requests",
+    methods=["GET"]
+)
 @authentication_required
 @hospital_access_required
 @permission_required("laboratory.view")
 def list_requests():
     try:
-        patient_id = request.args.get("patient_id")
+        patient_id = _patient_access_id()
 
-        if is_patient():
-            patient_id = current_patient_id()
-
-            if not patient_id:
-                return failure(
-                    "Active patient registration is required.",
-                    403
-                )
+        if not is_patient():
+            patient_id = request.args.get("patient_id")
 
         records = LaboratoryService.list_requests(
             hospital_id=current_hospital(),
@@ -248,6 +317,10 @@ def create_request():
         )
 
 
+# --------------------------------------------------
+# RECORD LABORATORY RESULTS
+# --------------------------------------------------
+
 @laboratory_bp.route(
     "/requests/<request_id>/results",
     methods=["POST"]
@@ -293,6 +366,10 @@ def record_results(request_id):
         )
 
 
+# --------------------------------------------------
+# REVIEW LABORATORY RESULTS
+# --------------------------------------------------
+
 @laboratory_bp.route(
     "/requests/<request_id>/results/<result_id>/review",
     methods=["PATCH"]
@@ -309,7 +386,6 @@ def review_result(request_id, result_id):
             )
 
         data = request_data()
-
         decision = data.get("result_status")
 
         if not decision:
@@ -344,6 +420,10 @@ def review_result(request_id, result_id):
             500
         )
 
+
+# --------------------------------------------------
+# UPDATE REQUEST STATUS
+# --------------------------------------------------
 
 @laboratory_bp.route(
     "/requests/<request_id>/status",
@@ -394,6 +474,10 @@ def update_request_status(request_id):
             500
         )
 
+
+# --------------------------------------------------
+# GET RESULTS FOR ONE REQUEST
+# --------------------------------------------------
 
 @laboratory_bp.route(
     "/requests/<request_id>/results",
