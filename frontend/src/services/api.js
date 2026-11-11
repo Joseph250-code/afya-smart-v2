@@ -10,7 +10,6 @@ const API_URL = (
 const ACTIVE_HOSPITAL_STORAGE_KEY =
   "afya_smart_active_hospital_id";
 
-
 async function getAccessToken() {
   const {
     data: { session },
@@ -24,7 +23,6 @@ async function getAccessToken() {
   return session?.access_token || null;
 }
 
-
 function getStoredHospitalId() {
   try {
     return localStorage.getItem(
@@ -34,7 +32,6 @@ function getStoredHospitalId() {
     return null;
   }
 }
-
 
 function addHospitalContext(endpoint, hospitalId) {
   if (!hospitalId) {
@@ -76,7 +73,6 @@ function addHospitalContext(endpoint, hospitalId) {
     : updatedEndpoint;
 }
 
-
 export async function apiRequest(endpoint, options = {}) {
   const {
     hospitalId: requestedHospitalId,
@@ -99,11 +95,35 @@ export async function apiRequest(endpoint, options = {}) {
     ...fetchOptions.headers
   };
 
+  const requestOptions = { ...fetchOptions };
+  const requestBody = requestOptions.body;
+
   const isFormData =
     typeof FormData !== "undefined" &&
-    fetchOptions.body instanceof FormData;
+    requestBody instanceof FormData;
 
-  if (!isFormData) {
+  const isBinaryBody =
+    (typeof Blob !== "undefined" && requestBody instanceof Blob) ||
+    (typeof ArrayBuffer !== "undefined" && requestBody instanceof ArrayBuffer) ||
+    (typeof URLSearchParams !== "undefined" && requestBody instanceof URLSearchParams);
+
+  const isPlainObject =
+    requestBody !== null &&
+    typeof requestBody === "object" &&
+    !isFormData &&
+    !isBinaryBody &&
+    !ArrayBuffer.isView(requestBody);
+
+  // Service modules pass ordinary objects for JSON requests. fetch only
+  // accepts strings or BodyInit values, so serialize those objects here.
+  if (isPlainObject) {
+    requestOptions.body = JSON.stringify(requestBody);
+    headers["Content-Type"] =
+      headers["Content-Type"] || "application/json";
+  } else if (typeof requestBody === "string") {
+    headers["Content-Type"] =
+      headers["Content-Type"] || "application/json";
+  } else if (!isFormData && !isBinaryBody && requestBody !== undefined) {
     headers["Content-Type"] =
       headers["Content-Type"] || "application/json";
   }
@@ -115,12 +135,20 @@ export async function apiRequest(endpoint, options = {}) {
   const response = await fetch(
     `${API_URL}${requestEndpoint}`,
     {
-      ...fetchOptions,
+      ...requestOptions,
       headers
     }
   );
 
-  const result = await response.json().catch(() => ({}));
+  const contentType = response.headers.get("content-type") || "";
+  let result = {};
+
+  if (contentType.includes("application/json")) {
+    result = await response.json().catch(() => ({}));
+  } else if (response.status !== 204) {
+    const responseText = await response.text().catch(() => "");
+    result = responseText ? { message: responseText } : {};
+  }
 
   if (!response.ok) {
     throw new Error(
@@ -133,7 +161,6 @@ export async function apiRequest(endpoint, options = {}) {
 
   return result;
 }
-
 
 export const authApi = {
   login: async (credentials) => {
@@ -302,7 +329,6 @@ export const authApi = {
   }
 };
 
-
 export const hospitalApi = {
   memberships: () =>
     apiRequest("/api/hospitals/my-memberships"),
@@ -310,7 +336,6 @@ export const hospitalApi = {
   getMemberships: () =>
     apiRequest("/api/auth/memberships")
 };
-
 
 export const patientApi = {
   getPatients: (params = "") =>
@@ -331,7 +356,6 @@ export const patientApi = {
       body: JSON.stringify(data)
     })
 };
-
 
 export const appointmentApi = {
   getAppointments: (params = "") =>
@@ -361,7 +385,6 @@ export const appointmentApi = {
     )
 };
 
-
 export const doctorApi = {
   getDoctors: (params = "") =>
     apiRequest(`/api/doctors${params}`),
@@ -369,7 +392,6 @@ export const doctorApi = {
   getDoctor: (doctorId) =>
     apiRequest(`/api/doctors/${doctorId}`)
 };
-
 
 export const prescriptionApi = {
   getPrescriptions: (params = "") =>
@@ -391,7 +413,6 @@ export const prescriptionApi = {
     })
 };
 
-
 export const pharmacyApi = {
   getStock: (params = "") =>
     apiRequest(`/api/pharmacy/stock${params}`),
@@ -408,7 +429,6 @@ export const pharmacyApi = {
       }
     )
 };
-
 
 export const laboratoryApi = {
   getTests: (params = "") =>
@@ -429,7 +449,6 @@ export const laboratoryApi = {
       body: JSON.stringify(data)
     })
 };
-
 
 export const billingApi = {
   getInvoices: (params = "") =>
@@ -454,7 +473,6 @@ export const billingApi = {
     })
 };
 
-
 export const notificationApi = {
   getNotifications: (params = "") =>
     apiRequest(`/api/notifications${params}`),
@@ -467,7 +485,6 @@ export const notificationApi = {
       }
     )
 };
-
 
 export const hospitalAdminApi = {
   getHospital: (hospitalId) =>
@@ -500,7 +517,6 @@ export const hospitalAdminApi = {
       }
     )
 };
-
 
 export const platformAdminApi = {
   getHospitals: (params = "") =>
