@@ -34,6 +34,12 @@ class MedicalRecordService:
         "admin"
     }
 
+    PATIENT_ROLE_CODES = {
+        "patient",
+        "registered_patient",
+        "hospital_patient"
+    }
+
     STAFF_MEDICAL_PERMISSIONS = {
         "medical_records.view",
         "medical_records.create",
@@ -67,24 +73,28 @@ class MedicalRecordService:
         permissions=None
     ):
         """
-        Resolve access to medical records inside one hospital.
+        Resolve medical-record access within one hospital.
 
         Hospital administrators:
             All records in their active hospital.
 
         Doctors:
-            Records associated with their active doctor
-            membership IDs.
-
-        Other authorised hospital staff:
-            Hospital records when their active role has at
-            least one relevant medical-record permission.
+            Records associated with their active doctor memberships.
 
         Patients:
-            Their own active patient records only.
+            Only records associated with their own active
+            hospital-specific patient records.
 
-        This method intentionally does not query roles.scope.
-        The role lookup uses the roles.code column.
+        Other authorised hospital staff:
+            Hospital records when their active role has an
+            appropriate medical-record permission.
+
+        Unknown roles:
+            No access.
+
+        Patient roles are resolved before the general staff
+        permission fallback. A patient with medical_records.view
+        must never receive hospital-wide access.
         """
 
         client = MedicalRecordService._client()
@@ -92,12 +102,10 @@ class MedicalRecordService:
         if not hospital_id or not user_id:
             return MedicalRecordService._empty_scope()
 
-        permissions = set(
-            permissions or []
-        )
+        permissions = set(permissions or [])
 
         # -------------------------------------------------
-        # PATIENT ACCESS
+        # RESOLVE THE USER'S ACTIVE PATIENT RECORDS
         # -------------------------------------------------
         patient_response = (
             client.table("patients")
@@ -122,7 +130,7 @@ class MedicalRecordService:
         ]
 
         # -------------------------------------------------
-        # ACTIVE STAFF MEMBERSHIPS
+        # VALIDATE ACTIVE HOSPITAL MEMBERSHIPS
         # -------------------------------------------------
         active_memberships = [
             membership
@@ -163,10 +171,8 @@ class MedicalRecordService:
             return MedicalRecordService._empty_scope()
 
         # -------------------------------------------------
-        # ROLE RESOLUTION
+        # RESOLVE ROLE CODES
         # -------------------------------------------------
-        # Do not request "scope". Some deployments do not
-        # have that column in the roles table.
         role_response = (
             client.table("roles")
             .select("id, code")
@@ -193,12 +199,19 @@ class MedicalRecordService:
             for membership in active_memberships
         ]
 
+        resolved_role_codes = {
+            role_code
+            for _, role_code in membership_role_pairs
+            if role_code
+        }
+
         # -------------------------------------------------
         # HOSPITAL ADMINISTRATORS
         # -------------------------------------------------
-        is_hospital_admin = any(
-            role_code in MedicalRecordService.ADMIN_ROLE_CODES
-            for _, role_code in membership_role_pairs
+        is_hospital_admin = bool(
+            resolved_role_codes.intersection(
+                MedicalRecordService.ADMIN_ROLE_CODES
+            )
         )
 
         if is_hospital_admin:
@@ -228,15 +241,29 @@ class MedicalRecordService:
             }
 
         # -------------------------------------------------
-        # OTHER AUTHORISED STAFF
+        # PATIENTS
         # -------------------------------------------------
-        # Nurses and other hospital personnel can access
-        # records only when the permission middleware has
-        # verified that their active hospital role has an
-        # appropriate medical-record permission.
+        # IMPORTANT:
+        # A patient role must never fall through to the
+        # general staff permission branch below.
         #
-        # The route still checks the specific permission
-        # needed for each operation.
+        # Even if the patient has medical_records.view,
+        # their access remains limited to their own patient IDs.
+        if resolved_role_codes.intersection(
+            MedicalRecordService.PATIENT_ROLE_CODES
+        ):
+            if not patient_ids:
+                return MedicalRecordService._empty_scope()
+
+            return {
+                "scope": "patient",
+                "patient_ids": patient_ids,
+                "doctor_membership_ids": []
+            }
+
+        # -------------------------------------------------
+        # OTHER AUTHORISED HOSPITAL STAFF
+        # -------------------------------------------------
         if permissions.intersection(
             MedicalRecordService.STAFF_MEDICAL_PERMISSIONS
         ):
@@ -293,7 +320,8 @@ class MedicalRecordService:
             }
 
             return (
-                str(record.get("patient_id"))
+                bool(record.get("patient_id"))
+                and str(record.get("patient_id"))
                 in allowed_patient_ids
             )
 
@@ -633,8 +661,6 @@ class MedicalRecordService:
                 "Doctor role could not be verified"
             )
 
-        # Do not select roles.scope. The role code is sufficient
-        # to validate that this is a doctor membership.
         role_response = (
             client.table("roles")
             .select("code")
