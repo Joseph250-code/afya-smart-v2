@@ -12,17 +12,31 @@ CREATE TABLE IF NOT EXISTS public.appointments (
     appointment_date DATE NOT NULL,
     start_time TIME NOT NULL,
     end_time TIME NOT NULL,
+    proposed_start_time TIME,
+    proposed_end_time TIME,
     status TEXT NOT NULL DEFAULT 'pending',
     payment_status TEXT NOT NULL DEFAULT 'pending',
     payment_method TEXT,
     cancellation_reason TEXT,
     notes TEXT,
+    completed_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
     created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
     CONSTRAINT appointments_time_check
         CHECK (end_time > start_time),
+
+    CONSTRAINT appointments_proposed_time_check
+        CHECK (
+            (proposed_start_time IS NULL AND proposed_end_time IS NULL)
+            OR
+            (
+                proposed_start_time IS NOT NULL
+                AND proposed_end_time IS NOT NULL
+                AND proposed_end_time > proposed_start_time
+            )
+        ),
 
     CONSTRAINT appointments_status_check
         CHECK (
@@ -72,6 +86,35 @@ CREATE TABLE IF NOT EXISTS public.appointments (
         UNIQUE (hospital_id, appointment_number)
 );
 
+-- Add columns to installations where the appointments table
+-- was created by an earlier version of this migration.
+ALTER TABLE public.appointments
+    ADD COLUMN IF NOT EXISTS proposed_start_time TIME;
+
+ALTER TABLE public.appointments
+    ADD COLUMN IF NOT EXISTS proposed_end_time TIME;
+
+ALTER TABLE public.appointments
+    ADD COLUMN IF NOT EXISTS completed_by UUID
+        REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+-- Keep the appointment status constraint aligned with the
+-- service's supported statuses.
+ALTER TABLE public.appointments
+    DROP CONSTRAINT IF EXISTS appointments_status_check;
+
+ALTER TABLE public.appointments
+    ADD CONSTRAINT appointments_status_check
+    CHECK (
+        status IN (
+            'pending',
+            'confirmed',
+            'completed',
+            'cancelled',
+            'no_show'
+        )
+    );
+
 CREATE INDEX IF NOT EXISTS idx_appointments_hospital_date
     ON public.appointments(hospital_id, appointment_date);
 
@@ -116,3 +159,5 @@ END
 $$;
 
 ALTER TABLE public.appointments ENABLE ROW LEVEL SECURITY;
+
+NOTIFY pgrst, 'reload schema';
