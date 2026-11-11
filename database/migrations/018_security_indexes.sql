@@ -1,4 +1,15 @@
+
+-- ============================================================
+-- 018_security_indexes.sql
+-- Afya Smart V2
+-- Security and query performance indexes
+-- ============================================================
+
 BEGIN;
+
+-- ------------------------------------------------------------
+-- 1. Hospital membership indexes
+-- ------------------------------------------------------------
 
 CREATE INDEX IF NOT EXISTS idx_hospital_memberships_user_hospital_status
 ON public.hospital_memberships (
@@ -12,6 +23,11 @@ ON public.hospital_memberships (
     role_id
 );
 
+
+-- ------------------------------------------------------------
+-- 2. Role permission indexes
+-- ------------------------------------------------------------
+
 CREATE INDEX IF NOT EXISTS idx_role_permissions_role_permission
 ON public.role_permissions (
     role_id,
@@ -23,15 +39,30 @@ ON public.role_permissions (
     permission_id
 );
 
+
+-- ------------------------------------------------------------
+-- 3. Platform administrator indexes
+-- ------------------------------------------------------------
+
 CREATE INDEX IF NOT EXISTS idx_platform_admin_assignments_profile
 ON public.platform_admin_assignments (
     profile_id
 );
 
+
+-- ------------------------------------------------------------
+-- 4. Hospital status index
+-- ------------------------------------------------------------
+
 CREATE INDEX IF NOT EXISTS idx_hospitals_status
 ON public.hospitals (
     status
 );
+
+
+-- ------------------------------------------------------------
+-- 5. Audit log indexes
+-- ------------------------------------------------------------
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_hospital_created
 ON public.audit_logs (
@@ -52,3 +83,7 @@ ON public.audit_logs (
 );
 
 COMMIT;
+
+-- ============================================================
+-- END 018_security_indexes.sql
+-- ============================================================
