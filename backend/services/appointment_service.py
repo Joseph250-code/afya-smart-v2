@@ -20,10 +20,9 @@ class AppointmentService:
         "telemedicine",
     }
 
+    # These are the exact statuses allowed by appointments_status_check.
     VALID_STATUSES = {
         "pending",
-        "approved_awaiting_payment",
-        "reschedule_proposed",
         "confirmed",
         "completed",
         "cancelled",
@@ -237,7 +236,9 @@ class AppointmentService:
             raise ValueError("The configured appointment fee is invalid.")
 
         if fee.get("currency", "KES") != "KES":
-            raise ValueError("Appointment billing currently supports KES only.")
+            raise ValueError(
+                "Appointment billing currently supports KES only."
+            )
 
         return fee
 
@@ -264,7 +265,9 @@ class AppointmentService:
             )
             return True
         except Exception:
-            logger.exception("Appointment notification could not be created.")
+            logger.exception(
+                "Appointment notification could not be created."
+            )
             return False
 
     @staticmethod
@@ -291,7 +294,9 @@ class AppointmentService:
             data={
                 "event": event,
                 "appointment_id": appointment["id"],
-                "appointment_number": appointment.get("appointment_number"),
+                "appointment_number": appointment.get(
+                    "appointment_number"
+                ),
             },
         )
 
@@ -319,7 +324,9 @@ class AppointmentService:
             data={
                 "event": event,
                 "appointment_id": appointment["id"],
-                "appointment_number": appointment.get("appointment_number"),
+                "appointment_number": appointment.get(
+                    "appointment_number"
+                ),
             },
         )
 
@@ -347,16 +354,12 @@ class AppointmentService:
             .eq("appointment_date", appointment_date)
             .in_(
                 "status",
-                [
-                    "pending",
-                    "approved_awaiting_payment",
-                    "reschedule_proposed",
-                    "confirmed",
-                ],
+                ["pending", "confirmed"],
             )
         )
 
         response = query.execute()
+
         requested_start, requested_end = (
             AppointmentService._validate_time_range(
                 start_time, end_time
@@ -366,7 +369,8 @@ class AppointmentService:
         for existing in response.data or []:
             if (
                 exclude_appointment_id
-                and str(existing.get("id")) == str(exclude_appointment_id)
+                and str(existing.get("id"))
+                == str(exclude_appointment_id)
             ):
                 continue
 
@@ -382,8 +386,8 @@ class AppointmentService:
                 and requested_end > existing_start
             ):
                 raise ValueError(
-                    "The doctor already has an appointment request or booking "
-                    "during this time. Please choose another time."
+                    "The doctor already has an appointment request or "
+                    "booking during this time. Please choose another time."
                 )
 
     @staticmethod
@@ -405,9 +409,10 @@ class AppointmentService:
 
         if appointment_type == "emergency":
             raise ValueError(
-                "Emergency cases must be assessed immediately at the nearest "
-                "emergency department or by local emergency services. "
-                "Do not submit an emergency as a routine appointment request."
+                "Emergency cases must be assessed immediately at the "
+                "nearest emergency department or by local emergency "
+                "services. Do not submit an emergency as a routine "
+                "appointment request."
             )
 
         # Payment is selected only after the doctor approves the request.
@@ -441,7 +446,7 @@ class AppointmentService:
             doctor_membership_id, hospital_id
         )
 
-        # Confirm the hospital has configured a fee before accepting requests.
+        # Ensure the hospital has configured a fee before accepting requests.
         AppointmentService.get_service_fee(hospital_id, appointment_type)
 
         AppointmentService._check_doctor_time_conflict(
@@ -497,7 +502,9 @@ class AppointmentService:
 
         appointment = AppointmentService._single(response)
         if not appointment:
-            raise RuntimeError("Appointment request could not be created.")
+            raise RuntimeError(
+                "Appointment request could not be created."
+            )
 
         appointment["invoice"] = None
         appointment["amount_due"] = None
@@ -510,7 +517,8 @@ class AppointmentService:
             (
                 f"A patient has requested an appointment for "
                 f"{appointment['appointment_date']} from "
-                f"{appointment['start_time']} to {appointment['end_time']}."
+                f"{appointment['start_time']} to "
+                f"{appointment['end_time']}."
             ),
             "appointment_request_created",
         )
@@ -595,17 +603,16 @@ class AppointmentService:
             exclude_appointment_id=appointment_id,
         )
 
-        # Create or retrieve the configured-fee invoice before approval.
-        # The invoice remains unpaid until a verified payment is received.
+        # Create or retrieve the configured-fee invoice.
+        # Invoice creation does not settle or mark the invoice as paid.
         invoice = AppointmentService._create_or_get_appointment_invoice(
             appointment, hospital_id, approved_by
         )
 
-        # IMPORTANT:
-        # doctor_approved_at is not present in the current appointments
-        # database schema. Do not include it in this update.
+        # The database permits "confirmed", not "approved_awaiting_payment".
+        # Payment status remains pending until payment is actually verified.
         update_data = {
-            "status": "approved_awaiting_payment",
+            "status": "confirmed",
             "payment_status": "pending",
             "payment_method": None,
         }
@@ -637,7 +644,7 @@ class AppointmentService:
             "Your appointment has been approved",
             (
                 "Your doctor approved the appointment. "
-                "Choose a payment method to complete the booking."
+                "Choose a payment method to complete payment."
             ),
             "appointment_approved",
         )
@@ -677,12 +684,11 @@ class AppointmentService:
             exclude_appointment_id=appointment_id,
         )
 
+        # Keep status as pending because reschedule_proposed is not an
+        # allowed value in appointments_status_check.
         update_data = {
-            "status": "reschedule_proposed",
             "proposed_start_time": AppointmentService._format_time(start),
             "proposed_end_time": AppointmentService._format_time(end),
-            "reschedule_proposed_by": proposed_by,
-            "reschedule_proposed_at": AppointmentService._now(),
         }
 
         response = (
@@ -697,7 +703,9 @@ class AppointmentService:
 
         updated = AppointmentService._single(response)
         if not updated:
-            raise RuntimeError("The alternative time could not be saved.")
+            raise RuntimeError(
+                "The alternative time could not be saved."
+            )
 
         AppointmentService._notify_patient(
             updated,
@@ -727,16 +735,18 @@ class AppointmentService:
         ):
             raise ValueError("Appointment not found.")
 
-        if appointment.get("status") != "reschedule_proposed":
+        if appointment.get("status") != "pending":
             raise ValueError(
-                "There is no proposed time awaiting acceptance."
+                "There is no pending appointment awaiting time acceptance."
             )
 
         proposed_start = appointment.get("proposed_start_time")
         proposed_end = appointment.get("proposed_end_time")
 
         if not proposed_start or not proposed_end:
-            raise ValueError("The proposed appointment time is incomplete.")
+            raise ValueError(
+                "There is no complete proposed appointment time."
+            )
 
         AppointmentService._validate_time_range(
             proposed_start, proposed_end
@@ -751,10 +761,18 @@ class AppointmentService:
             exclude_appointment_id=appointment_id,
         )
 
+        # Patient acceptance of the doctor's proposed time confirms the
+        # appointment. Payment remains a separate, outstanding step.
+        invoice = AppointmentService._create_or_get_appointment_invoice(
+            appointment, hospital_id, accepted_by
+        )
+
         update_data = {
             "start_time": proposed_start,
             "end_time": proposed_end,
-            "status": "approved_awaiting_payment",
+            "status": "confirmed",
+            "payment_status": "pending",
+            "payment_method": None,
         }
 
         response = (
@@ -763,7 +781,8 @@ class AppointmentService:
             .update(update_data)
             .eq("id", appointment_id)
             .eq("hospital_id", hospital_id)
-            .eq("status", "reschedule_proposed")
+            .eq("patient_id", patient_id)
+            .eq("status", "pending")
             .execute()
         )
 
@@ -773,13 +792,18 @@ class AppointmentService:
                 "The proposed appointment time could not be accepted."
             )
 
-        updated["invoice"] = None
+        updated["invoice"] = invoice
+        updated["amount_due"] = invoice.get("balance_due")
+        updated["currency"] = invoice.get("currency", "KES")
 
         AppointmentService._notify_doctor(
             updated,
             hospital_id,
             "Patient accepted the proposed appointment time",
-            "The patient accepted your proposed appointment time.",
+            (
+                "The patient accepted your proposed appointment time. "
+                "The appointment is confirmed and payment is outstanding."
+            ),
             "appointment_reschedule_accepted",
         )
 
@@ -806,7 +830,8 @@ class AppointmentService:
         ):
             raise ValueError("Appointment not found.")
 
-        if appointment.get("status") != "approved_awaiting_payment":
+        # Doctor approval already changes status to confirmed.
+        if appointment.get("status") != "confirmed":
             raise ValueError(
                 "Payment method can only be selected after doctor approval."
             )
@@ -814,18 +839,16 @@ class AppointmentService:
         if appointment.get("payment_status") == "paid":
             raise ValueError("This appointment has already been paid.")
 
-        # Cash confirms the booking, but never settles the invoice.
-        # Electronic methods remain unconfirmed until verified provider
-        # callbacks establish successful payment.
-        new_status = (
-            "confirmed"
-            if payment_method == "cash"
-            else "approved_awaiting_payment"
-        )
+        if appointment.get("payment_method"):
+            raise ValueError(
+                "A payment method has already been selected for this appointment."
+            )
 
+        # Do not change appointment status when a payment method is selected.
+        # Cash is still outstanding until staff confirms physical receipt.
+        # M-Pesa/card remain unpaid until verified payment confirmation.
         update_data = {
             "payment_method": payment_method,
-            "status": new_status,
         }
 
         response = (
@@ -835,14 +858,16 @@ class AppointmentService:
             .eq("id", appointment_id)
             .eq("hospital_id", hospital_id)
             .eq("patient_id", patient_id)
-            .eq("status", "approved_awaiting_payment")
+            .eq("status", "confirmed")
+            .is_("payment_method", "null")
             .execute()
         )
 
         updated = AppointmentService._single(response)
         if not updated:
             raise RuntimeError(
-                "Payment method could not be saved. Refresh and try again."
+                "Payment method could not be saved. "
+                "Refresh and try again."
             )
 
         if payment_method == "cash":
@@ -852,7 +877,8 @@ class AppointmentService:
                 "Appointment confirmed: cash payment",
                 (
                     "The patient selected cash. The appointment is confirmed, "
-                    "but payment is still outstanding."
+                    "but payment is still outstanding until staff records "
+                    "the cash receipt."
                 ),
                 "appointment_confirmed_cash",
             )
@@ -873,7 +899,7 @@ class AppointmentService:
                 "Complete your appointment payment",
                 (
                     f"You selected {payment_method.upper()}. "
-                    "Complete payment to confirm your appointment."
+                    "Complete payment to confirm settlement of your invoice."
                 ),
                 "appointment_payment_method_selected",
             )
@@ -902,8 +928,6 @@ class AppointmentService:
 
         allowed_transitions = {
             "pending": {"cancelled"},
-            "approved_awaiting_payment": {"cancelled"},
-            "reschedule_proposed": {"cancelled"},
             "confirmed": {"completed", "cancelled", "no_show"},
             "completed": set(),
             "cancelled": set(),
@@ -935,12 +959,15 @@ class AppointmentService:
             .update(update_data)
             .eq("id", appointment_id)
             .eq("hospital_id", hospital_id)
+            .eq("status", current_status)
             .execute()
         )
 
         updated = AppointmentService._single(response)
         if not updated:
-            raise RuntimeError("Appointment status could not be updated.")
+            raise RuntimeError(
+                "Appointment status could not be updated."
+            )
 
         if new_status == "cancelled":
             AppointmentService._notify_patient(
