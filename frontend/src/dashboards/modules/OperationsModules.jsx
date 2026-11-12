@@ -30,9 +30,12 @@ const ENDPOINTS = {
   laboratoryResults: "/api/laboratory/results",
 
   invoices: "/api/billing/invoices",
-  payments: "/api/payments/history",
   myInvoices: "/api/billing/invoices/mine",
-  outstanding: "/api/billing/outstanding"
+  outstanding: "/api/billing/outstanding",
+
+  patients: "/api/patients/",
+  payments: "/api/payments/history",
+  paymentCreate: "/api/payments/"
 };
 
 /* =========================================================
@@ -76,7 +79,6 @@ function getRows(response, preferredKeys = []) {
     "requests",
     "prescriptions",
     "invoices",
-    "payments",
     "medicines",
     "stock",
     "batches",
@@ -89,16 +91,22 @@ function getRows(response, preferredKeys = []) {
     }
   }
 
-  if (Array.isArray(response?.data?.items)) {
-    return response.data.items;
+  const nested = response?.data;
+
+  if (Array.isArray(nested)) {
+    return nested;
   }
 
-  if (Array.isArray(response?.data?.results)) {
-    return response.data.results;
-  }
+  if (nested && typeof nested === "object") {
+    for (const key of keys) {
+      if (Array.isArray(nested[key])) {
+        return nested[key];
+      }
+    }
 
-  if (Array.isArray(response?.data?.records)) {
-    return response.data.records;
+    if (Array.isArray(nested.data)) {
+      return nested.data;
+    }
   }
 
   return [];
@@ -236,7 +244,7 @@ function Header({
       {action && (
         <button
           type="button"
-          className="secondary-button"
+          className="primary-button"
           onClick={onAction}
         >
           {action}
@@ -246,30 +254,77 @@ function Header({
   );
 }
 
-function Panel({
-  title,
-  children,
-  action,
-  onAction
+function Field({ label, children }) {
+  return (
+    <label className="module-field">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function FormActions({
+  onCancel,
+  submitting,
+  label
 }) {
   return (
-    <div className="module-panel">
-      <div className="module-panel-heading">
-        <h2>{title}</h2>
+    <div className="module-form-actions">
+      <button
+        type="button"
+        className="secondary-button"
+        onClick={onCancel}
+        disabled={submitting}
+      >
+        Cancel
+      </button>
 
-        {action && (
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={onAction}
-          >
-            {action}
-          </button>
-        )}
-      </div>
-
-      {children}
+      <button
+        type="submit"
+        className="primary-button"
+        disabled={submitting}
+      >
+        {submitting ? "Saving..." : label}
+      </button>
     </div>
+  );
+}
+
+function StatusPill({ value }) {
+  const normalized = normalizedStatus(value);
+
+  const colorClass = [
+    "completed",
+    "approved",
+    "paid",
+    "finalized",
+    "issued",
+    "dispensed",
+    "reviewed"
+  ].includes(normalized)
+    ? "status-success"
+    : [
+        "cancelled",
+        "rejected",
+        "failed",
+        "expired",
+        "overdue"
+      ].includes(normalized)
+      ? "status-danger"
+      : [
+          "pending",
+          "draft",
+          "processing",
+          "in_progress",
+          "partially_paid"
+        ].includes(normalized)
+        ? "status-warning"
+        : "status-neutral";
+
+  return (
+    <span className={`status-pill ${colorClass}`}>
+      {statusLabel(value)}
+    </span>
   );
 }
 
@@ -308,17 +363,9 @@ function StateMessage({
   return children;
 }
 
-function StatusPill({ value }) {
-  const status = normalizedStatus(value);
-
-  return (
-    <span
-      className={`status-pill status-${status}`}
-    >
-      {statusLabel(value)}
-    </span>
-  );
-}
+/* =========================================================
+   TABLE COMPONENT
+========================================================= */
 
 function Table({
   data = [],
@@ -370,52 +417,6 @@ function Table({
           )}
         </tbody>
       </table>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  children,
-  required = false
-}) {
-  return (
-    <label className="module-field">
-      <span>
-        {label}
-        {required && " *"}
-      </span>
-
-      {children}
-    </label>
-  );
-}
-
-function FormActions({
-  loading,
-  onCancel,
-  submitLabel = "Save"
-}) {
-  return (
-    <div className="module-form-actions">
-      {onCancel && (
-        <button
-          type="button"
-          className="secondary-button"
-          onClick={onCancel}
-          disabled={loading}
-        >
-          Cancel
-        </button>
-      )}
-
-      <button
-        type="submit"
-        className="primary-button"
-        disabled={loading}
-      >
-        {loading ? "Saving..." : submitLabel}
-      </button>
     </div>
   );
 }
@@ -599,10 +600,7 @@ export function PrescriptionsModule() {
               className="module-form"
               onSubmit={submitPrescription}
             >
-              <Field
-                label="Finalized medical record"
-                required
-              >
+              <Field label="Finalized medical record">
                 <select
                   name="medical_record_id"
                   value={form.medical_record_id}
@@ -658,7 +656,7 @@ export function PrescriptionsModule() {
                   <h3>Medication {index + 1}</h3>
 
                   <div className="module-form-grid">
-                    <Field label="Medicine name" required>
+                    <Field label="Medicine name">
                       <input
                         value={item.medicine_name}
                         onChange={(event) =>
@@ -685,7 +683,7 @@ export function PrescriptionsModule() {
                       />
                     </Field>
 
-                    <Field label="Dosage" required>
+                    <Field label="Dosage">
                       <input
                         value={item.dosage}
                         onChange={(event) =>
@@ -718,7 +716,7 @@ export function PrescriptionsModule() {
                       </select>
                     </Field>
 
-                    <Field label="Frequency" required>
+                    <Field label="Frequency">
                       <input
                         value={item.frequency}
                         onChange={(event) =>
@@ -732,7 +730,7 @@ export function PrescriptionsModule() {
                       />
                     </Field>
 
-                    <Field label="Duration (days)" required>
+                    <Field label="Duration (days)">
                       <input
                         type="number"
                         min="1"
@@ -748,7 +746,7 @@ export function PrescriptionsModule() {
                       />
                     </Field>
 
-                    <Field label="Quantity" required>
+                    <Field label="Quantity">
                       <input
                         type="number"
                         min="1"
@@ -804,9 +802,9 @@ export function PrescriptionsModule() {
               )}
 
               <FormActions
-                loading={saving}
+                submitting={saving}
                 onCancel={() => setFormOpen(false)}
-                submitLabel="Create prescription"
+                label="Create prescription"
               />
             </form>
           )}
@@ -1299,6 +1297,13 @@ export function BillingModule() {
   const isPatient =
     normalizedStatus(role) === "patient";
 
+  const isAdmin = [
+    "hospital_admin",
+    "hospital_administrator",
+    "admin",
+    "administrator"
+  ].includes(normalizedStatus(role));
+
   const invoiceEndpoint = isPatient
     ? ENDPOINTS.myInvoices
     : ENDPOINTS.invoices;
@@ -1314,18 +1319,35 @@ export function BillingModule() {
   );
 
   const paymentsResource = useRemoteList(
-    ENDPOINTS.payments,
-    ["payments"]
+    isPatient ? ENDPOINTS.myInvoices : ENDPOINTS.payments,
+    ["payments", "invoices"]
   );
 
-  const [activeTab, setActiveTab] =
-    useState("invoices");
+  const patientsResource = useRemoteList(
+    isPatient ? "/api/patients/mine" : ENDPOINTS.patients,
+    ["patients", "registrations"]
+  );
 
-  const [actionError, setActionError] =
-    useState("");
+  const [activeTab, setActiveTab] = useState("invoices");
+  const [actionError, setActionError] = useState("");
+  const [actionMessage, setActionMessage] = useState("");
+  const [actionLoading, setActionLoading] = useState("");
+  const [invoiceFormOpen, setInvoiceFormOpen] = useState(false);
+  const [invoiceSaving, setInvoiceSaving] = useState(false);
 
-  const [actionLoading, setActionLoading] =
-    useState("");
+  const [invoiceForm, setInvoiceForm] = useState({
+    patient_id: "",
+    description: "",
+    due_at: "",
+    tax_amount: "0",
+    item_description: "",
+    service_type: "other",
+    quantity: "1",
+    unit_price: ""
+  });
+
+  const [paymentPrompt, setPaymentPrompt] = useState(null);
+  const [phoneNumber, setPhoneNumber] = useState("");
 
   const current =
     activeTab === "invoices"
@@ -1342,6 +1364,116 @@ export function BillingModule() {
     ]);
   };
 
+  const updateInvoiceForm = (event) => {
+    const { name, value } = event.target;
+
+    setInvoiceForm((currentForm) => ({
+      ...currentForm,
+      [name]: value
+    }));
+  };
+
+  /* -------------------------------------------------------
+     CREATE INVOICE
+  ------------------------------------------------------- */
+
+  const createInvoice = async (event) => {
+    event.preventDefault();
+
+    setActionError("");
+    setActionMessage("");
+
+    if (!invoiceForm.patient_id) {
+      setActionError(
+        "Select a patient before creating the invoice."
+      );
+      return;
+    }
+
+    if (!invoiceForm.item_description.trim()) {
+      setActionError(
+        "Enter a description for the invoice item."
+      );
+      return;
+    }
+
+    const quantity = Number(invoiceForm.quantity);
+    const unitPrice = Number(invoiceForm.unit_price);
+    const taxAmount = Number(invoiceForm.tax_amount || 0);
+
+    if (
+      !Number.isFinite(quantity) ||
+      quantity <= 0 ||
+      !Number.isFinite(unitPrice) ||
+      unitPrice <= 0 ||
+      !Number.isFinite(taxAmount) ||
+      taxAmount < 0
+    ) {
+      setActionError(
+        "Enter valid quantity, unit price and tax amounts."
+      );
+      return;
+    }
+
+    setInvoiceSaving(true);
+
+    try {
+      const payload = {
+        patient_id: invoiceForm.patient_id,
+        description: invoiceForm.description.trim() || null,
+        due_at: invoiceForm.due_at
+          ? new Date(
+              `${invoiceForm.due_at}T23:59:00+03:00`
+            ).toISOString()
+          : null,
+        tax_amount: taxAmount,
+        items: [
+          {
+            service_type: invoiceForm.service_type,
+            description: invoiceForm.item_description.trim(),
+            quantity,
+            unit_price: unitPrice
+          }
+        ]
+      };
+
+      await apiRequest(ENDPOINTS.invoices, {
+        method: "POST",
+        body: payload
+      });
+
+      setInvoiceForm({
+        patient_id: "",
+        description: "",
+        due_at: "",
+        tax_amount: "0",
+        item_description: "",
+        service_type: "other",
+        quantity: "1",
+        unit_price: ""
+      });
+
+      setInvoiceFormOpen(false);
+
+      setActionMessage(
+        "Invoice created and issued successfully."
+      );
+
+      await refreshBilling();
+      setActiveTab("invoices");
+    } catch (err) {
+      setActionError(
+        getError(err, "Unable to create invoice.")
+      );
+    } finally {
+      setInvoiceSaving(false);
+    }
+  };
+
+  /* -------------------------------------------------------
+     CANCEL INVOICE
+  ------------------------------------------------------- */
+
   const cancelInvoice = async (invoice) => {
     if (!invoice?.id) return;
 
@@ -1350,38 +1482,32 @@ export function BillingModule() {
     );
 
     if (
-      ["paid", "cancelled", "fully_paid"].includes(
-        status
-      )
+      ["paid", "cancelled", "fully_paid"].includes(status)
     ) {
       return;
     }
 
     const confirmed = window.confirm(
-      `Cancel invoice ${
-        invoice.invoice_number || invoice.id
-      }?`
+      `Cancel invoice ${invoice.invoice_number || invoice.id}?`
     );
 
     if (!confirmed) return;
 
     setActionError("");
+    setActionMessage("");
     setActionLoading(`invoice:${invoice.id}`);
 
     try {
       await apiRequest(
-        `${ENDPOINTS.invoices}/${encodeURIComponent(
-          invoice.id
-        )}/cancel`,
+        `${ENDPOINTS.invoices}/${encodeURIComponent(invoice.id)}/cancel`,
         {
           method: "PATCH"
         }
       );
 
-      await Promise.all([
-        invoicesResource.load(),
-        outstandingResource.load()
-      ]);
+      setActionMessage("Invoice cancelled.");
+
+      await refreshBilling();
     } catch (err) {
       setActionError(
         getError(err, "Unable to cancel invoice.")
@@ -1391,10 +1517,186 @@ export function BillingModule() {
     }
   };
 
+  /* -------------------------------------------------------
+     CREATE OR REUSE PAYMENT RECORD
+  ------------------------------------------------------- */
+
+  const createPaymentForInvoice = async (
+    invoice,
+    method
+  ) => {
+    if (!invoice?.id) {
+      setActionError("Invoice ID is missing.");
+      return null;
+    }
+
+    const balance = Number(
+      invoice.balance_due ??
+      invoice.balance ??
+      invoice.outstanding_balance ??
+      invoice.remaining_balance ??
+      0
+    );
+
+    if (!Number.isFinite(balance) || balance <= 0) {
+      setActionError(
+        "This invoice has no outstanding balance."
+      );
+      return null;
+    }
+
+    const existing = paymentsResource.data.find(
+      (payment) =>
+        String(payment.invoice_id) === String(invoice.id) &&
+        normalizedStatus(payment.payment_method) === method &&
+        ["pending", "failed"].includes(
+          normalizedStatus(payment.payment_status)
+        )
+    );
+
+    if (existing) {
+      return existing;
+    }
+
+    const response = await apiRequest(
+      ENDPOINTS.paymentCreate,
+      {
+        method: "POST",
+        body: {
+          invoice_id: invoice.id,
+          payment_method: method,
+          amount: balance,
+          description:
+            invoice.description ||
+            invoice.invoice_number ||
+            "Invoice payment"
+        }
+      }
+    );
+
+    const created =
+      response?.data ||
+      response?.payment ||
+      response;
+
+    if (!created?.id) {
+      await paymentsResource.load();
+
+      throw new Error(
+        "Payment was created but its ID was not returned. Refresh payment records before prompting."
+      );
+    }
+
+    return created;
+  };
+
+  /* -------------------------------------------------------
+     M-PESA STK PUSH
+  ------------------------------------------------------- */
+
+  const openMpesaPrompt = (payment) => {
+    setActionError("");
+    setActionMessage("");
+
+    setPaymentPrompt(payment);
+
+    setPhoneNumber(
+      payment?.phone_number ||
+      payment?.metadata?.phone_number ||
+      ""
+    );
+  };
+
+  const promptMpesa = async (event) => {
+    event.preventDefault();
+
+    if (!paymentPrompt?.id) {
+      setActionError("Payment record is missing.");
+      return;
+    }
+
+    const phone = phoneNumber.replace(/\s+/g, "");
+
+    if (
+      !/^(?:254[17]\d{8}|0[17]\d{8}|[17]\d{8})$/.test(phone)
+    ) {
+      setActionError(
+        "Enter a valid Kenyan M-Pesa phone number."
+      );
+      return;
+    }
+
+    setActionError("");
+    setActionMessage("");
+
+    setActionLoading(`mpesa:${paymentPrompt.id}`);
+
+    try {
+      await apiRequest(
+        `/api/payments/${encodeURIComponent(paymentPrompt.id)}/mpesa/stk-push`,
+        {
+          method: "POST",
+          body: {
+            phone_number: phone
+          }
+        }
+      );
+
+      setPaymentPrompt(null);
+      setPhoneNumber("");
+
+      setActionMessage(
+        "M-Pesa payment prompt sent. The payment remains pending until Daraja confirms successful payment."
+      );
+
+      await refreshBilling();
+    } catch (err) {
+      setActionError(
+        getError(
+          err,
+          "Unable to send the M-Pesa payment prompt."
+        )
+      );
+    } finally {
+      setActionLoading("");
+    }
+  };
+
+  const startMpesaForInvoice = async (invoice) => {
+    setActionError("");
+    setActionMessage("");
+
+    setActionLoading(`create-mpesa:${invoice.id}`);
+
+    try {
+      const payment = await createPaymentForInvoice(
+        invoice,
+        "mpesa"
+      );
+
+      if (payment) {
+        openMpesaPrompt(payment);
+      }
+    } catch (err) {
+      setActionError(
+        getError(
+          err,
+          "Unable to prepare the M-Pesa payment."
+        )
+      );
+    } finally {
+      setActionLoading("");
+    }
+  };
+
+  /* -------------------------------------------------------
+     CONFIRM CASH PAYMENT
+  ------------------------------------------------------- */
+
   const confirmCashPayment = async (payment) => {
     if (!payment?.id) {
       setActionError(
-        "Payment ID is missing. Refresh the payment list."
+        "Payment ID is missing. Refresh payment records."
       );
       return;
     }
@@ -1421,18 +1723,20 @@ export function BillingModule() {
       normalizedStatus(payment.payment_status) !== "pending"
     ) {
       setActionError(
-        `This cash payment is ${statusLabel(payment.payment_status).toLowerCase()} and cannot be confirmed.`
+        "Only pending cash payments can be confirmed."
       );
       return;
     }
 
     const confirmed = window.confirm(
-      `Confirm that ${currencyLabel(payment.amount)} was physically received for this payment? This will settle the linked invoice.`
+      `Confirm that ${currencyLabel(payment.amount)} was physically received? This will settle the linked invoice.`
     );
 
     if (!confirmed) return;
 
     setActionError("");
+    setActionMessage("");
+
     setActionLoading(`cash:${payment.id}`);
 
     try {
@@ -1442,6 +1746,10 @@ export function BillingModule() {
           method: "POST",
           body: {}
         }
+      );
+
+      setActionMessage(
+        "Cash payment confirmed and invoice settlement updated."
       );
 
       await refreshBilling();
@@ -1457,16 +1765,528 @@ export function BillingModule() {
     }
   };
 
+  /* -------------------------------------------------------
+     RECORD CASH PAYMENT DIRECTLY FROM AN INVOICE
+  ------------------------------------------------------- */
+
+  const recordCashForInvoice = async (invoice) => {
+    setActionError("");
+    setActionMessage("");
+
+    setActionLoading(`create-cash:${invoice.id}`);
+
+    try {
+      const payment = await createPaymentForInvoice(
+        invoice,
+        "cash"
+      );
+
+      if (!payment?.id) {
+        throw new Error(
+          "Unable to create a cash payment record."
+        );
+      }
+
+      await apiRequest(
+        `/api/payments/${encodeURIComponent(payment.id)}/cash/confirm`,
+        {
+          method: "POST",
+          body: {}
+        }
+      );
+
+      setActionMessage(
+        "Cash receipt recorded and invoice balance settled."
+      );
+
+      await refreshBilling();
+    } catch (err) {
+      setActionError(
+        getError(
+          err,
+          "Unable to record and confirm the cash payment."
+        )
+      );
+    } finally {
+      setActionLoading("");
+    }
+  };
+
+  /* -------------------------------------------------------
+     INVOICE TABLE
+  ------------------------------------------------------- */
+
+  const invoiceColumns = [
+    {
+      key: "invoice_number",
+      label: "Invoice"
+    },
+    {
+      key: "patient",
+      label: "Patient",
+      render: (row) =>
+        patientLabel(row) ||
+        row.patient_number ||
+        "Patient"
+    },
+    {
+      key: "total_amount",
+      label: "Total",
+      render: (row) =>
+        currencyLabel(
+          row.total_amount ??
+          row.total ??
+          row.amount
+        )
+    },
+    {
+      key: "amount_paid",
+      label: "Paid",
+      render: (row) =>
+        currencyLabel(
+          row.amount_paid ??
+          row.paid_amount ??
+          0
+        )
+    },
+    {
+      key: "balance_due",
+      label: "Outstanding",
+      render: (row) =>
+        currencyLabel(
+          row.balance_due ??
+          row.balance ??
+          row.outstanding_balance ??
+          row.remaining_balance ??
+          0
+        )
+    },
+    {
+      key: "invoice_status",
+      label: "Status",
+      render: (row) => (
+        <StatusPill
+          value={
+            row.invoice_status ||
+            row.payment_status ||
+            row.status
+          }
+        />
+      )
+    },
+    {
+      key: "due_at",
+      label: "Due date",
+      render: (row) =>
+        dateLabel(row.due_at || row.due_date)
+    },
+
+    ...(isAdmin
+      ? [
+          {
+            key: "actions",
+            label: "Actions",
+            render: (row) => {
+              const status = normalizedStatus(
+                row.invoice_status || row.status
+              );
+
+              const balance = Number(
+                row.balance_due ??
+                row.balance ??
+                0
+              );
+
+              if (
+                ["paid", "cancelled", "fully_paid"].includes(status)
+              ) {
+                return "—";
+              }
+
+              return (
+                <div className="module-actions">
+                  {balance > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        className="primary-button small-button"
+                        disabled={Boolean(actionLoading)}
+                        onClick={() =>
+                          startMpesaForInvoice(row)
+                        }
+                      >
+                        {actionLoading === `create-mpesa:${row.id}`
+                          ? "Preparing..."
+                          : "Prompt M-Pesa"}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="secondary-button small-button"
+                        disabled={Boolean(actionLoading)}
+                        onClick={() =>
+                          recordCashForInvoice(row)
+                        }
+                      >
+                        {actionLoading === `create-cash:${row.id}`
+                          ? "Recording..."
+                          : "Record cash received"}
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    className="secondary-button small-button"
+                    disabled={Boolean(actionLoading)}
+                    onClick={() =>
+                      cancelInvoice(row)
+                    }
+                  >
+                    Cancel invoice
+                  </button>
+                </div>
+              );
+            }
+          }
+        ]
+      : [])
+  ];
+
+  /* -------------------------------------------------------
+     PAYMENT RECORDS TABLE
+  ------------------------------------------------------- */
+
+  const paymentColumns = [
+    {
+      key: "created_at",
+      label: "Date",
+      render: (row) =>
+        dateLabel(row.created_at)
+    },
+    {
+      key: "patient",
+      label: "Patient",
+      render: (row) => {
+        const linkedPatient =
+          patientsResource.data.find(
+            (patient) =>
+              String(patient.profile_id) ===
+              String(row.patient_profile_id)
+          );
+
+        return (
+          row.patient_name ||
+          row.patient?.full_name ||
+          row.patient?.profile?.full_name ||
+          linkedPatient?.profile?.full_name ||
+          linkedPatient?.full_name ||
+          linkedPatient?.patient_number ||
+          row.patient_profile_id ||
+          "Patient"
+        );
+      }
+    },
+    {
+      key: "invoice_id",
+      label: "Invoice",
+      render: (row) => {
+        const linkedInvoice =
+          invoicesResource.data.find(
+            (invoice) =>
+              String(invoice.id) ===
+              String(row.invoice_id)
+          );
+
+        return (
+          row.invoice_number ||
+          row.invoice?.invoice_number ||
+          linkedInvoice?.invoice_number ||
+          row.invoice_id ||
+          "—"
+        );
+      }
+    },
+    {
+      key: "amount",
+      label: "Amount",
+      render: (row) =>
+        currencyLabel(row.amount)
+    },
+    {
+      key: "payment_method",
+      label: "Method",
+      render: (row) =>
+        statusLabel(row.payment_method)
+    },
+    {
+      key: "payment_status",
+      label: "Payment status",
+      render: (row) => (
+        <StatusPill
+          value={row.payment_status || "pending"}
+        />
+      )
+    },
+    {
+      key: "provider_reference",
+      label: "Reference",
+      render: (row) =>
+        row.provider_reference ||
+        row.mpesa_receipt_number ||
+        row.transaction_reference ||
+        "—"
+    },
+
+    ...(isAdmin
+      ? [
+          {
+            key: "actions",
+            label: "Actions",
+            render: (row) => {
+              const status = normalizedStatus(
+                row.payment_status
+              );
+
+              const method = normalizedStatus(
+                row.payment_method
+              );
+
+              if (
+                method === "cash" &&
+                status === "pending"
+              ) {
+                return (
+                  <button
+                    type="button"
+                    className="primary-button small-button"
+                    disabled={Boolean(actionLoading)}
+                    onClick={() =>
+                      confirmCashPayment(row)
+                    }
+                  >
+                    {actionLoading === `cash:${row.id}`
+                      ? "Confirming..."
+                      : "Confirm cash"}
+                  </button>
+                );
+              }
+
+              if (
+                method === "mpesa" &&
+                ["pending", "failed"].includes(status)
+              ) {
+                return (
+                  <button
+                    type="button"
+                    className="primary-button small-button"
+                    disabled={Boolean(actionLoading)}
+                    onClick={() =>
+                      openMpesaPrompt(row)
+                    }
+                  >
+                    Send M-Pesa prompt
+                  </button>
+                );
+              }
+
+              return "—";
+            }
+          }
+        ]
+      : [])
+  ];
+
+  /* -------------------------------------------------------
+     BILLING PAGE
+  ------------------------------------------------------- */
+
   return (
     <section className="module-page">
       <Header
         title="Billing"
         description={
           isPatient
-            ? "View your hospital invoices and outstanding balances."
-            : "Review invoices, outstanding balances and recorded payments."
+            ? "View your invoices, payments and outstanding balances."
+            : "Create invoices, follow up outstanding balances, prompt M-Pesa payments and confirm cash received."
         }
+        action="Refresh"
+        onAction={refreshBilling}
       />
+
+      {actionError && (
+        <p className="form-error">
+          {actionError}
+        </p>
+      )}
+
+      {actionMessage && (
+        <p className="module-help">
+          {actionMessage}
+        </p>
+      )}
+
+      {/* ADMIN ONLY: CREATE INVOICE */}
+
+      {isAdmin && (
+        <Panel
+          title="Create invoice"
+          action={invoiceFormOpen ? "Close" : "New invoice"}
+          onAction={() => {
+            setInvoiceFormOpen((open) => !open);
+            setActionError("");
+            setActionMessage("");
+          }}
+        >
+          {invoiceFormOpen && (
+            <form
+              className="module-form"
+              onSubmit={createInvoice}
+            >
+              <Field label="Patient">
+                <select
+                  name="patient_id"
+                  value={invoiceForm.patient_id}
+                  onChange={updateInvoiceForm}
+                  required
+                >
+                  <option value="">
+                    Select patient
+                  </option>
+
+                  {patientsResource.data.map((patient) => (
+                    <option
+                      key={patient.id}
+                      value={patient.id}
+                    >
+                      {patient.profile?.full_name ||
+                        patient.full_name ||
+                        patient.patient_name ||
+                        "Patient"}{" "}
+                      ({patient.patient_number || patient.id})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              <Field label="Invoice description">
+                <input
+                  name="description"
+                  value={invoiceForm.description}
+                  onChange={updateInvoiceForm}
+                  placeholder="e.g. Consultation and laboratory services"
+                />
+              </Field>
+
+              <div className="module-form-grid">
+                <Field label="Invoice item">
+                  <input
+                    name="item_description"
+                    value={invoiceForm.item_description}
+                    onChange={updateInvoiceForm}
+                    placeholder="e.g. General consultation"
+                    required
+                  />
+                </Field>
+
+                <Field label="Service type">
+                  <select
+                    name="service_type"
+                    value={invoiceForm.service_type}
+                    onChange={updateInvoiceForm}
+                  >
+                    <option value="appointment">
+                      Appointment
+                    </option>
+                    <option value="consultation">
+                      Consultation
+                    </option>
+                    <option value="laboratory">
+                      Laboratory
+                    </option>
+                    <option value="prescription">
+                      Prescription
+                    </option>
+                    <option value="pharmacy">
+                      Pharmacy
+                    </option>
+                    <option value="other">
+                      Other
+                    </option>
+                  </select>
+                </Field>
+
+                <Field label="Quantity">
+                  <input
+                    type="number"
+                    name="quantity"
+                    min="0.01"
+                    step="0.01"
+                    value={invoiceForm.quantity}
+                    onChange={updateInvoiceForm}
+                    required
+                  />
+                </Field>
+
+                <Field label="Unit price (KES)">
+                  <input
+                    type="number"
+                    name="unit_price"
+                    min="0.01"
+                    step="0.01"
+                    value={invoiceForm.unit_price}
+                    onChange={updateInvoiceForm}
+                    required
+                  />
+                </Field>
+
+                <Field label="Tax amount (KES)">
+                  <input
+                    type="number"
+                    name="tax_amount"
+                    min="0"
+                    step="0.01"
+                    value={invoiceForm.tax_amount}
+                    onChange={updateInvoiceForm}
+                  />
+                </Field>
+
+                <Field label="Due date">
+                  <input
+                    type="date"
+                    name="due_at"
+                    min={localDate()}
+                    value={invoiceForm.due_at}
+                    onChange={updateInvoiceForm}
+                  />
+                </Field>
+              </div>
+
+              {patientsResource.loading && (
+                <p className="module-help">
+                  Loading patients...
+                </p>
+              )}
+
+              {patientsResource.error && (
+                <p className="form-error">
+                  Could not load patients: {patientsResource.error}
+                </p>
+              )}
+
+              <FormActions
+                submitting={invoiceSaving}
+                onCancel={() =>
+                  setInvoiceFormOpen(false)
+                }
+                label="Create and issue invoice"
+              />
+            </form>
+          )}
+        </Panel>
+      )}
+
+      {/* BILLING TABS */}
 
       <div className="module-tabs">
         <button
@@ -1497,7 +2317,7 @@ export function BillingModule() {
           Outstanding balances
         </button>
 
-        {!isPatient && (
+        {isAdmin && (
           <button
             type="button"
             className={
@@ -1509,218 +2329,92 @@ export function BillingModule() {
               setActiveTab("payments")
             }
           >
-            Payments
+            Payment records
           </button>
         )}
       </div>
 
-      {actionError && (
-        <p className="form-error">
-          {actionError}
-        </p>
+      {/* M-PESA PROMPT FORM */}
+
+      {paymentPrompt && isAdmin && (
+        <Panel title="Send M-Pesa payment prompt">
+          <form
+            className="module-form"
+            onSubmit={promptMpesa}
+          >
+            <p>
+              Payment amount:{" "}
+              <strong>
+                {currencyLabel(paymentPrompt.amount)}
+              </strong>
+            </p>
+
+            <Field label="Patient M-Pesa phone number">
+              <input
+                type="tel"
+                value={phoneNumber}
+                onChange={(event) =>
+                  setPhoneNumber(event.target.value)
+                }
+                placeholder="07XXXXXXXX or 2547XXXXXXXX"
+                required
+              />
+            </Field>
+
+            <p className="module-help">
+              The payment will remain pending until the verified M-Pesa callback confirms success.
+            </p>
+
+            <FormActions
+              submitting={
+                actionLoading ===
+                `mpesa:${paymentPrompt.id}`
+              }
+              onCancel={() => {
+                setPaymentPrompt(null);
+                setPhoneNumber("");
+              }}
+              label="Send STK prompt"
+            />
+          </form>
+        </Panel>
       )}
+
+      {/* ACTIVE BILLING RECORDS */}
 
       <Panel
         title={
           activeTab === "invoices"
             ? "Invoice records"
             : activeTab === "outstanding"
-              ? "Outstanding balances"
-              : "Payment records"
+              ? "Patients with outstanding balances"
+              : "All payment records"
         }
         action="Refresh"
-        onAction={
-          activeTab === "invoices"
-            ? invoicesResource.load
-            : activeTab === "outstanding"
-              ? outstandingResource.load
-              : paymentsResource.load
-        }
+        onAction={current.load}
       >
         <StateMessage
           loading={current.loading}
           error={current.error}
           onRetry={current.load}
         >
-          {activeTab === "payments" ? (
+          {activeTab === "invoices" ? (
             <Table
-              data={paymentsResource.data}
-              emptyMessage="No payment records found."
-              columns={[
-                {
-                  key: "created_at",
-                  label: "Date",
-                  render: (row) => dateLabel(row.created_at)
-                },
-                {
-                  key: "patient",
-                  label: "Patient",
-                  render: patientLabel
-                },
-                {
-                  key: "amount",
-                  label: "Amount",
-                  render: (row) => currencyLabel(row.amount)
-                },
-                {
-                  key: "payment_method",
-                  label: "Method",
-                  render: (row) => statusLabel(row.payment_method)
-                },
-                {
-                  key: "payment_status",
-                  label: "Payment status",
-                  render: (row) => (
-                    <StatusPill value={row.payment_status || "pending"} />
-                  )
-                },
-                {
-                  key: "actions",
-                  label: "Actions",
-                  render: (row) => {
-                    const status = normalizedStatus(
-                      row.payment_status
-                    );
-
-                    const method = normalizedStatus(
-                      row.payment_method
-                    );
-
-                    const busy =
-                      actionLoading === `cash:${row.id}`;
-
-                    if (
-                      method !== "cash" ||
-                      status !== "pending"
-                    ) {
-                      return "—";
-                    }
-
-                    return (
-                      <button
-                        type="button"
-                        className="primary-button small-button"
-                        disabled={Boolean(actionLoading)}
-                        onClick={() =>
-                          confirmCashPayment(row)
-                        }
-                      >
-                        {busy
-                          ? "Confirming..."
-                          : "Confirm cash received"}
-                      </button>
-                    );
-                  }
-                }
-              ]}
+              data={invoicesResource.data}
+              emptyMessage="No invoices found."
+              columns={invoiceColumns}
+            />
+          ) : activeTab === "outstanding" ? (
+            <Table
+              data={outstandingResource.data}
+              emptyMessage="No patients currently have outstanding balances."
+              columns={invoiceColumns}
             />
           ) : (
             <Table
-              data={
-                activeTab === "invoices"
-                  ? invoicesResource.data
-                  : outstandingResource.data
-              }
-              emptyMessage={
-                activeTab === "invoices"
-                  ? "No invoices found."
-                  : "No outstanding balances found."
-              }
-              columns={[
-                {
-                  key: "invoice_number",
-                  label: "Invoice"
-                },
-                {
-                  key: "patient",
-                  label: "Patient",
-                  render: patientLabel
-                },
-                {
-                  key: "total_amount",
-                  label: "Total",
-                  render: (row) =>
-                    currencyLabel(
-                      row.total_amount ??
-                      row.total ??
-                      row.amount
-                    )
-                },
-                {
-                  key: "amount_paid",
-                  label: "Paid",
-                  render: (row) =>
-                    currencyLabel(
-                      row.amount_paid ??
-                      row.paid_amount ??
-                      0
-                    )
-                },
-                {
-                  key: "balance",
-                  label: "Outstanding",
-                  render: (row) =>
-                    currencyLabel(
-                      row.balance ??
-                      row.outstanding_balance ??
-                      row.remaining_balance ??
-                      0
-                    )
-                },
-                {
-                  key: "invoice_status",
-                  label: "Status",
-                  render: (row) => (
-                    <StatusPill
-                      value={
-                        row.invoice_status ||
-                        row.payment_status ||
-                        row.status
-                      }
-                    />
-                  )
-                },
-                {
-                  key: "due_date",
-                  label: "Due date",
-                  render: (row) =>
-                    dateLabel(row.due_date)
-                },
-                {
-                  key: "actions",
-                  label: "Actions",
-                  render: (row) => {
-                    if (isPatient) return "—";
-
-                    const status = normalizedStatus(
-                      row.invoice_status || row.status
-                    );
-
-                    if (
-                      ["paid", "cancelled", "fully_paid"].includes(
-                        status
-                      )
-                    ) {
-                      return "—";
-                    }
-
-                    return (
-                      <button
-                        type="button"
-                        className="secondary-button small-button"
-                        disabled={Boolean(actionLoading)}
-                        onClick={() =>
-                          cancelInvoice(row)
-                        }
-                      >
-                        {actionLoading === `invoice:${row.id}`
-                          ? "Cancelling..."
-                          : "Cancel invoice"}
-                      </button>
-                    );
-                  }
-                }
-              ]}
+              data={paymentsResource.data}
+              emptyMessage="No payment records found."
+              columns={paymentColumns}
             />
           )}
         </StateMessage>
