@@ -65,7 +65,7 @@ def current_user():
 
 def is_patient_access():
     return (
-        getattr(g, "current_access_type", None)
+        str(getattr(g, "current_access_type", "")).strip().lower()
         == "patient"
     )
 
@@ -76,8 +76,7 @@ def has_hospital_financial_access():
     payment records.
 
     Patient access is always restricted to the current patient's
-    own payments, regardless of any permission accidentally
-    included in the request context.
+    own payments.
     """
 
     if is_patient_access():
@@ -162,6 +161,30 @@ def require_identity():
     return None
 
 
+def require_patient_identity():
+    """
+    Patient endpoints use authenticated patient access instead
+    of staff permission decorators.
+
+    This prevents staff-only permission checks from blocking
+    patients while ensuring that staff cannot use patient-only
+    endpoints as a substitute for their staff permissions.
+    """
+
+    identity_error = require_identity()
+
+    if identity_error:
+        return identity_error
+
+    if not is_patient_access():
+        return failure(
+            "This endpoint requires patient access.",
+            403,
+        )
+
+    return None
+
+
 def _payment_owned_by_current_user(payment):
     if not isinstance(payment, dict):
         return False
@@ -183,8 +206,8 @@ def _list_payments_for_current_access():
     user's access level.
 
     Hospital financial staff can view hospital-wide payments.
-    Patient access is always restricted to the authenticated
-    patient's own payment records.
+    Patient access is restricted to the authenticated patient's
+    own payment records.
     """
 
     identity_error = require_identity()
@@ -222,10 +245,9 @@ def _list_payments_for_current_access():
 @payment_bp.post("/mine")
 @authentication_required
 @hospital_access_required
-@permission_required("payments.initiate")
 def create_my_payment():
     try:
-        identity_error = require_identity()
+        identity_error = require_patient_identity()
 
         if identity_error:
             return identity_error
@@ -258,6 +280,8 @@ def create_my_payment():
 
         data["method"] = payment_method
         data["payment_method"] = payment_method
+
+        # Never accept a patient identity supplied by the browser.
         data["patient_profile_id"] = current_user()
 
         payment = PaymentService.create_payment(
@@ -299,10 +323,9 @@ def create_my_payment():
 @payment_bp.get("/mine")
 @authentication_required
 @hospital_access_required
-@permission_required("payments.view")
 def list_my_payments():
     try:
-        identity_error = require_identity()
+        identity_error = require_patient_identity()
 
         if identity_error:
             return identity_error
@@ -338,10 +361,9 @@ def list_my_payments():
 @payment_bp.get("/mine/<payment_id>")
 @authentication_required
 @hospital_access_required
-@permission_required("payments.view")
 def get_my_payment(payment_id):
     try:
-        identity_error = require_identity()
+        identity_error = require_patient_identity()
 
         if identity_error:
             return identity_error
@@ -385,10 +407,9 @@ def get_my_payment(payment_id):
 @payment_bp.post("/mine/<payment_id>/mpesa/stk-push")
 @authentication_required
 @hospital_access_required
-@permission_required("payments.initiate")
 def initiate_my_stk_push(payment_id):
     try:
-        identity_error = require_identity()
+        identity_error = require_patient_identity()
 
         if identity_error:
             return identity_error
@@ -400,6 +421,7 @@ def initiate_my_stk_push(payment_id):
             current_user(),
             payment_id,
             data.get("phone_number"),
+            initiated_by_staff=False,
         )
 
         return success(
@@ -462,11 +484,6 @@ def create_payment():
         )
 
 
-# Explicit history route.
-#
-# This endpoint must exist so that GET /history is not treated
-# as GET /<payment_id>, where "history" would be passed to the
-# payment service as though it were a UUID.
 @payment_bp.get("/history")
 @authentication_required
 @hospital_access_required
