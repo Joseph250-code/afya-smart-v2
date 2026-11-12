@@ -1,4 +1,3 @@
-
 import {
   useCallback,
   useEffect,
@@ -35,6 +34,7 @@ const ENDPOINTS = {
 
   patients: "/api/patients/",
   payments: "/api/payments/history",
+  myPayments: "/api/payments/mine",
   paymentCreate: "/api/payments/"
 };
 
@@ -1229,12 +1229,11 @@ export function BillingModule() {
   );
 
   /*
-   * Payment history is loaded from the payment history
-   * endpoint for both roles. The backend should scope
-   * patient results to the authenticated patient.
+   * Patients use their own payment endpoint.
+   * Staff retain the hospital payment history endpoint.
    */
   const paymentsResource = useRemoteList(
-    ENDPOINTS.payments,
+    isPatient ? ENDPOINTS.myPayments : ENDPOINTS.payments,
     ["payments"]
   );
 
@@ -1426,8 +1425,8 @@ export function BillingModule() {
   /* -------------------------------------------------------
      CREATE OR REUSE PAYMENT RECORD
 
-     Used by both patients and admins when initiating
-     an M-Pesa payment against an outstanding invoice.
+     Patients use the patient-owned payment endpoint.
+     Administrators continue using the staff endpoint.
 
      A failed payment is not treated as a successful
      payment and does not reduce the invoice balance.
@@ -1463,7 +1462,7 @@ export function BillingModule() {
     }
 
     const response = await apiRequest(
-      ENDPOINTS.paymentCreate,
+      isPatient ? ENDPOINTS.myPayments : ENDPOINTS.paymentCreate,
       {
         method: "POST",
         body: {
@@ -1518,6 +1517,9 @@ export function BillingModule() {
   /* -------------------------------------------------------
      SEND M-PESA STK PUSH
 
+     Patients use their patient-owned STK endpoint.
+     Administrators continue using the staff STK endpoint.
+
      The backend must verify the Daraja callback before
      settling the payment or changing invoice balances.
   ------------------------------------------------------- */
@@ -1548,8 +1550,12 @@ export function BillingModule() {
     setActionLoading(`mpesa:${paymentPrompt.id}`);
 
     try {
+      const stkEndpoint = isPatient
+        ? `${ENDPOINTS.myPayments}/${encodeURIComponent(paymentPrompt.id)}/mpesa/stk-push`
+        : `/api/payments/${encodeURIComponent(paymentPrompt.id)}/mpesa/stk-push`;
+
       await apiRequest(
-        `/api/payments/${encodeURIComponent(paymentPrompt.id)}/mpesa/stk-push`,
+        stkEndpoint,
         {
           method: "POST",
           body: {
@@ -1777,7 +1783,6 @@ export function BillingModule() {
     /*
      * PATIENT ACTIONS
      *
-     * This is the restored patient-side payment option.
      * Patients can only initiate M-Pesa for invoices
      * returned by their own invoices endpoint.
      */
