@@ -203,6 +203,18 @@ def _has_hospital_financial_access():
     } & set(permissions))
 
 
+def _has_patient_self_access():
+    """
+    A verified patient record can coexist with a staff membership.
+
+    The hospital middleware preserves both contexts, but marks the
+    request as staff when an active staff membership exists. This
+    helper checks the patient record itself so self-service billing
+    remains available without granting hospital-wide visibility.
+    """
+    return _current_patient() is not None
+
+
 def _require_invoice_read_access():
     """
     Patient access is limited to their own active hospital record.
@@ -394,7 +406,16 @@ def create_invoice():
 @hospital_access_required
 def list_invoices():
     try:
-        if _is_patient():
+        if (
+            _is_patient()
+            or (
+                _has_patient_self_access()
+                and not _has_hospital_financial_access()
+            )
+        ):
+            # Patient-only access remains scoped to the authenticated
+            # profile's patient record, even when the account also has
+            # a staff membership in this hospital.
             invoices = _patient_invoices()
         else:
             _require_invoice_read_access()
@@ -436,7 +457,10 @@ def list_invoices():
 @hospital_access_required
 def my_invoices():
     try:
-        if not _is_patient():
+        # This endpoint is always self-scoped. A valid patient record
+        # is sufficient, even if hospital middleware selected the
+        # account's separate staff context for this request.
+        if not _has_patient_self_access():
             return _error(
                 "This endpoint is reserved for patient accounts.",
                 403,
@@ -474,13 +498,16 @@ def my_invoices():
 @hospital_access_required
 def get_invoice(invoice_id):
     try:
-        if not _is_patient():
-            _require_invoice_read_access()
-        elif not _current_patient():
-            return _error(
-                "An active patient registration is required.",
-                403,
+        patient_self_access = (
+            _has_patient_self_access()
+            and (
+                _is_patient()
+                or not _has_hospital_financial_access()
             )
+        )
+
+        if not patient_self_access:
+            _require_invoice_read_access()
 
         invoice = BillingService.get_invoice(
             g.current_hospital_id,
@@ -493,7 +520,7 @@ def get_invoice(invoice_id):
                 404,
             )
 
-        if _is_patient():
+        if patient_self_access:
             if not _invoice_belongs_to_current_patient(invoice):
                 # Return the same response as a missing invoice so
                 # another patient's invoice cannot be discovered.
@@ -538,7 +565,15 @@ def get_invoice(invoice_id):
 @hospital_access_required
 def outstanding_balances():
     try:
-        if _is_patient():
+        if (
+            _is_patient()
+            or (
+                _has_patient_self_access()
+                and not _has_hospital_financial_access()
+            )
+        ):
+            # Without financial staff permission, a linked patient
+            # context can see only its own outstanding invoices.
             result = _outstanding_patient_invoices()
         else:
             _require_invoice_read_access()
