@@ -17,10 +17,8 @@ const ENDPOINTS = {
   invoices: "/api/billing/invoices",
   myInvoices: "/api/billing/invoices/mine",
   outstanding: "/api/billing/outstanding",
-  mpesa: "/api/payments/mpesa/stk-push",
   patientPayments: "/api/payments/mine",
-  paymentHistory: "/api/payments/history",
-  cashConfirmation: "/api/payments/cash/confirm"
+  paymentHistory: "/api/payments/history"
 };
 
 const STAFF_ADMIN_ROLES = ["hospital_admin", "hospital_administrator"];
@@ -1048,6 +1046,7 @@ export function BillingModule() {
   const [paymentError, setPaymentError] = useState("");
   const [paymentMessage, setPaymentMessage] = useState("");
   const [pendingPaymentIds, setPendingPaymentIds] = useState({});
+  const [pendingCashPaymentIds, setPendingCashPaymentIds] = useState({});
   const [form, setForm] = useState({
     patient_id: "",
     due_date: "",
@@ -1211,10 +1210,83 @@ export function BillingModule() {
           body: { phone_number: normalizedPhone }
         });
       } else {
-        await apiRequest(ENDPOINTS.mpesa, {
-          method: "POST",
-          body: { invoice_id: invoice.id, phone_number: normalizedPhone }
-        });
+        // Hospital staff create a payment against the selected invoice,
+        // then initiate STK Push against that payment's ID. This uses the
+        // existing staff payment endpoints and does not settle the invoice.
+        let paymentId = pendingPaymentIds[invoice.id];
+
+        if (paymentId) {
+          const previousAttempt = payments.find((item) =>
+            String(item.id || item.payment_id) === String(paymentId)
+          );
+          const previousStatus = normalizedStatus(
+            previousAttempt?.payment_status ||
+            previousAttempt?.status ||
+            previousAttempt?.transaction_status
+          );
+
+          if (["failed", "cancelled", "expired", "reversed"].includes(previousStatus)) {
+            paymentId = "";
+            setPendingPaymentIds((current) => {
+              const next = { ...current };
+              delete next[invoice.id];
+              return next;
+            });
+          }
+        }
+
+        if (!paymentId) {
+          const existingPendingPayment = payments.find((item) => {
+            const itemInvoiceId = item.invoice_id || item.invoice?.id;
+            const itemStatus = normalizedStatus(
+              item.payment_status || item.status
+            );
+
+            return (
+              String(itemInvoiceId) === String(invoice.id) &&
+              normalizedStatus(item.payment_method || item.method) === "mpesa" &&
+              ["pending", "processing"].includes(itemStatus)
+            );
+          });
+
+          paymentId = existingPendingPayment?.id ||
+            existingPendingPayment?.payment_id ||
+            "";
+        }
+
+        if (!paymentId) {
+          const paymentResponse = await apiRequest("/api/payments", {
+            method: "POST",
+            body: {
+              invoice_id: invoice.id,
+              payment_method: "mpesa"
+            }
+          });
+
+          const payment = getPayment(paymentResponse);
+          paymentId = payment?.id ||
+            payment?.payment_id ||
+            paymentResponse?.payment_id;
+
+          if (!paymentId) {
+            throw new Error(
+              "The payment record was not returned. Refresh billing before trying again."
+            );
+          }
+        }
+
+        setPendingPaymentIds((current) => ({
+          ...current,
+          [invoice.id]: paymentId
+        }));
+
+        await apiRequest(
+          `/api/payments/${encodeURIComponent(paymentId)}/mpesa/stk-push`,
+          {
+            method: "POST",
+            body: { phone_number: normalizedPhone }
+          }
+        );
       }
 
       setPaymentMessage("M-Pesa prompt submitted. The invoice remains outstanding until Afya Smart verifies a successful provider callback.");
@@ -1236,12 +1308,70 @@ export function BillingModule() {
     setPaymentMessage("");
     setPaymentBusyId(String(invoice.id));
     try {
-      // The server calculates the payable balance and records the receipt.
-      // The browser must not choose or modify the amount being settled.
-      await apiRequest(ENDPOINTS.cashConfirmation, {
-        method: "POST",
-        body: { invoice_id: invoice.id }
+      // Create or reuse a pending cash payment for this invoice. The backend
+      // calculates the amount; the browser never chooses the settlement value.
+      let paymentId = pendingCashPaymentIds[invoice.id];
+
+      if (!paymentId) {
+        const existingPendingCash = payments.find((item) => {
+          const itemInvoiceId = item.invoice_id || item.invoice?.id;
+          const itemStatus = normalizedStatus(
+            item.payment_status || item.status
+          );
+
+          return (
+            String(itemInvoiceId) === String(invoice.id) &&
+            normalizedStatus(item.payment_method || item.method) === "cash" &&
+            itemStatus === "pending"
+          );
+        });
+
+        paymentId = existingPendingCash?.id ||
+          existingPendingCash?.payment_id ||
+          "";
+      }
+
+      if (!paymentId) {
+        const paymentResponse = await apiRequest("/api/payments", {
+          method: "POST",
+          body: {
+            invoice_id: invoice.id,
+            payment_method: "cash"
+          }
+        });
+
+        const payment = getPayment(paymentResponse);
+        paymentId = payment?.id ||
+          payment?.payment_id ||
+          paymentResponse?.payment_id;
+
+        if (!paymentId) {
+          throw new Error(
+            "The cash payment record was not returned. Refresh billing before trying again."
+          );
+        }
+      }
+
+      setPendingCashPaymentIds((current) => ({
+        ...current,
+        [invoice.id]: paymentId
+      }));
+
+      // The backend route requires the payment ID in the URL.
+      await apiRequest(
+        `/api/payments/${encodeURIComponent(paymentId)}/cash/confirm`,
+        {
+          method: "POST",
+          body: {}
+        }
+      );
+
+      setPendingCashPaymentIds((current) => {
+        const next = { ...current };
+        delete next[invoice.id];
+        return next;
       });
+
       setPaymentMessage("Cash confirmation submitted. The invoice status will update after the server records the receipt.");
     } catch (err) {
       setPaymentError(getError(err, "Unable to confirm cash payment. The invoice balance has not been changed."));
@@ -1345,12 +1475,22 @@ export function BillingModule() {
             }
           ]} />
         </StateMessage>
-        {canPay && invoices.some((invoice) => getInvoiceBalance(invoice) > 0) && (
+        {(canPay || canManage) && invoices.some((invoice) => getInvoiceBalance(invoice) > 0) && (
           <div className="module-nested-form">
-            <Field label="M-Pesa phone number">
-              <input type="tel" value={paymentPhone} onChange={(event) => setPaymentPhone(event.target.value)} placeholder="0712345678 or 254712345678" autoComplete="tel" />
+            <Field label={canManage ? "Patient's M-Pesa phone number" : "M-Pesa phone number"}>
+              <input
+                type="tel"
+                value={paymentPhone}
+                onChange={(event) => setPaymentPhone(event.target.value)}
+                placeholder="0712345678 or 254712345678"
+                autoComplete="tel"
+                inputMode="tel"
+              />
             </Field>
-            <p className="module-help">Select M-Pesa on the invoice row after entering the number. A payment prompt is not proof of payment. Your balance changes only after a verified successful callback.</p>
+            <p className="module-help">
+              Select M-Pesa on the invoice row after entering the {canManage ? "patient's" : "your"} number.
+              A payment prompt is not proof of payment. The invoice balance changes only after a verified successful callback.
+            </p>
           </div>
         )}
       </Panel>
