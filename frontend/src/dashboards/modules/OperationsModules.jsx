@@ -30,6 +30,7 @@ const ENDPOINTS = {
   laboratoryResults: "/api/laboratory/results",
 
   invoices: "/api/billing/invoices",
+  payments: "/api/payments/history",
   myInvoices: "/api/billing/invoices/mine",
   outstanding: "/api/billing/outstanding"
 };
@@ -75,6 +76,7 @@ function getRows(response, preferredKeys = []) {
     "requests",
     "prescriptions",
     "invoices",
+    "payments",
     "medicines",
     "stock",
     "batches",
@@ -234,7 +236,7 @@ function Header({
       {action && (
         <button
           type="button"
-          className="primary-button"
+          className="secondary-button"
           onClick={onAction}
         >
           {action}
@@ -244,77 +246,30 @@ function Header({
   );
 }
 
-function Field({ label, children }) {
-  return (
-    <label className="module-field">
-      <span>{label}</span>
-      {children}
-    </label>
-  );
-}
-
-function FormActions({
-  onCancel,
-  submitting,
-  label
+function Panel({
+  title,
+  children,
+  action,
+  onAction
 }) {
   return (
-    <div className="module-form-actions">
-      <button
-        type="button"
-        className="secondary-button"
-        onClick={onCancel}
-        disabled={submitting}
-      >
-        Cancel
-      </button>
+    <div className="module-panel">
+      <div className="module-panel-heading">
+        <h2>{title}</h2>
 
-      <button
-        type="submit"
-        className="primary-button"
-        disabled={submitting}
-      >
-        {submitting ? "Saving..." : label}
-      </button>
+        {action && (
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={onAction}
+          >
+            {action}
+          </button>
+        )}
+      </div>
+
+      {children}
     </div>
-  );
-}
-
-function StatusPill({ value }) {
-  const normalized = normalizedStatus(value);
-
-  const colorClass = [
-    "completed",
-    "approved",
-    "paid",
-    "finalized",
-    "issued",
-    "dispensed",
-    "reviewed"
-  ].includes(normalized)
-    ? "status-success"
-    : [
-        "cancelled",
-        "rejected",
-        "failed",
-        "expired",
-        "overdue"
-      ].includes(normalized)
-      ? "status-danger"
-      : [
-          "pending",
-          "draft",
-          "processing",
-          "in_progress",
-          "partially_paid"
-        ].includes(normalized)
-        ? "status-warning"
-        : "status-neutral";
-
-  return (
-    <span className={`status-pill ${colorClass}`}>
-      {statusLabel(value)}
-    </span>
   );
 }
 
@@ -337,13 +292,15 @@ function StateMessage({
       <div className="module-state">
         <p className="form-error">{error}</p>
 
-        <button
-          type="button"
-          className="secondary-button"
-          onClick={onRetry}
-        >
-          Try again
-        </button>
+        {onRetry && (
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={onRetry}
+          >
+            Try again
+          </button>
+        )}
       </div>
     );
   }
@@ -351,46 +308,23 @@ function StateMessage({
   return children;
 }
 
-function Panel({
-  title,
-  action,
-  onAction,
-  children
-}) {
+function StatusPill({ value }) {
+  const status = normalizedStatus(value);
+
   return (
-    <section className="module-panel">
-      <div className="module-panel-heading">
-        <h2>{title}</h2>
-
-        {action && (
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={onAction}
-          >
-            {action}
-          </button>
-        )}
-      </div>
-
-      {children}
-    </section>
+    <span
+      className={`status-pill status-${status}`}
+    >
+      {statusLabel(value)}
+    </span>
   );
 }
 
 function Table({
-  data,
-  columns,
+  data = [],
+  columns = [],
   emptyMessage = "No records found."
 }) {
-  if (!data.length) {
-    return (
-      <div className="module-state">
-        {emptyMessage}
-      </div>
-    );
-  }
-
   return (
     <div className="module-table-wrapper">
       <table className="module-table">
@@ -405,19 +339,83 @@ function Table({
         </thead>
 
         <tbody>
-          {data.map((row, index) => (
-            <tr key={row.id || index}>
-              {columns.map((column) => (
-                <td key={column.key}>
-                  {column.render
-                    ? column.render(row)
-                    : row?.[column.key] ?? "—"}
-                </td>
-              ))}
+          {data.length === 0 ? (
+            <tr>
+              <td
+                colSpan={columns.length || 1}
+                className="module-empty"
+              >
+                {emptyMessage}
+              </td>
             </tr>
-          ))}
+          ) : (
+            data.map((row, index) => (
+              <tr
+                key={
+                  row.id ||
+                  row.payment_id ||
+                  row.invoice_id ||
+                  index
+                }
+              >
+                {columns.map((column) => (
+                  <td key={column.key}>
+                    {column.render
+                      ? column.render(row)
+                      : row[column.key] ?? "—"}
+                  </td>
+                ))}
+              </tr>
+            ))
+          )}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  children,
+  required = false
+}) {
+  return (
+    <label className="module-field">
+      <span>
+        {label}
+        {required && " *"}
+      </span>
+
+      {children}
+    </label>
+  );
+}
+
+function FormActions({
+  loading,
+  onCancel,
+  submitLabel = "Save"
+}) {
+  return (
+    <div className="module-form-actions">
+      {onCancel && (
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={onCancel}
+          disabled={loading}
+        >
+          Cancel
+        </button>
+      )}
+
+      <button
+        type="submit"
+        className="primary-button"
+        disabled={loading}
+      >
+        {loading ? "Saving..." : submitLabel}
+      </button>
     </div>
   );
 }
@@ -427,9 +425,10 @@ function Table({
 ========================================================= */
 
 export function PrescriptionsModule() {
-  const { role, membership } = useAuth();
+  const { role } = useAuth();
 
-  const normalizedRole = normalizedStatus(role);
+  const isDoctor =
+    normalizedStatus(role) === "doctor";
 
   const prescriptionsResource = useRemoteList(
     ENDPOINTS.prescriptions,
@@ -438,239 +437,139 @@ export function PrescriptionsModule() {
 
   const recordsResource = useRemoteList(
     ENDPOINTS.medicalRecords,
-    ["medical_records"]
+    ["medical_records", "records"]
   );
 
-  const {
-    data: prescriptions,
-    loading,
-    error,
-    load
-  } = prescriptionsResource;
-
-  const {
-    data: medicalRecords,
-    loading: recordsLoading,
-    error: recordsError,
-    load: loadMedicalRecords
-  } = recordsResource;
-
   const [formOpen, setFormOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState("");
-  const [actionError, setActionError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
   const [form, setForm] = useState({
     medical_record_id: "",
-    clinical_instructions: "",
-    valid_until: ""
+    pharmacy_id: "",
+    notes: "",
+    items: [emptyMedicine()]
   });
-
-  const [items, setItems] = useState([
-    emptyMedicine()
-  ]);
-
-  const doctorMembershipId =
-    membership?.id ||
-    membership?.membership_id ||
-    membership?.hospital_membership_id ||
-    "";
-
-  const canCreate = normalizedRole === "doctor";
-  const canManage = canCreate;
 
   const finalizedRecords = useMemo(
     () =>
-      medicalRecords.filter((record) =>
-        normalizedStatus(
-          record.record_status || record.status
-        ) === "finalized"
+      recordsResource.data.filter(
+        (record) =>
+          normalizedStatus(record.record_status) === "finalized" &&
+          record.appointment_id
       ),
-    [medicalRecords]
-  );
-
-  const prescribableRecords = useMemo(
-    () =>
-      finalizedRecords.filter((record) =>
-        Boolean(record.appointment_id)
-      ),
-    [finalizedRecords]
-  );
-
-  const selectedRecord = prescribableRecords.find(
-    (record) =>
-      String(record.id) ===
-      String(form.medical_record_id)
+    [recordsResource.data]
   );
 
   const updateForm = (event) => {
+    const { name, value } = event.target;
+
     setForm((current) => ({
       ...current,
-      [event.target.name]: event.target.value
+      [name]: value
     }));
   };
 
-  const updateItem = (index, event) => {
-    setItems((current) =>
-      current.map((item, itemIndex) =>
+  const updateMedicine = (index, field, value) => {
+    setForm((current) => ({
+      ...current,
+      items: current.items.map((item, itemIndex) =>
         itemIndex === index
           ? {
               ...item,
-              [event.target.name]: event.target.value
+              [field]: value
             }
           : item
       )
-    );
+    }));
+  };
+
+  const addMedicine = () => {
+    setForm((current) => ({
+      ...current,
+      items: [
+        ...current.items,
+        emptyMedicine()
+      ]
+    }));
+  };
+
+  const removeMedicine = (index) => {
+    setForm((current) => ({
+      ...current,
+      items: current.items.filter(
+        (_, itemIndex) => itemIndex !== index
+      )
+    }));
   };
 
   const submitPrescription = async (event) => {
     event.preventDefault();
-    setFormError("");
 
-    if (!doctorMembershipId) {
-      setFormError(
-        "Your active hospital membership could not be identified. Refresh your session or contact the hospital administrator."
-      );
+    if (!form.medical_record_id) {
+      setError("Select a finalized medical record.");
       return;
     }
 
-    if (!selectedRecord) {
-      setFormError(
-        "Select a finalized medical record linked to an appointment before creating a prescription."
-      );
+    if (!form.items.length) {
+      setError("Add at least one medication.");
       return;
     }
 
-    if (!selectedRecord.patient_id) {
-      setFormError(
-        "The selected medical record does not contain a patient reference."
-      );
-      return;
-    }
-
-    if (!selectedRecord.appointment_id) {
-      setFormError(
-        "The selected medical record must be linked to an appointment."
-      );
-      return;
-    }
-
-    if (
-      items.some((item) =>
-        !item.medicine_name.trim() ||
-        !item.dosage.trim() ||
-        !item.frequency.trim() ||
-        !Number.isInteger(Number(item.duration_days)) ||
-        Number(item.duration_days) <= 0 ||
-        !Number.isFinite(Number(item.quantity)) ||
-        Number(item.quantity) <= 0
-      )
-    ) {
-      setFormError(
-        "Complete the medicine name, dosage, frequency, valid duration and quantity for every medicine."
-      );
-      return;
-    }
-
-    setSubmitting(true);
+    setError("");
+    setSaving(true);
 
     try {
+      const selectedRecord = finalizedRecords.find(
+        (record) =>
+          String(record.id) === String(form.medical_record_id)
+      );
+
+      if (!selectedRecord) {
+        throw new Error(
+          "The selected medical record is no longer available. Refresh and try again."
+        );
+      }
+
+      const payload = {
+        medical_record_id: form.medical_record_id,
+        patient_id: selectedRecord.patient_id,
+        appointment_id: selectedRecord.appointment_id,
+        pharmacy_id: form.pharmacy_id || null,
+        notes: form.notes,
+        items: form.items.map((item) => ({
+          medicine_name: item.medicine_name,
+          strength: item.strength,
+          dosage: item.dosage,
+          route: item.route,
+          frequency: item.frequency,
+          duration_days: Number(item.duration_days),
+          quantity: Number(item.quantity),
+          instructions: item.instructions
+        }))
+      };
+
       await apiRequest(ENDPOINTS.prescriptions, {
         method: "POST",
-        body: {
-          patient_id: selectedRecord.patient_id,
-          medical_record_id: form.medical_record_id,
-          doctor_membership_id: doctorMembershipId,
-          clinical_instructions:
-            form.clinical_instructions.trim() || null,
-          valid_until: form.valid_until || null,
-          items: items.map((item) => ({
-            medicine_name: item.medicine_name.trim(),
-            strength: item.strength.trim() || null,
-            dosage: item.dosage.trim(),
-            route: item.route,
-            frequency: item.frequency.trim(),
-            duration_days: Number(item.duration_days),
-            quantity: Number(item.quantity),
-            instructions:
-              item.instructions.trim() || null
-          }))
-        }
+        body: payload
       });
 
       setForm({
         medical_record_id: "",
-        clinical_instructions: "",
-        valid_until: ""
+        pharmacy_id: "",
+        notes: "",
+        items: [emptyMedicine()]
       });
 
-      setItems([emptyMedicine()]);
       setFormOpen(false);
 
-      await load();
+      await prescriptionsResource.load();
     } catch (err) {
-      setFormError(
+      setError(
         getError(err, "Unable to create prescription.")
       );
     } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const changePrescriptionStatus = async (
-    prescription,
-    action
-  ) => {
-    if (!prescription?.id) return;
-
-    setActionError("");
-
-    if (action === "issue") {
-      const confirmed = window.confirm(
-        `Issue prescription ${
-          prescription.prescription_number ||
-          prescription.id
-        }? It will become available to the pharmacy.`
-      );
-
-      if (!confirmed) return;
-    }
-
-    let reason;
-
-    if (action === "cancel") {
-      reason = window.prompt(
-        "Enter the reason for cancelling this prescription:"
-      );
-
-      if (!reason?.trim()) return;
-    }
-
-    try {
-      await apiRequest(
-        `${ENDPOINTS.prescriptions}${encodeURIComponent(
-          prescription.id
-        )}/${action}`,
-        {
-          method: "POST",
-          ...(reason
-            ? {
-                body: {
-                  reason: reason.trim()
-                }
-              }
-            : {})
-        }
-      );
-
-      await load();
-    } catch (err) {
-      setActionError(
-        getError(
-          err,
-          `Unable to ${action} prescription.`
-        )
-      );
+      setSaving(false);
     }
   };
 
@@ -678,311 +577,254 @@ export function PrescriptionsModule() {
     <section className="module-page">
       <Header
         title="Prescriptions"
-        description="Create prescriptions from finalized medical records linked to appointments, issue them and track their pharmacy status."
-        action={canCreate ? "New prescription" : null}
+        description="Create prescriptions from finalized medical records, issue them and track their pharmacy status."
+        action="Refresh"
         onAction={() => {
-          setFormError("");
-          setFormOpen((value) => !value);
-          loadMedicalRecords();
+          prescriptionsResource.load();
+          recordsResource.load();
         }}
       />
 
-      {formOpen && canCreate && (
-        <form
-          className="module-form"
-          onSubmit={submitPrescription}
+      {isDoctor && (
+        <Panel
+          title="New prescription"
+          action={formOpen ? "Close" : "Create prescription"}
+          onAction={() => {
+            setFormOpen((value) => !value);
+            setError("");
+          }}
         >
-          <h2>Create prescription</h2>
-
-          <Field label="Finalized medical record">
-            <select
-              name="medical_record_id"
-              value={form.medical_record_id}
-              onChange={updateForm}
-              required
-              disabled={recordsLoading}
+          {formOpen && (
+            <form
+              className="module-form"
+              onSubmit={submitPrescription}
             >
-              <option value="">
-                {recordsLoading
-                  ? "Loading medical records..."
-                  : "Select finalized medical record"}
-              </option>
-
-              {prescribableRecords.map((record) => (
-                <option
-                  key={record.id}
-                  value={record.id}
+              <Field
+                label="Finalized medical record"
+                required
+              >
+                <select
+                  name="medical_record_id"
+                  value={form.medical_record_id}
+                  onChange={updateForm}
+                  required
                 >
-                  {record.record_number || record.id}
-                  {" | "}
-                  {patientLabel(record)}
-                  {" | "}
-                  {dateLabel(record.created_at)}
-                </option>
-              ))}
-            </select>
-          </Field>
+                  <option value="">
+                    Select finalized medical record
+                  </option>
 
-          {recordsError && (
-            <p className="form-error">
-              {recordsError}
-            </p>
-          )}
+                  {finalizedRecords.map((record) => (
+                    <option
+                      key={record.id}
+                      value={record.id}
+                    >
+                      {patientLabel(record)} · {record.diagnosis || "Consultation"}
+                    </option>
+                  ))}
+                </select>
+              </Field>
 
-          {!recordsLoading &&
-            finalizedRecords.length === 0 && (
-              <p className="module-state">
-                No finalized medical records are available.
-                Complete and finalize a medical record before
-                prescribing.
-              </p>
-            )}
+              {recordsResource.loading ? (
+                <p>Loading medical records...</p>
+              ) : finalizedRecords.length === 0 ? (
+                <p className="module-help">
+                  No finalized medical records are available. Finalize a medical record linked to an appointment before prescribing.
+                </p>
+              ) : null}
 
-          {!recordsLoading &&
-            finalizedRecords.length > 0 &&
-            prescribableRecords.length === 0 && (
-              <p className="module-state">
-                Finalized medical records exist, but none is
-                linked to an appointment. Prescriptions require
-                a finalized record linked to the patient's
-                appointment.
-              </p>
-            )}
+              <Field label="Pharmacy ID">
+                <input
+                  name="pharmacy_id"
+                  value={form.pharmacy_id}
+                  onChange={updateForm}
+                  placeholder="Optional pharmacy ID"
+                />
+              </Field>
 
-          {selectedRecord && (
-            <div className="module-nested-form">
-              <p>
-                <strong>Patient:</strong>{" "}
-                {patientLabel(selectedRecord)}
-              </p>
+              <Field label="Prescription notes">
+                <textarea
+                  name="notes"
+                  value={form.notes}
+                  onChange={updateForm}
+                  rows={3}
+                />
+              </Field>
 
-              <p>
-                <strong>Medical record:</strong>{" "}
-                {selectedRecord.record_number ||
-                  selectedRecord.id}
-              </p>
+              {form.items.map((item, index) => (
+                <div
+                  className="module-panel"
+                  key={index}
+                >
+                  <h3>Medication {index + 1}</h3>
 
-              <p>
-                <strong>Appointment:</strong>{" "}
-                {selectedRecord.appointment_id}
-              </p>
-            </div>
-          )}
+                  <div className="module-form-grid">
+                    <Field label="Medicine name" required>
+                      <input
+                        value={item.medicine_name}
+                        onChange={(event) =>
+                          updateMedicine(
+                            index,
+                            "medicine_name",
+                            event.target.value
+                          )
+                        }
+                        required
+                      />
+                    </Field>
 
-          <Field label="Clinical instructions">
-            <textarea
-              name="clinical_instructions"
-              value={form.clinical_instructions}
-              onChange={updateForm}
-              rows="3"
-              placeholder="Additional instructions for the pharmacy or patient"
-            />
-          </Field>
+                    <Field label="Strength">
+                      <input
+                        value={item.strength}
+                        onChange={(event) =>
+                          updateMedicine(
+                            index,
+                            "strength",
+                            event.target.value
+                          )
+                        }
+                      />
+                    </Field>
 
-          <Field label="Prescription valid until">
-            <input
-              type="date"
-              name="valid_until"
-              value={form.valid_until}
-              min={localDate()}
-              onChange={updateForm}
-            />
-          </Field>
+                    <Field label="Dosage" required>
+                      <input
+                        value={item.dosage}
+                        onChange={(event) =>
+                          updateMedicine(
+                            index,
+                            "dosage",
+                            event.target.value
+                          )
+                        }
+                        required
+                      />
+                    </Field>
 
-          <div className="module-panel-heading">
-            <h2>Prescribed medicines</h2>
-
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() =>
-                setItems((current) => [
-                  ...current,
-                  emptyMedicine()
-                ])
-              }
-            >
-              Add medicine
-            </button>
-          </div>
-
-          {items.map((item, index) => (
-            <div
-              className="module-nested-form"
-              key={index}
-            >
-              <div className="module-panel-heading">
-                <h3>Medicine {index + 1}</h3>
-
-                {items.length > 1 && (
-                  <button
-                    type="button"
-                    className="text-button danger-text"
-                    onClick={() =>
-                      setItems((current) =>
-                        current.filter(
-                          (_, itemIndex) =>
-                            itemIndex !== index
-                        )
-                      )
-                    }
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-
-              <div className="module-form-grid">
-                <Field label="Medicine name">
-                  <input
-                    name="medicine_name"
-                    value={item.medicine_name}
-                    onChange={(event) =>
-                      updateItem(index, event)
-                    }
-                    required
-                  />
-                </Field>
-
-                <Field label="Strength">
-                  <input
-                    name="strength"
-                    value={item.strength}
-                    onChange={(event) =>
-                      updateItem(index, event)
-                    }
-                    placeholder="e.g. 500 mg"
-                  />
-                </Field>
-
-                <Field label="Dosage">
-                  <input
-                    name="dosage"
-                    value={item.dosage}
-                    onChange={(event) =>
-                      updateItem(index, event)
-                    }
-                    placeholder="e.g. 1 tablet"
-                    required
-                  />
-                </Field>
-
-                <Field label="Route">
-                  <select
-                    name="route"
-                    value={item.route}
-                    onChange={(event) =>
-                      updateItem(index, event)
-                    }
-                  >
-                    {[
-                      "oral",
-                      "topical",
-                      "intravenous",
-                      "intramuscular",
-                      "subcutaneous",
-                      "inhalation",
-                      "ophthalmic",
-                      "otic",
-                      "rectal",
-                      "other"
-                    ].map((route) => (
-                      <option
-                        key={route}
-                        value={route}
+                    <Field label="Route">
+                      <select
+                        value={item.route}
+                        onChange={(event) =>
+                          updateMedicine(
+                            index,
+                            "route",
+                            event.target.value
+                          )
+                        }
                       >
-                        {statusLabel(route)}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+                        <option value="oral">Oral</option>
+                        <option value="topical">Topical</option>
+                        <option value="injection">Injection</option>
+                        <option value="inhalation">Inhalation</option>
+                        <option value="other">Other</option>
+                      </select>
+                    </Field>
 
-                <Field label="Frequency">
-                  <input
-                    name="frequency"
-                    value={item.frequency}
-                    onChange={(event) =>
-                      updateItem(index, event)
-                    }
-                    placeholder="e.g. Twice daily"
-                    required
-                  />
-                </Field>
+                    <Field label="Frequency" required>
+                      <input
+                        value={item.frequency}
+                        onChange={(event) =>
+                          updateMedicine(
+                            index,
+                            "frequency",
+                            event.target.value
+                          )
+                        }
+                        required
+                      />
+                    </Field>
 
-                <Field label="Duration in days">
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    name="duration_days"
-                    value={item.duration_days}
-                    onChange={(event) =>
-                      updateItem(index, event)
-                    }
-                    required
-                  />
-                </Field>
+                    <Field label="Duration (days)" required>
+                      <input
+                        type="number"
+                        min="1"
+                        value={item.duration_days}
+                        onChange={(event) =>
+                          updateMedicine(
+                            index,
+                            "duration_days",
+                            event.target.value
+                          )
+                        }
+                        required
+                      />
+                    </Field>
 
-                <Field label="Quantity">
-                  <input
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    name="quantity"
-                    value={item.quantity}
-                    onChange={(event) =>
-                      updateItem(index, event)
-                    }
-                    required
-                  />
-                </Field>
+                    <Field label="Quantity" required>
+                      <input
+                        type="number"
+                        min="1"
+                        value={item.quantity}
+                        onChange={(event) =>
+                          updateMedicine(
+                            index,
+                            "quantity",
+                            event.target.value
+                          )
+                        }
+                        required
+                      />
+                    </Field>
 
-                <Field label="Patient instructions">
-                  <input
-                    name="instructions"
-                    value={item.instructions}
-                    onChange={(event) =>
-                      updateItem(index, event)
-                    }
-                    placeholder="e.g. Take after meals"
-                  />
-                </Field>
-              </div>
-            </div>
-          ))}
+                    <Field label="Instructions">
+                      <textarea
+                        value={item.instructions}
+                        onChange={(event) =>
+                          updateMedicine(
+                            index,
+                            "instructions",
+                            event.target.value
+                          )
+                        }
+                        rows={2}
+                      />
+                    </Field>
+                  </div>
 
-          {formError && (
-            <p className="form-error">
-              {formError}
-            </p>
+                  {form.items.length > 1 && (
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => removeMedicine(index)}
+                    >
+                      Remove medication
+                    </button>
+                  )}
+                </div>
+              ))}
+
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={addMedicine}
+              >
+                Add another medication
+              </button>
+
+              {error && (
+                <p className="form-error">{error}</p>
+              )}
+
+              <FormActions
+                loading={saving}
+                onCancel={() => setFormOpen(false)}
+                submitLabel="Create prescription"
+              />
+            </form>
           )}
-
-          <FormActions
-            onCancel={() => setFormOpen(false)}
-            submitting={submitting}
-            label="Create prescription"
-          />
-        </form>
-      )}
-
-      {actionError && (
-        <p className="form-error">
-          {actionError}
-        </p>
+        </Panel>
       )}
 
       <Panel
         title="Prescription records"
         action="Refresh"
-        onAction={load}
+        onAction={prescriptionsResource.load}
       >
         <StateMessage
-          loading={loading}
-          error={error}
-          onRetry={load}
+          loading={prescriptionsResource.loading}
+          error={prescriptionsResource.error}
+          onRetry={prescriptionsResource.load}
         >
           <Table
-            data={prescriptions}
+            data={prescriptionsResource.data}
             emptyMessage="No prescriptions found."
             columns={[
               {
@@ -997,80 +839,21 @@ export function PrescriptionsModule() {
               {
                 key: "created_at",
                 label: "Date",
-                render: (row) =>
-                  dateLabel(row.created_at)
+                render: (row) => dateLabel(row.created_at)
               },
               {
-                key: "prescription_status",
+                key: "status",
                 label: "Status",
                 render: (row) => (
-                  <StatusPill
-                    value={
-                      row.prescription_status ||
-                      row.status
-                    }
-                  />
+                  <StatusPill value={row.status || row.prescription_status} />
                 )
               },
               {
-                key: "dispensing_status",
+                key: "pharmacy_status",
                 label: "Pharmacy status",
                 render: (row) => (
-                  <StatusPill
-                    value={
-                      row.dispensing_status ||
-                      "pending"
-                    }
-                  />
+                  <StatusPill value={row.pharmacy_status || "pending"} />
                 )
-              },
-              {
-                key: "actions",
-                label: "Actions",
-                render: (row) => {
-                  const status = normalizedStatus(
-                    row.prescription_status ||
-                    row.status
-                  );
-
-                  if (!canManage) return "—";
-
-                  return (
-                    <div className="table-actions">
-                      {status === "draft" && (
-                        <button
-                          type="button"
-                          className="primary-button small-button"
-                          onClick={() =>
-                            changePrescriptionStatus(
-                              row,
-                              "issue"
-                            )
-                          }
-                        >
-                          Issue
-                        </button>
-                      )}
-
-                      {["draft", "issued"].includes(
-                        status
-                      ) && (
-                        <button
-                          type="button"
-                          className="secondary-button small-button"
-                          onClick={() =>
-                            changePrescriptionStatus(
-                              row,
-                              "cancel"
-                            )
-                          }
-                        >
-                          Cancel
-                        </button>
-                      )}
-                    </div>
-                  );
-                }
               }
             ]}
           />
@@ -1091,24 +874,29 @@ export function PharmacyModule() {
       ["medicines"]
     ),
 
+    suppliers: useRemoteList(
+      ENDPOINTS.pharmacySuppliers,
+      ["suppliers"]
+    ),
+
     stock: useRemoteList(
       ENDPOINTS.pharmacyStock,
-      ["stock", "stock_levels"]
+      ["stock", "items"]
     ),
 
     batches: useRemoteList(
       ENDPOINTS.pharmacyBatches,
-      ["batches", "stock_batches"]
+      ["batches"]
     ),
 
     movements: useRemoteList(
       ENDPOINTS.pharmacyMovements,
-      ["movements", "stock_movements"]
+      ["movements"]
     ),
 
     lowStock: useRemoteList(
       ENDPOINTS.pharmacyLowStock,
-      ["alerts", "low_stock"]
+      ["alerts", "items"]
     ),
 
     expiring: useRemoteList(
@@ -1119,308 +907,232 @@ export function PharmacyModule() {
     expired: useRemoteList(
       ENDPOINTS.pharmacyExpired,
       ["alerts", "batches"]
-    ),
-
-    suppliers: useRemoteList(
-      ENDPOINTS.pharmacySuppliers,
-      ["suppliers"]
     )
   };
 
-  const [activeTab, setActiveTab] = useState("stock");
+  const [activeTab, setActiveTab] =
+    useState("stock");
 
   const tabs = [
-    { id: "stock", label: "Stock levels" },
-    { id: "medicines", label: "Medicines" },
-    { id: "batches", label: "Stock batches" },
-    { id: "movements", label: "Movements" },
-    { id: "lowStock", label: "Low stock" },
-    { id: "expiring", label: "Expiring" },
-    { id: "expired", label: "Expired" },
-    { id: "suppliers", label: "Suppliers" }
+    ["stock", "Stock"],
+    ["medicines", "Medicines"],
+    ["batches", "Batches"],
+    ["suppliers", "Suppliers"],
+    ["movements", "Movements"],
+    ["lowStock", "Low stock"],
+    ["expiring", "Expiring"],
+    ["expired", "Expired"]
   ];
 
   const current = resources[activeTab];
 
-  const refreshAll = () => {
-    Object.values(resources).forEach(
-      (resource) => resource.load()
-    );
-  };
+  const columns = useMemo(() => {
+    if (activeTab === "medicines") {
+      return [
+        {
+          key: "medicine_name",
+          label: "Medicine",
+          render: (row) =>
+            row.medicine_name || row.name || "—"
+        },
+        {
+          key: "strength",
+          label: "Strength"
+        },
+        {
+          key: "dosage_form",
+          label: "Form"
+        },
+        {
+          key: "status",
+          label: "Status",
+          render: (row) => (
+            <StatusPill value={row.status || "active"} />
+          )
+        }
+      ];
+    }
 
-  const columnsByTab = {
-    stock: [
-      {
-        key: "medicine_name",
-        label: "Medicine",
-        render: (row) =>
-          row.medicine_name ||
-          row.medicine?.medicine_name ||
-          "—"
-      },
-      {
-        key: "quantity",
-        label: "Available quantity",
-        render: (row) =>
-          row.available_quantity ??
-          row.quantity ??
-          row.total_quantity ??
-          "—"
-      },
-      {
-        key: "reorder_level",
-        label: "Reorder level",
-        render: (row) =>
-          row.reorder_level ??
-          row.medicine?.reorder_level ??
-          "—"
-      },
-      {
-        key: "stock_status",
-        label: "Status",
-        render: (row) => (
-          <StatusPill
-            value={
-              row.stock_status ||
-              row.status ||
-              "available"
-            }
-          />
-        )
-      }
-    ],
+    if (activeTab === "suppliers") {
+      return [
+        {
+          key: "supplier_name",
+          label: "Supplier",
+          render: (row) =>
+            row.supplier_name || row.name || "—"
+        },
+        {
+          key: "phone",
+          label: "Phone"
+        },
+        {
+          key: "email",
+          label: "Email"
+        },
+        {
+          key: "status",
+          label: "Status",
+          render: (row) => (
+            <StatusPill value={row.status || "active"} />
+          )
+        }
+      ];
+    }
 
-    medicines: [
-      {
-        key: "medicine_code",
-        label: "Medicine code"
-      },
+    if (activeTab === "batches") {
+      return [
+        {
+          key: "batch_number",
+          label: "Batch"
+        },
+        {
+          key: "medicine_name",
+          label: "Medicine"
+        },
+        {
+          key: "quantity_remaining",
+          label: "Remaining"
+        },
+        {
+          key: "expiry_date",
+          label: "Expiry",
+          render: (row) => dateLabel(row.expiry_date)
+        },
+        {
+          key: "status",
+          label: "Status",
+          render: (row) => (
+            <StatusPill value={row.status || "available"} />
+          )
+        }
+      ];
+    }
+
+    if (activeTab === "movements") {
+      return [
+        {
+          key: "created_at",
+          label: "Date",
+          render: (row) => dateLabel(row.created_at)
+        },
+        {
+          key: "medicine_name",
+          label: "Medicine"
+        },
+        {
+          key: "movement_type",
+          label: "Movement",
+          render: (row) => statusLabel(row.movement_type)
+        },
+        {
+          key: "quantity",
+          label: "Quantity"
+        },
+        {
+          key: "reference",
+          label: "Reference"
+        }
+      ];
+    }
+
+    if (activeTab === "lowStock") {
+      return [
+        {
+          key: "medicine_name",
+          label: "Medicine"
+        },
+        {
+          key: "quantity_available",
+          label: "Available"
+        },
+        {
+          key: "reorder_level",
+          label: "Reorder level"
+        },
+        {
+          key: "status",
+          label: "Status",
+          render: () => (
+            <StatusPill value="low_stock" />
+          )
+        }
+      ];
+    }
+
+    if (
+      activeTab === "expiring" ||
+      activeTab === "expired"
+    ) {
+      return [
+        {
+          key: "batch_number",
+          label: "Batch"
+        },
+        {
+          key: "medicine_name",
+          label: "Medicine"
+        },
+        {
+          key: "expiry_date",
+          label: "Expiry",
+          render: (row) => dateLabel(row.expiry_date)
+        },
+        {
+          key: "quantity_remaining",
+          label: "Remaining"
+        }
+      ];
+    }
+
+    return [
       {
         key: "medicine_name",
         label: "Medicine"
       },
       {
-        key: "generic_name",
-        label: "Generic name"
-      },
-      {
-        key: "strength",
-        label: "Strength"
-      },
-      {
-        key: "dosage_form",
-        label: "Dosage form"
-      },
-      {
-        key: "is_active",
-        label: "Status",
-        render: (row) => (
-          <StatusPill
-            value={
-              row.is_active ? "active" : "inactive"
-            }
-          />
-        )
-      }
-    ],
-
-    batches: [
-      {
-        key: "batch_number",
-        label: "Batch number"
-      },
-      {
-        key: "medicine_name",
-        label: "Medicine",
-        render: (row) =>
-          row.medicine_name ||
-          row.medicine?.medicine_name ||
-          "—"
-      },
-      {
-        key: "quantity",
-        label: "Quantity",
-        render: (row) =>
-          row.remaining_quantity ??
-          row.quantity ??
-          "—"
-      },
-      {
-        key: "expiry_date",
-        label: "Expiry date",
-        render: (row) =>
-          dateLabel(row.expiry_date)
-      }
-    ],
-
-    movements: [
-      {
-        key: "movement_type",
-        label: "Movement",
-        render: (row) =>
-          statusLabel(
-            row.movement_type ||
-            row.movement ||
-            row.type
-          )
-      },
-      {
-        key: "medicine_name",
-        label: "Medicine",
-        render: (row) =>
-          row.medicine_name ||
-          row.medicine?.medicine_name ||
-          "—"
-      },
-      {
-        key: "quantity",
-        label: "Quantity"
-      },
-      {
-        key: "created_at",
-        label: "Date",
-        render: (row) =>
-          dateLabel(row.created_at)
-      }
-    ],
-
-    lowStock: [
-      {
-        key: "medicine_name",
-        label: "Medicine",
-        render: (row) =>
-          row.medicine_name ||
-          row.medicine?.medicine_name ||
-          "—"
-      },
-      {
-        key: "available_quantity",
-        label: "Available",
-        render: (row) =>
-          row.available_quantity ??
-          row.quantity ??
-          "—"
+        key: "quantity_available",
+        label: "Available"
       },
       {
         key: "reorder_level",
         label: "Reorder level"
-      }
-    ],
-
-    expiring: [
-      {
-        key: "batch_number",
-        label: "Batch"
       },
       {
-        key: "medicine_name",
-        label: "Medicine",
-        render: (row) =>
-          row.medicine_name ||
-          row.medicine?.medicine_name ||
-          "—"
-      },
-      {
-        key: "expiry_date",
-        label: "Expiry date",
-        render: (row) =>
-          dateLabel(row.expiry_date)
-      },
-      {
-        key: "remaining_quantity",
-        label: "Remaining quantity"
-      }
-    ],
-
-    expired: [
-      {
-        key: "batch_number",
-        label: "Batch"
-      },
-      {
-        key: "medicine_name",
-        label: "Medicine",
-        render: (row) =>
-          row.medicine_name ||
-          row.medicine?.medicine_name ||
-          "—"
-      },
-      {
-        key: "expiry_date",
-        label: "Expiry date",
-        render: (row) =>
-          dateLabel(row.expiry_date)
-      },
-      {
-        key: "remaining_quantity",
-        label: "Remaining quantity"
-      }
-    ],
-
-    suppliers: [
-      {
-        key: "supplier_name",
-        label: "Supplier"
-      },
-      {
-        key: "contact_person",
-        label: "Contact person"
-      },
-      {
-        key: "phone",
-        label: "Phone"
-      },
-      {
-        key: "email",
-        label: "Email"
-      },
-      {
-        key: "is_active",
+        key: "status",
         label: "Status",
         render: (row) => (
-          <StatusPill
-            value={
-              row.is_active ? "active" : "inactive"
-            }
-          />
+          <StatusPill value={row.status || "available"} />
         )
       }
-    ]
-  };
+    ];
+  }, [activeTab]);
 
   return (
     <section className="module-page">
       <Header
         title="Pharmacy"
-        description="Monitor hospital medicine inventory, stock batches, movements, suppliers and stock alerts."
-        action="Refresh all"
-        onAction={refreshAll}
+        description="Manage medicine inventory, stock batches, suppliers and stock movements."
       />
 
       <div className="module-tabs">
-        {tabs.map((tab) => (
+        {tabs.map(([key, label]) => (
           <button
+            key={key}
             type="button"
-            key={tab.id}
             className={
-              activeTab === tab.id
+              activeTab === key
                 ? "module-tab active"
                 : "module-tab"
             }
-            onClick={() =>
-              setActiveTab(tab.id)
-            }
+            onClick={() => setActiveTab(key)}
           >
-            {tab.label}
+            {label}
           </button>
         ))}
       </div>
 
       <Panel
-        title={
-          tabs.find((tab) => tab.id === activeTab)
-            ?.label || "Pharmacy records"
-        }
+        title={tabs.find(([key]) => key === activeTab)?.[1]}
         action="Refresh"
         onAction={current.load}
       >
@@ -1431,10 +1143,8 @@ export function PharmacyModule() {
         >
           <Table
             data={current.data}
-            columns={
-              columnsByTab[activeTab] || []
-            }
-            emptyMessage="No pharmacy records found for this section."
+            columns={columns}
+            emptyMessage="No records found in this section."
           />
         </StateMessage>
       </Panel>
@@ -1469,7 +1179,7 @@ export function LaboratoryModule() {
     <section className="module-page">
       <Header
         title="Laboratory"
-        description="Review laboratory requests and recorded test results for the active hospital."
+        description="Review laboratory requests and recorded test results."
       />
 
       <div className="module-tabs">
@@ -1480,9 +1190,7 @@ export function LaboratoryModule() {
               ? "module-tab active"
               : "module-tab"
           }
-          onClick={() =>
-            setActiveTab("requests")
-          }
+          onClick={() => setActiveTab("requests")}
         >
           Test requests
         </button>
@@ -1494,11 +1202,9 @@ export function LaboratoryModule() {
               ? "module-tab active"
               : "module-tab"
           }
-          onClick={() =>
-            setActiveTab("results")
-          }
+          onClick={() => setActiveTab("results")}
         >
-          Test results
+          Results
         </button>
       </div>
 
@@ -1516,100 +1222,67 @@ export function LaboratoryModule() {
           error={current.error}
           onRetry={current.load}
         >
-          {activeTab === "requests" ? (
-            <Table
-              data={requestsResource.data}
-              emptyMessage="No laboratory requests found."
-              columns={[
-                {
-                  key: "request_number",
-                  label: "Request"
-                },
-                {
-                  key: "patient",
-                  label: "Patient",
-                  render: patientLabel
-                },
-                {
-                  key: "test_name",
-                  label: "Test",
-                  render: (row) =>
-                    row.test_name ||
-                    row.test_type ||
-                    row.test?.name ||
-                    "—"
-                },
-                {
-                  key: "priority",
-                  label: "Priority",
-                  render: (row) => (
-                    <StatusPill
-                      value={row.priority || "normal"}
-                    />
-                  )
-                },
-                {
-                  key: "status",
-                  label: "Status",
-                  render: (row) => (
-                    <StatusPill
-                      value={row.status}
-                    />
-                  )
-                },
-                {
-                  key: "created_at",
-                  label: "Requested",
-                  render: (row) =>
-                    dateLabel(row.created_at)
-                }
-              ]}
-            />
-          ) : (
-            <Table
-              data={resultsResource.data}
-              emptyMessage="No laboratory results found."
-              columns={[
-                {
-                  key: "result_number",
-                  label: "Result"
-                },
-                {
-                  key: "patient",
-                  label: "Patient",
-                  render: patientLabel
-                },
-                {
-                  key: "test_name",
-                  label: "Test",
-                  render: (row) =>
-                    row.test_name ||
-                    row.test_type ||
-                    row.test?.name ||
-                    "—"
-                },
-                {
-                  key: "result_status",
-                  label: "Review status",
-                  render: (row) => (
-                    <StatusPill
-                      value={
-                        row.result_status ||
-                        row.review_status ||
-                        row.status
-                      }
-                    />
-                  )
-                },
-                {
-                  key: "created_at",
-                  label: "Date",
-                  render: (row) =>
-                    dateLabel(row.created_at)
-                }
-              ]}
-            />
-          )}
+          <Table
+            data={current.data}
+            emptyMessage="No laboratory records found."
+            columns={
+              activeTab === "requests"
+                ? [
+                    {
+                      key: "request_number",
+                      label: "Request"
+                    },
+                    {
+                      key: "patient",
+                      label: "Patient",
+                      render: patientLabel
+                    },
+                    {
+                      key: "test_name",
+                      label: "Test"
+                    },
+                    {
+                      key: "created_at",
+                      label: "Requested",
+                      render: (row) => dateLabel(row.created_at)
+                    },
+                    {
+                      key: "status",
+                      label: "Status",
+                      render: (row) => (
+                        <StatusPill value={row.status} />
+                      )
+                    }
+                  ]
+                : [
+                    {
+                      key: "result_number",
+                      label: "Result"
+                    },
+                    {
+                      key: "patient",
+                      label: "Patient",
+                      render: patientLabel
+                    },
+                    {
+                      key: "test_name",
+                      label: "Test"
+                    },
+                    {
+                      key: "result_status",
+                      label: "Result status",
+                      render: (row) => (
+                        <StatusPill value={row.result_status || row.status} />
+                      )
+                    },
+                    {
+                      key: "created_at",
+                      label: "Date",
+                      render: (row) => dateLabel(row.created_at)
+                    }
+                  ]
+            }
+          />
         </StateMessage>
       </Panel>
     </section>
@@ -1640,16 +1313,34 @@ export function BillingModule() {
     ["outstanding", "balances", "invoices"]
   );
 
+  const paymentsResource = useRemoteList(
+    ENDPOINTS.payments,
+    ["payments"]
+  );
+
   const [activeTab, setActiveTab] =
     useState("invoices");
 
   const [actionError, setActionError] =
     useState("");
 
+  const [actionLoading, setActionLoading] =
+    useState("");
+
   const current =
     activeTab === "invoices"
       ? invoicesResource
-      : outstandingResource;
+      : activeTab === "outstanding"
+        ? outstandingResource
+        : paymentsResource;
+
+  const refreshBilling = async () => {
+    await Promise.all([
+      invoicesResource.load(),
+      outstandingResource.load(),
+      paymentsResource.load()
+    ]);
+  };
 
   const cancelInvoice = async (invoice) => {
     if (!invoice?.id) return;
@@ -1675,6 +1366,7 @@ export function BillingModule() {
     if (!confirmed) return;
 
     setActionError("");
+    setActionLoading(`invoice:${invoice.id}`);
 
     try {
       await apiRequest(
@@ -1686,12 +1378,82 @@ export function BillingModule() {
         }
       );
 
-      await invoicesResource.load();
-      await outstandingResource.load();
+      await Promise.all([
+        invoicesResource.load(),
+        outstandingResource.load()
+      ]);
     } catch (err) {
       setActionError(
         getError(err, "Unable to cancel invoice.")
       );
+    } finally {
+      setActionLoading("");
+    }
+  };
+
+  const confirmCashPayment = async (payment) => {
+    if (!payment?.id) {
+      setActionError(
+        "Payment ID is missing. Refresh the payment list."
+      );
+      return;
+    }
+
+    if (
+      normalizedStatus(payment.payment_method) !== "cash"
+    ) {
+      setActionError(
+        "Only cash payments can be confirmed here."
+      );
+      return;
+    }
+
+    if (
+      normalizedStatus(payment.payment_status) === "paid"
+    ) {
+      setActionError(
+        "This payment has already been settled."
+      );
+      return;
+    }
+
+    if (
+      normalizedStatus(payment.payment_status) !== "pending"
+    ) {
+      setActionError(
+        `This cash payment is ${statusLabel(payment.payment_status).toLowerCase()} and cannot be confirmed.`
+      );
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Confirm that ${currencyLabel(payment.amount)} was physically received for this payment? This will settle the linked invoice.`
+    );
+
+    if (!confirmed) return;
+
+    setActionError("");
+    setActionLoading(`cash:${payment.id}`);
+
+    try {
+      await apiRequest(
+        `/api/payments/${encodeURIComponent(payment.id)}/cash/confirm`,
+        {
+          method: "POST",
+          body: {}
+        }
+      );
+
+      await refreshBilling();
+    } catch (err) {
+      setActionError(
+        getError(
+          err,
+          "Unable to confirm cash payment. The payment has not been marked as paid."
+        )
+      );
+    } finally {
+      setActionLoading("");
     }
   };
 
@@ -1702,7 +1464,7 @@ export function BillingModule() {
         description={
           isPatient
             ? "View your hospital invoices and outstanding balances."
-            : "Review hospital invoices and outstanding patient balances."
+            : "Review invoices, outstanding balances and recorded payments."
         }
       />
 
@@ -1734,6 +1496,22 @@ export function BillingModule() {
         >
           Outstanding balances
         </button>
+
+        {!isPatient && (
+          <button
+            type="button"
+            className={
+              activeTab === "payments"
+                ? "module-tab active"
+                : "module-tab"
+            }
+            onClick={() =>
+              setActiveTab("payments")
+            }
+          >
+            Payments
+          </button>
+        )}
       </div>
 
       {actionError && (
@@ -1746,120 +1524,205 @@ export function BillingModule() {
         title={
           activeTab === "invoices"
             ? "Invoice records"
-            : "Outstanding balances"
+            : activeTab === "outstanding"
+              ? "Outstanding balances"
+              : "Payment records"
         }
         action="Refresh"
-        onAction={current.load}
+        onAction={
+          activeTab === "invoices"
+            ? invoicesResource.load
+            : activeTab === "outstanding"
+              ? outstandingResource.load
+              : paymentsResource.load
+        }
       >
         <StateMessage
           loading={current.loading}
           error={current.error}
           onRetry={current.load}
         >
-          <Table
-            data={
-              activeTab === "invoices"
-                ? invoicesResource.data
-                : outstandingResource.data
-            }
-            emptyMessage={
-              activeTab === "invoices"
-                ? "No invoices found."
-                : "No outstanding balances found."
-            }
-            columns={[
-              {
-                key: "invoice_number",
-                label: "Invoice"
-              },
-              {
-                key: "patient",
-                label: "Patient",
-                render: patientLabel
-              },
-              {
-                key: "total_amount",
-                label: "Total",
-                render: (row) =>
-                  currencyLabel(
-                    row.total_amount ??
-                    row.total ??
-                    row.amount
+          {activeTab === "payments" ? (
+            <Table
+              data={paymentsResource.data}
+              emptyMessage="No payment records found."
+              columns={[
+                {
+                  key: "created_at",
+                  label: "Date",
+                  render: (row) => dateLabel(row.created_at)
+                },
+                {
+                  key: "patient",
+                  label: "Patient",
+                  render: patientLabel
+                },
+                {
+                  key: "amount",
+                  label: "Amount",
+                  render: (row) => currencyLabel(row.amount)
+                },
+                {
+                  key: "payment_method",
+                  label: "Method",
+                  render: (row) => statusLabel(row.payment_method)
+                },
+                {
+                  key: "payment_status",
+                  label: "Payment status",
+                  render: (row) => (
+                    <StatusPill value={row.payment_status || "pending"} />
                   )
-              },
-              {
-                key: "amount_paid",
-                label: "Paid",
-                render: (row) =>
-                  currencyLabel(
-                    row.amount_paid ??
-                    row.paid_amount ??
-                    0
-                  )
-              },
-              {
-                key: "balance",
-                label: "Outstanding",
-                render: (row) =>
-                  currencyLabel(
-                    row.balance ??
-                    row.outstanding_balance ??
-                    row.remaining_balance ??
-                    0
-                  )
-              },
-              {
-                key: "invoice_status",
-                label: "Status",
-                render: (row) => (
-                  <StatusPill
-                    value={
-                      row.invoice_status ||
-                      row.payment_status ||
-                      row.status
+                },
+                {
+                  key: "actions",
+                  label: "Actions",
+                  render: (row) => {
+                    const status = normalizedStatus(
+                      row.payment_status
+                    );
+
+                    const method = normalizedStatus(
+                      row.payment_method
+                    );
+
+                    const busy =
+                      actionLoading === `cash:${row.id}`;
+
+                    if (
+                      method !== "cash" ||
+                      status !== "pending"
+                    ) {
+                      return "—";
                     }
-                  />
-                )
-              },
-              {
-                key: "due_date",
-                label: "Due date",
-                render: (row) =>
-                  dateLabel(row.due_date)
-              },
-              {
-                key: "actions",
-                label: "Actions",
-                render: (row) => {
-                  if (isPatient) return "—";
 
-                  const status = normalizedStatus(
-                    row.invoice_status || row.status
-                  );
-
-                  if (
-                    ["paid", "cancelled", "fully_paid"].includes(
-                      status
-                    )
-                  ) {
-                    return "—";
+                    return (
+                      <button
+                        type="button"
+                        className="primary-button small-button"
+                        disabled={Boolean(actionLoading)}
+                        onClick={() =>
+                          confirmCashPayment(row)
+                        }
+                      >
+                        {busy
+                          ? "Confirming..."
+                          : "Confirm cash received"}
+                      </button>
+                    );
                   }
-
-                  return (
-                    <button
-                      type="button"
-                      className="secondary-button small-button"
-                      onClick={() =>
-                        cancelInvoice(row)
-                      }
-                    >
-                      Cancel invoice
-                    </button>
-                  );
                 }
+              ]}
+            />
+          ) : (
+            <Table
+              data={
+                activeTab === "invoices"
+                  ? invoicesResource.data
+                  : outstandingResource.data
               }
-            ]}
-          />
+              emptyMessage={
+                activeTab === "invoices"
+                  ? "No invoices found."
+                  : "No outstanding balances found."
+              }
+              columns={[
+                {
+                  key: "invoice_number",
+                  label: "Invoice"
+                },
+                {
+                  key: "patient",
+                  label: "Patient",
+                  render: patientLabel
+                },
+                {
+                  key: "total_amount",
+                  label: "Total",
+                  render: (row) =>
+                    currencyLabel(
+                      row.total_amount ??
+                      row.total ??
+                      row.amount
+                    )
+                },
+                {
+                  key: "amount_paid",
+                  label: "Paid",
+                  render: (row) =>
+                    currencyLabel(
+                      row.amount_paid ??
+                      row.paid_amount ??
+                      0
+                    )
+                },
+                {
+                  key: "balance",
+                  label: "Outstanding",
+                  render: (row) =>
+                    currencyLabel(
+                      row.balance ??
+                      row.outstanding_balance ??
+                      row.remaining_balance ??
+                      0
+                    )
+                },
+                {
+                  key: "invoice_status",
+                  label: "Status",
+                  render: (row) => (
+                    <StatusPill
+                      value={
+                        row.invoice_status ||
+                        row.payment_status ||
+                        row.status
+                      }
+                    />
+                  )
+                },
+                {
+                  key: "due_date",
+                  label: "Due date",
+                  render: (row) =>
+                    dateLabel(row.due_date)
+                },
+                {
+                  key: "actions",
+                  label: "Actions",
+                  render: (row) => {
+                    if (isPatient) return "—";
+
+                    const status = normalizedStatus(
+                      row.invoice_status || row.status
+                    );
+
+                    if (
+                      ["paid", "cancelled", "fully_paid"].includes(
+                        status
+                      )
+                    ) {
+                      return "—";
+                    }
+
+                    return (
+                      <button
+                        type="button"
+                        className="secondary-button small-button"
+                        disabled={Boolean(actionLoading)}
+                        onClick={() =>
+                          cancelInvoice(row)
+                        }
+                      >
+                        {actionLoading === `invoice:${row.id}`
+                          ? "Cancelling..."
+                          : "Cancel invoice"}
+                      </button>
+                    );
+                  }
+                }
+              ]}
+            />
+          )}
         </StateMessage>
       </Panel>
     </section>
