@@ -1908,7 +1908,6 @@ const canRequestTest =
   isDoctor;
 
 const canRecordResults =
-  isAdmin ||
   isLabTechnician;
   /* -------------------------------------------------------
      LABORATORY DATA
