@@ -52,7 +52,7 @@ function normalizedStatus(value) {
 function statusLabel(value) {
   return String(value || "pending")
     .replace(/_/g, " ")
-    .replace(/\b\w/g, (character) =>
+    .replace(/\b\w/g, character =>
       character.toUpperCase()
     );
 }
@@ -79,6 +79,7 @@ function getRows(response, preferredKeys = []) {
     "requests",
     "prescriptions",
     "invoices",
+    "payments",
     "medicines",
     "stock",
     "batches",
@@ -162,12 +163,61 @@ function localDate() {
   return `${year}-${month}-${day}`;
 }
 
-function extractInvoiceRows(response) {
-  return getRows(response, [
-    "invoices",
-    "outstanding",
-    "balances"
-  ]);
+/*
+ * Always calculate the outstanding amount from the
+ * available invoice fields when the API does not provide it.
+ */
+function invoiceBalance(invoice) {
+  const explicitBalance =
+    invoice?.balance_due ??
+    invoice?.balance ??
+    invoice?.outstanding_balance ??
+    invoice?.remaining_balance;
+
+  if (
+    explicitBalance !== undefined &&
+    explicitBalance !== null &&
+    explicitBalance !== ""
+  ) {
+    const amount = Number(explicitBalance);
+    return Number.isFinite(amount) ? Math.max(0, amount) : 0;
+  }
+
+  const total = Number(
+    invoice?.total_amount ??
+    invoice?.total ??
+    invoice?.amount ??
+    0
+  );
+
+  const paid = Number(
+    invoice?.amount_paid ??
+    invoice?.paid_amount ??
+    0
+  );
+
+  return Math.max(
+    0,
+    (Number.isFinite(total) ? total : 0) -
+    (Number.isFinite(paid) ? paid : 0)
+  );
+}
+
+function invoiceTotal(invoice) {
+  return Number(
+    invoice?.total_amount ??
+    invoice?.total ??
+    invoice?.amount ??
+    0
+  );
+}
+
+function invoicePaid(invoice) {
+  return Number(
+    invoice?.amount_paid ??
+    invoice?.paid_amount ??
+    0
+  );
 }
 
 function emptyMedicine() {
@@ -198,7 +248,6 @@ function useRemoteList(endpoint, preferredKeys = []) {
 
     try {
       const response = await apiRequest(endpoint);
-
       setData(getRows(response, preferredKeys));
     } catch (err) {
       setError(getError(err, "Unable to load records."));
@@ -253,7 +302,6 @@ function Panel({
     </section>
   );
 }
-
 
 function Header({
   title,
@@ -407,7 +455,7 @@ function Table({
       <table className="module-table">
         <thead>
           <tr>
-            {columns.map((column) => (
+            {columns.map(column => (
               <th key={column.key}>
                 {column.label}
               </th>
@@ -435,7 +483,7 @@ function Table({
                   index
                 }
               >
-                {columns.map((column) => (
+                {columns.map(column => (
                   <td key={column.key}>
                     {column.render
                       ? column.render(row)
@@ -484,49 +532,42 @@ export function PrescriptionsModule() {
 
   const finalizedRecords = useMemo(
     () =>
-      recordsResource.data.filter(
-        (record) =>
-          normalizedStatus(record.record_status) === "finalized" &&
-          record.appointment_id
+      recordsResource.data.filter(record =>
+        normalizedStatus(record.record_status) === "finalized" &&
+        record.appointment_id
       ),
     [recordsResource.data]
   );
 
-  const updateForm = (event) => {
+  const updateForm = event => {
     const { name, value } = event.target;
 
-    setForm((current) => ({
+    setForm(current => ({
       ...current,
       [name]: value
     }));
   };
 
   const updateMedicine = (index, field, value) => {
-    setForm((current) => ({
+    setForm(current => ({
       ...current,
       items: current.items.map((item, itemIndex) =>
         itemIndex === index
-          ? {
-              ...item,
-              [field]: value
-            }
+          ? { ...item, [field]: value }
           : item
       )
     }));
   };
 
   const addMedicine = () => {
-    setForm((current) => ({
+    setForm(current => ({
       ...current,
-      items: [
-        ...current.items,
-        emptyMedicine()
-      ]
+      items: [...current.items, emptyMedicine()]
     }));
   };
 
-  const removeMedicine = (index) => {
-    setForm((current) => ({
+  const removeMedicine = index => {
+    setForm(current => ({
       ...current,
       items: current.items.filter(
         (_, itemIndex) => itemIndex !== index
@@ -534,7 +575,7 @@ export function PrescriptionsModule() {
     }));
   };
 
-  const submitPrescription = async (event) => {
+  const submitPrescription = async event => {
     event.preventDefault();
 
     if (!form.medical_record_id) {
@@ -552,7 +593,7 @@ export function PrescriptionsModule() {
 
     try {
       const selectedRecord = finalizedRecords.find(
-        (record) =>
+        record =>
           String(record.id) === String(form.medical_record_id)
       );
 
@@ -568,7 +609,7 @@ export function PrescriptionsModule() {
         appointment_id: selectedRecord.appointment_id,
         pharmacy_id: form.pharmacy_id || null,
         notes: form.notes,
-        items: form.items.map((item) => ({
+        items: form.items.map(item => ({
           medicine_name: item.medicine_name,
           strength: item.strength,
           dosage: item.dosage,
@@ -596,9 +637,7 @@ export function PrescriptionsModule() {
 
       await prescriptionsResource.load();
     } catch (err) {
-      setError(
-        getError(err, "Unable to create prescription.")
-      );
+      setError(getError(err, "Unable to create prescription."));
     } finally {
       setSaving(false);
     }
@@ -621,7 +660,7 @@ export function PrescriptionsModule() {
           title="New prescription"
           action={formOpen ? "Close" : "Create prescription"}
           onAction={() => {
-            setFormOpen((value) => !value);
+            setFormOpen(value => !value);
             setError("");
           }}
         >
@@ -641,11 +680,8 @@ export function PrescriptionsModule() {
                     Select finalized medical record
                   </option>
 
-                  {finalizedRecords.map((record) => (
-                    <option
-                      key={record.id}
-                      value={record.id}
-                    >
+                  {finalizedRecords.map(record => (
+                    <option key={record.id} value={record.id}>
                       {patientLabel(record)} · {record.diagnosis || "Consultation"}
                     </option>
                   ))}
@@ -656,7 +692,8 @@ export function PrescriptionsModule() {
                 <p>Loading medical records...</p>
               ) : finalizedRecords.length === 0 ? (
                 <p className="module-help">
-                  No finalized medical records are available. Finalize a medical record linked to an appointment before prescribing.
+                  No finalized medical records are available.
+                  Finalize a medical record linked to an appointment before prescribing.
                 </p>
               ) : null}
 
@@ -679,22 +716,15 @@ export function PrescriptionsModule() {
               </Field>
 
               {form.items.map((item, index) => (
-                <div
-                  className="module-panel"
-                  key={index}
-                >
+                <div className="module-panel" key={index}>
                   <h3>Medication {index + 1}</h3>
 
                   <div className="module-form-grid">
                     <Field label="Medicine name">
                       <input
                         value={item.medicine_name}
-                        onChange={(event) =>
-                          updateMedicine(
-                            index,
-                            "medicine_name",
-                            event.target.value
-                          )
+                        onChange={event =>
+                          updateMedicine(index, "medicine_name", event.target.value)
                         }
                         required
                       />
@@ -703,12 +733,8 @@ export function PrescriptionsModule() {
                     <Field label="Strength">
                       <input
                         value={item.strength}
-                        onChange={(event) =>
-                          updateMedicine(
-                            index,
-                            "strength",
-                            event.target.value
-                          )
+                        onChange={event =>
+                          updateMedicine(index, "strength", event.target.value)
                         }
                       />
                     </Field>
@@ -716,12 +742,8 @@ export function PrescriptionsModule() {
                     <Field label="Dosage">
                       <input
                         value={item.dosage}
-                        onChange={(event) =>
-                          updateMedicine(
-                            index,
-                            "dosage",
-                            event.target.value
-                          )
+                        onChange={event =>
+                          updateMedicine(index, "dosage", event.target.value)
                         }
                         required
                       />
@@ -730,12 +752,8 @@ export function PrescriptionsModule() {
                     <Field label="Route">
                       <select
                         value={item.route}
-                        onChange={(event) =>
-                          updateMedicine(
-                            index,
-                            "route",
-                            event.target.value
-                          )
+                        onChange={event =>
+                          updateMedicine(index, "route", event.target.value)
                         }
                       >
                         <option value="oral">Oral</option>
@@ -749,12 +767,8 @@ export function PrescriptionsModule() {
                     <Field label="Frequency">
                       <input
                         value={item.frequency}
-                        onChange={(event) =>
-                          updateMedicine(
-                            index,
-                            "frequency",
-                            event.target.value
-                          )
+                        onChange={event =>
+                          updateMedicine(index, "frequency", event.target.value)
                         }
                         required
                       />
@@ -765,12 +779,8 @@ export function PrescriptionsModule() {
                         type="number"
                         min="1"
                         value={item.duration_days}
-                        onChange={(event) =>
-                          updateMedicine(
-                            index,
-                            "duration_days",
-                            event.target.value
-                          )
+                        onChange={event =>
+                          updateMedicine(index, "duration_days", event.target.value)
                         }
                         required
                       />
@@ -781,12 +791,8 @@ export function PrescriptionsModule() {
                         type="number"
                         min="1"
                         value={item.quantity}
-                        onChange={(event) =>
-                          updateMedicine(
-                            index,
-                            "quantity",
-                            event.target.value
-                          )
+                        onChange={event =>
+                          updateMedicine(index, "quantity", event.target.value)
                         }
                         required
                       />
@@ -795,12 +801,8 @@ export function PrescriptionsModule() {
                     <Field label="Instructions">
                       <textarea
                         value={item.instructions}
-                        onChange={(event) =>
-                          updateMedicine(
-                            index,
-                            "instructions",
-                            event.target.value
-                          )
+                        onChange={event =>
+                          updateMedicine(index, "instructions", event.target.value)
                         }
                         rows={2}
                       />
@@ -867,19 +869,19 @@ export function PrescriptionsModule() {
               {
                 key: "created_at",
                 label: "Date",
-                render: (row) => dateLabel(row.created_at)
+                render: row => dateLabel(row.created_at)
               },
               {
                 key: "status",
                 label: "Status",
-                render: (row) => (
+                render: row => (
                   <StatusPill value={row.status || row.prescription_status} />
                 )
               },
               {
                 key: "pharmacy_status",
                 label: "Pharmacy status",
-                render: (row) => (
+                render: row => (
                   <StatusPill value={row.pharmacy_status || "pending"} />
                 )
               }
@@ -897,49 +899,17 @@ export function PrescriptionsModule() {
 
 export function PharmacyModule() {
   const resources = {
-    medicines: useRemoteList(
-      ENDPOINTS.pharmacyMedicines,
-      ["medicines"]
-    ),
-
-    suppliers: useRemoteList(
-      ENDPOINTS.pharmacySuppliers,
-      ["suppliers"]
-    ),
-
-    stock: useRemoteList(
-      ENDPOINTS.pharmacyStock,
-      ["stock", "items"]
-    ),
-
-    batches: useRemoteList(
-      ENDPOINTS.pharmacyBatches,
-      ["batches"]
-    ),
-
-    movements: useRemoteList(
-      ENDPOINTS.pharmacyMovements,
-      ["movements"]
-    ),
-
-    lowStock: useRemoteList(
-      ENDPOINTS.pharmacyLowStock,
-      ["alerts", "items"]
-    ),
-
-    expiring: useRemoteList(
-      ENDPOINTS.pharmacyExpiring,
-      ["alerts", "batches"]
-    ),
-
-    expired: useRemoteList(
-      ENDPOINTS.pharmacyExpired,
-      ["alerts", "batches"]
-    )
+    medicines: useRemoteList(ENDPOINTS.pharmacyMedicines, ["medicines"]),
+    suppliers: useRemoteList(ENDPOINTS.pharmacySuppliers, ["suppliers"]),
+    stock: useRemoteList(ENDPOINTS.pharmacyStock, ["stock", "items"]),
+    batches: useRemoteList(ENDPOINTS.pharmacyBatches, ["batches"]),
+    movements: useRemoteList(ENDPOINTS.pharmacyMovements, ["movements"]),
+    lowStock: useRemoteList(ENDPOINTS.pharmacyLowStock, ["alerts", "items"]),
+    expiring: useRemoteList(ENDPOINTS.pharmacyExpiring, ["alerts", "batches"]),
+    expired: useRemoteList(ENDPOINTS.pharmacyExpired, ["alerts", "batches"])
   };
 
-  const [activeTab, setActiveTab] =
-    useState("stock");
+  const [activeTab, setActiveTab] = useState("stock");
 
   const tabs = [
     ["stock", "Stock"],
@@ -960,23 +930,14 @@ export function PharmacyModule() {
         {
           key: "medicine_name",
           label: "Medicine",
-          render: (row) =>
-            row.medicine_name || row.name || "—"
+          render: row => row.medicine_name || row.name || "—"
         },
-        {
-          key: "strength",
-          label: "Strength"
-        },
-        {
-          key: "dosage_form",
-          label: "Form"
-        },
+        { key: "strength", label: "Strength" },
+        { key: "dosage_form", label: "Form" },
         {
           key: "status",
           label: "Status",
-          render: (row) => (
-            <StatusPill value={row.status || "active"} />
-          )
+          render: row => <StatusPill value={row.status || "active"} />
         }
       ];
     }
@@ -986,52 +947,32 @@ export function PharmacyModule() {
         {
           key: "supplier_name",
           label: "Supplier",
-          render: (row) =>
-            row.supplier_name || row.name || "—"
+          render: row => row.supplier_name || row.name || "—"
         },
-        {
-          key: "phone",
-          label: "Phone"
-        },
-        {
-          key: "email",
-          label: "Email"
-        },
+        { key: "phone", label: "Phone" },
+        { key: "email", label: "Email" },
         {
           key: "status",
           label: "Status",
-          render: (row) => (
-            <StatusPill value={row.status || "active"} />
-          )
+          render: row => <StatusPill value={row.status || "active"} />
         }
       ];
     }
 
     if (activeTab === "batches") {
       return [
-        {
-          key: "batch_number",
-          label: "Batch"
-        },
-        {
-          key: "medicine_name",
-          label: "Medicine"
-        },
-        {
-          key: "quantity_remaining",
-          label: "Remaining"
-        },
+        { key: "batch_number", label: "Batch" },
+        { key: "medicine_name", label: "Medicine" },
+        { key: "quantity_remaining", label: "Remaining" },
         {
           key: "expiry_date",
           label: "Expiry",
-          render: (row) => dateLabel(row.expiry_date)
+          render: row => dateLabel(row.expiry_date)
         },
         {
           key: "status",
           label: "Status",
-          render: (row) => (
-            <StatusPill value={row.status || "available"} />
-          )
+          render: row => <StatusPill value={row.status || "available"} />
         }
       ];
     }
@@ -1041,96 +982,53 @@ export function PharmacyModule() {
         {
           key: "created_at",
           label: "Date",
-          render: (row) => dateLabel(row.created_at)
+          render: row => dateLabel(row.created_at)
         },
-        {
-          key: "medicine_name",
-          label: "Medicine"
-        },
+        { key: "medicine_name", label: "Medicine" },
         {
           key: "movement_type",
           label: "Movement",
-          render: (row) => statusLabel(row.movement_type)
+          render: row => statusLabel(row.movement_type)
         },
-        {
-          key: "quantity",
-          label: "Quantity"
-        },
-        {
-          key: "reference",
-          label: "Reference"
-        }
+        { key: "quantity", label: "Quantity" },
+        { key: "reference", label: "Reference" }
       ];
     }
 
     if (activeTab === "lowStock") {
       return [
-        {
-          key: "medicine_name",
-          label: "Medicine"
-        },
-        {
-          key: "quantity_available",
-          label: "Available"
-        },
-        {
-          key: "reorder_level",
-          label: "Reorder level"
-        },
+        { key: "medicine_name", label: "Medicine" },
+        { key: "quantity_available", label: "Available" },
+        { key: "reorder_level", label: "Reorder level" },
         {
           key: "status",
           label: "Status",
-          render: () => (
-            <StatusPill value="low_stock" />
-          )
+          render: () => <StatusPill value="low_stock" />
         }
       ];
     }
 
-    if (
-      activeTab === "expiring" ||
-      activeTab === "expired"
-    ) {
+    if (activeTab === "expiring" || activeTab === "expired") {
       return [
-        {
-          key: "batch_number",
-          label: "Batch"
-        },
-        {
-          key: "medicine_name",
-          label: "Medicine"
-        },
+        { key: "batch_number", label: "Batch" },
+        { key: "medicine_name", label: "Medicine" },
         {
           key: "expiry_date",
           label: "Expiry",
-          render: (row) => dateLabel(row.expiry_date)
+          render: row => dateLabel(row.expiry_date)
         },
-        {
-          key: "quantity_remaining",
-          label: "Remaining"
-        }
+        { key: "quantity_remaining", label: "Remaining" }
       ];
     }
 
     return [
-      {
-        key: "medicine_name",
-        label: "Medicine"
-      },
-      {
-        key: "quantity_available",
-        label: "Available"
-      },
-      {
-        key: "reorder_level",
-        label: "Reorder level"
-      },
+      { key: "medicine_name", label: "Medicine" },
+      { key: "quantity_available", label: "Available" },
+      { key: "reorder_level", label: "Reorder level" },
       {
         key: "status",
         label: "Status",
-        render: (row) => (
-          <StatusPill value={row.status || "available"} />
-        )
+        render: row => <StatusPill value={row.status || "available"} />
       }
     ];
   }, [activeTab]);
@@ -1147,11 +1045,7 @@ export function PharmacyModule() {
           <button
             key={key}
             type="button"
-            className={
-              activeTab === key
-                ? "module-tab active"
-                : "module-tab"
-            }
+            className={activeTab === key ? "module-tab active" : "module-tab"}
             onClick={() => setActiveTab(key)}
           >
             {label}
@@ -1195,8 +1089,7 @@ export function LaboratoryModule() {
     ["results", "laboratory_results"]
   );
 
-  const [activeTab, setActiveTab] =
-    useState("requests");
+  const [activeTab, setActiveTab] = useState("requests");
 
   const current =
     activeTab === "requests"
@@ -1213,11 +1106,7 @@ export function LaboratoryModule() {
       <div className="module-tabs">
         <button
           type="button"
-          className={
-            activeTab === "requests"
-              ? "module-tab active"
-              : "module-tab"
-          }
+          className={activeTab === "requests" ? "module-tab active" : "module-tab"}
           onClick={() => setActiveTab("requests")}
         >
           Test requests
@@ -1225,11 +1114,7 @@ export function LaboratoryModule() {
 
         <button
           type="button"
-          className={
-            activeTab === "results"
-              ? "module-tab active"
-              : "module-tab"
-          }
+          className={activeTab === "results" ? "module-tab active" : "module-tab"}
           onClick={() => setActiveTab("results")}
         >
           Results
@@ -1256,57 +1141,43 @@ export function LaboratoryModule() {
             columns={
               activeTab === "requests"
                 ? [
-                    {
-                      key: "request_number",
-                      label: "Request"
-                    },
+                    { key: "request_number", label: "Request" },
                     {
                       key: "patient",
                       label: "Patient",
                       render: patientLabel
                     },
-                    {
-                      key: "test_name",
-                      label: "Test"
-                    },
+                    { key: "test_name", label: "Test" },
                     {
                       key: "created_at",
                       label: "Requested",
-                      render: (row) => dateLabel(row.created_at)
+                      render: row => dateLabel(row.created_at)
                     },
                     {
                       key: "status",
                       label: "Status",
-                      render: (row) => (
-                        <StatusPill value={row.status} />
-                      )
+                      render: row => <StatusPill value={row.status} />
                     }
                   ]
                 : [
-                    {
-                      key: "result_number",
-                      label: "Result"
-                    },
+                    { key: "result_number", label: "Result" },
                     {
                       key: "patient",
                       label: "Patient",
                       render: patientLabel
                     },
-                    {
-                      key: "test_name",
-                      label: "Test"
-                    },
+                    { key: "test_name", label: "Test" },
                     {
                       key: "result_status",
                       label: "Result status",
-                      render: (row) => (
+                      render: row => (
                         <StatusPill value={row.result_status || row.status} />
                       )
                     },
                     {
                       key: "created_at",
                       label: "Date",
-                      render: (row) => dateLabel(row.created_at)
+                      render: row => dateLabel(row.created_at)
                     }
                   ]
             }
@@ -1324,16 +1195,21 @@ export function LaboratoryModule() {
 export function BillingModule() {
   const { role } = useAuth();
 
-  const isPatient =
-    normalizedStatus(role) === "patient";
+  const normalizedRole = normalizedStatus(role);
+
+  const isPatient = normalizedRole === "patient";
 
   const isAdmin = [
     "hospital_admin",
     "hospital_administrator",
     "admin",
     "administrator"
-  ].includes(normalizedStatus(role));
+  ].includes(normalizedRole);
 
+  /*
+   * Patients must only load their own invoices.
+   * Admins continue using the full invoice endpoint.
+   */
   const invoiceEndpoint = isPatient
     ? ENDPOINTS.myInvoices
     : ENDPOINTS.invoices;
@@ -1343,14 +1219,23 @@ export function BillingModule() {
     ["invoices"]
   );
 
+  /*
+   * The outstanding endpoint is intended for admin-wide
+   * outstanding balances. Patients use their own invoices.
+   */
   const outstandingResource = useRemoteList(
-    ENDPOINTS.outstanding,
+    isPatient ? ENDPOINTS.myInvoices : ENDPOINTS.outstanding,
     ["outstanding", "balances", "invoices"]
   );
 
+  /*
+   * Payment history is loaded from the payment history
+   * endpoint for both roles. The backend should scope
+   * patient results to the authenticated patient.
+   */
   const paymentsResource = useRemoteList(
-    isPatient ? ENDPOINTS.myInvoices : ENDPOINTS.payments,
-    ["payments", "invoices"]
+    ENDPOINTS.payments,
+    ["payments"]
   );
 
   const patientsResource = useRemoteList(
@@ -1359,9 +1244,11 @@ export function BillingModule() {
   );
 
   const [activeTab, setActiveTab] = useState("invoices");
+
   const [actionError, setActionError] = useState("");
   const [actionMessage, setActionMessage] = useState("");
   const [actionLoading, setActionLoading] = useState("");
+
   const [invoiceFormOpen, setInvoiceFormOpen] = useState(false);
   const [invoiceSaving, setInvoiceSaving] = useState(false);
 
@@ -1394,36 +1281,37 @@ export function BillingModule() {
     ]);
   };
 
-  const updateInvoiceForm = (event) => {
+  const updateInvoiceForm = event => {
     const { name, value } = event.target;
 
-    setInvoiceForm((currentForm) => ({
+    setInvoiceForm(currentForm => ({
       ...currentForm,
       [name]: value
     }));
   };
 
   /* -------------------------------------------------------
-     CREATE INVOICE
+     CREATE INVOICE: ADMIN ONLY
   ------------------------------------------------------- */
 
-  const createInvoice = async (event) => {
+  const createInvoice = async event => {
     event.preventDefault();
 
     setActionError("");
     setActionMessage("");
 
+    if (!isAdmin) {
+      setActionError("You are not authorised to create invoices.");
+      return;
+    }
+
     if (!invoiceForm.patient_id) {
-      setActionError(
-        "Select a patient before creating the invoice."
-      );
+      setActionError("Select a patient before creating the invoice.");
       return;
     }
 
     if (!invoiceForm.item_description.trim()) {
-      setActionError(
-        "Enter a description for the invoice item."
-      );
+      setActionError("Enter a description for the invoice item.");
       return;
     }
 
@@ -1439,9 +1327,7 @@ export function BillingModule() {
       !Number.isFinite(taxAmount) ||
       taxAmount < 0
     ) {
-      setActionError(
-        "Enter valid quantity, unit price and tax amounts."
-      );
+      setActionError("Enter valid quantity, unit price and tax amounts.");
       return;
     }
 
@@ -1485,35 +1371,29 @@ export function BillingModule() {
 
       setInvoiceFormOpen(false);
 
-      setActionMessage(
-        "Invoice created and issued successfully."
-      );
+      setActionMessage("Invoice created and issued successfully.");
 
       await refreshBilling();
       setActiveTab("invoices");
     } catch (err) {
-      setActionError(
-        getError(err, "Unable to create invoice.")
-      );
+      setActionError(getError(err, "Unable to create invoice."));
     } finally {
       setInvoiceSaving(false);
     }
   };
 
   /* -------------------------------------------------------
-     CANCEL INVOICE
+     CANCEL INVOICE: ADMIN ONLY
   ------------------------------------------------------- */
 
-  const cancelInvoice = async (invoice) => {
-    if (!invoice?.id) return;
+  const cancelInvoice = async invoice => {
+    if (!isAdmin || !invoice?.id) return;
 
     const status = normalizedStatus(
       invoice.invoice_status || invoice.status
     );
 
-    if (
-      ["paid", "cancelled", "fully_paid"].includes(status)
-    ) {
+    if (["paid", "cancelled", "fully_paid"].includes(status)) {
       return;
     }
 
@@ -1530,18 +1410,14 @@ export function BillingModule() {
     try {
       await apiRequest(
         `${ENDPOINTS.invoices}/${encodeURIComponent(invoice.id)}/cancel`,
-        {
-          method: "PATCH"
-        }
+        { method: "PATCH" }
       );
 
       setActionMessage("Invoice cancelled.");
 
       await refreshBilling();
     } catch (err) {
-      setActionError(
-        getError(err, "Unable to cancel invoice.")
-      );
+      setActionError(getError(err, "Unable to cancel invoice."));
     } finally {
       setActionLoading("");
     }
@@ -1549,39 +1425,37 @@ export function BillingModule() {
 
   /* -------------------------------------------------------
      CREATE OR REUSE PAYMENT RECORD
+
+     Used by both patients and admins when initiating
+     an M-Pesa payment against an outstanding invoice.
+
+     A failed payment is not treated as a successful
+     payment and does not reduce the invoice balance.
   ------------------------------------------------------- */
 
-  const createPaymentForInvoice = async (
-    invoice,
-    method
-  ) => {
+  const createPaymentForInvoice = async (invoice, method) => {
     if (!invoice?.id) {
       setActionError("Invoice ID is missing.");
       return null;
     }
 
-    const balance = Number(
-      invoice.balance_due ??
-      invoice.balance ??
-      invoice.outstanding_balance ??
-      invoice.remaining_balance ??
-      0
-    );
+    const balance = invoiceBalance(invoice);
 
     if (!Number.isFinite(balance) || balance <= 0) {
-      setActionError(
-        "This invoice has no outstanding balance."
-      );
+      setActionError("This invoice has no outstanding balance.");
       return null;
     }
 
-    const existing = paymentsResource.data.find(
-      (payment) =>
-        String(payment.invoice_id) === String(invoice.id) &&
-        normalizedStatus(payment.payment_method) === method &&
-        ["pending", "failed"].includes(
-          normalizedStatus(payment.payment_status)
-        )
+    /*
+     * Reuse only a pending payment. A failed payment gets
+     * a new payment attempt instead of reusing a failed one.
+     */
+    const existing = paymentsResource.data.find(payment =>
+      String(payment.invoice_id) === String(invoice.id) &&
+      normalizedStatus(payment.payment_method) === method &&
+      normalizedStatus(
+        payment.payment_status || payment.status
+      ) === "pending"
     );
 
     if (existing) {
@@ -1605,8 +1479,9 @@ export function BillingModule() {
     );
 
     const created =
-      response?.data ||
+      response?.data?.payment ||
       response?.payment ||
+      response?.data ||
       response;
 
     if (!created?.id) {
@@ -1621,10 +1496,12 @@ export function BillingModule() {
   };
 
   /* -------------------------------------------------------
-     M-PESA STK PUSH
+     OPEN M-PESA PROMPT
+
+     Both patients and admins can open the prompt.
   ------------------------------------------------------- */
 
-  const openMpesaPrompt = (payment) => {
+  const openMpesaPrompt = payment => {
     setActionError("");
     setActionMessage("");
 
@@ -1633,11 +1510,19 @@ export function BillingModule() {
     setPhoneNumber(
       payment?.phone_number ||
       payment?.metadata?.phone_number ||
+      payment?.patient?.phone_number ||
       ""
     );
   };
 
-  const promptMpesa = async (event) => {
+  /* -------------------------------------------------------
+     SEND M-PESA STK PUSH
+
+     The backend must verify the Daraja callback before
+     settling the payment or changing invoice balances.
+  ------------------------------------------------------- */
+
+  const promptMpesa = async event => {
     event.preventDefault();
 
     if (!paymentPrompt?.id) {
@@ -1645,14 +1530,15 @@ export function BillingModule() {
       return;
     }
 
+    if (!isPatient && !isAdmin) {
+      setActionError("You are not authorised to initiate this payment.");
+      return;
+    }
+
     const phone = phoneNumber.replace(/\s+/g, "");
 
-    if (
-      !/^(?:254[17]\d{8}|0[17]\d{8}|[17]\d{8})$/.test(phone)
-    ) {
-      setActionError(
-        "Enter a valid Kenyan M-Pesa phone number."
-      );
+    if (!/^(?:254[17]\d{8}|0[17]\d{8}|[17]\d{8})$/.test(phone)) {
+      setActionError("Enter a valid Kenyan M-Pesa phone number.");
       return;
     }
 
@@ -1676,7 +1562,7 @@ export function BillingModule() {
       setPhoneNumber("");
 
       setActionMessage(
-        "M-Pesa payment prompt sent. The payment remains pending until Daraja confirms successful payment."
+        "M-Pesa payment prompt sent. Check your phone and enter your M-Pesa PIN. The invoice will remain outstanding until the payment is verified successfully."
       );
 
       await refreshBilling();
@@ -1684,7 +1570,7 @@ export function BillingModule() {
       setActionError(
         getError(
           err,
-          "Unable to send the M-Pesa payment prompt."
+          "Unable to send the M-Pesa payment prompt. Your invoice balance has not been cleared."
         )
       );
     } finally {
@@ -1692,9 +1578,20 @@ export function BillingModule() {
     }
   };
 
-  const startMpesaForInvoice = async (invoice) => {
+  /* -------------------------------------------------------
+     START M-PESA PAYMENT FROM INVOICE
+
+     This is available to patients and admins.
+  ------------------------------------------------------- */
+
+  const startMpesaForInvoice = async invoice => {
     setActionError("");
     setActionMessage("");
+
+    if (!isPatient && !isAdmin) {
+      setActionError("You are not authorised to initiate payments.");
+      return;
+    }
 
     setActionLoading(`create-mpesa:${invoice.id}`);
 
@@ -1709,10 +1606,7 @@ export function BillingModule() {
       }
     } catch (err) {
       setActionError(
-        getError(
-          err,
-          "Unable to prepare the M-Pesa payment."
-        )
+        getError(err, "Unable to prepare the M-Pesa payment.")
       );
     } finally {
       setActionLoading("");
@@ -1720,41 +1614,32 @@ export function BillingModule() {
   };
 
   /* -------------------------------------------------------
-     CONFIRM CASH PAYMENT
+     CONFIRM CASH PAYMENT: ADMIN ONLY
   ------------------------------------------------------- */
 
-  const confirmCashPayment = async (payment) => {
+  const confirmCashPayment = async payment => {
+    if (!isAdmin) {
+      setActionError("Only an administrator can confirm cash payments.");
+      return;
+    }
+
     if (!payment?.id) {
-      setActionError(
-        "Payment ID is missing. Refresh payment records."
-      );
+      setActionError("Payment ID is missing. Refresh payment records.");
       return;
     }
 
-    if (
-      normalizedStatus(payment.payment_method) !== "cash"
-    ) {
-      setActionError(
-        "Only cash payments can be confirmed here."
-      );
+    if (normalizedStatus(payment.payment_method) !== "cash") {
+      setActionError("Only cash payments can be confirmed here.");
       return;
     }
 
-    if (
-      normalizedStatus(payment.payment_status) === "paid"
-    ) {
-      setActionError(
-        "This payment has already been settled."
-      );
+    if (normalizedStatus(payment.payment_status) === "paid") {
+      setActionError("This payment has already been settled.");
       return;
     }
 
-    if (
-      normalizedStatus(payment.payment_status) !== "pending"
-    ) {
-      setActionError(
-        "Only pending cash payments can be confirmed."
-      );
+    if (normalizedStatus(payment.payment_status) !== "pending") {
+      setActionError("Only pending cash payments can be confirmed.");
       return;
     }
 
@@ -1766,7 +1651,6 @@ export function BillingModule() {
 
     setActionError("");
     setActionMessage("");
-
     setActionLoading(`cash:${payment.id}`);
 
     try {
@@ -1797,12 +1681,14 @@ export function BillingModule() {
 
   /* -------------------------------------------------------
      RECORD CASH PAYMENT DIRECTLY FROM AN INVOICE
+     ADMIN ONLY
   ------------------------------------------------------- */
 
-  const recordCashForInvoice = async (invoice) => {
+  const recordCashForInvoice = async invoice => {
+    if (!isAdmin) return;
+
     setActionError("");
     setActionMessage("");
-
     setActionLoading(`create-cash:${invoice.id}`);
 
     try {
@@ -1812,9 +1698,7 @@ export function BillingModule() {
       );
 
       if (!payment?.id) {
-        throw new Error(
-          "Unable to create a cash payment record."
-        );
+        throw new Error("Unable to create a cash payment record.");
       }
 
       await apiRequest(
@@ -1832,10 +1716,7 @@ export function BillingModule() {
       await refreshBilling();
     } catch (err) {
       setActionError(
-        getError(
-          err,
-          "Unable to record and confirm the cash payment."
-        )
+        getError(err, "Unable to record and confirm the cash payment.")
       );
     } finally {
       setActionLoading("");
@@ -1854,7 +1735,7 @@ export function BillingModule() {
     {
       key: "patient",
       label: "Patient",
-      render: (row) =>
+      render: row =>
         patientLabel(row) ||
         row.patient_number ||
         "Patient"
@@ -1862,39 +1743,22 @@ export function BillingModule() {
     {
       key: "total_amount",
       label: "Total",
-      render: (row) =>
-        currencyLabel(
-          row.total_amount ??
-          row.total ??
-          row.amount
-        )
+      render: row => currencyLabel(invoiceTotal(row))
     },
     {
       key: "amount_paid",
       label: "Paid",
-      render: (row) =>
-        currencyLabel(
-          row.amount_paid ??
-          row.paid_amount ??
-          0
-        )
+      render: row => currencyLabel(invoicePaid(row))
     },
     {
       key: "balance_due",
       label: "Outstanding",
-      render: (row) =>
-        currencyLabel(
-          row.balance_due ??
-          row.balance ??
-          row.outstanding_balance ??
-          row.remaining_balance ??
-          0
-        )
+      render: row => currencyLabel(invoiceBalance(row))
     },
     {
       key: "invoice_status",
       label: "Status",
-      render: (row) => (
+      render: row => (
         <StatusPill
           value={
             row.invoice_status ||
@@ -1907,25 +1771,70 @@ export function BillingModule() {
     {
       key: "due_at",
       label: "Due date",
-      render: (row) =>
-        dateLabel(row.due_at || row.due_date)
+      render: row => dateLabel(row.due_at || row.due_date)
     },
 
+    /*
+     * PATIENT ACTIONS
+     *
+     * This is the restored patient-side payment option.
+     * Patients can only initiate M-Pesa for invoices
+     * returned by their own invoices endpoint.
+     */
+    ...(isPatient
+      ? [
+          {
+            key: "patient_payment_action",
+            label: "Payment",
+            render: row => {
+              const balance = invoiceBalance(row);
+
+              const status = normalizedStatus(
+                row.invoice_status || row.status
+              );
+
+              if (
+                balance <= 0 ||
+                ["paid", "cancelled", "fully_paid"].includes(status)
+              ) {
+                return (
+                  <span className="module-help">
+                    No payment due
+                  </span>
+                );
+              }
+
+              return (
+                <button
+                  type="button"
+                  className="primary-button small-button"
+                  disabled={Boolean(actionLoading)}
+                  onClick={() => startMpesaForInvoice(row)}
+                >
+                  {actionLoading === `create-mpesa:${row.id}`
+                    ? "Preparing..."
+                    : "Pay with M-Pesa"}
+                </button>
+              );
+            }
+          }
+        ]
+      : []),
+
+    /*
+     * ADMIN ACTIONS
+     */
     ...(isAdmin
       ? [
           {
             key: "actions",
             label: "Actions",
-            render: (row) => {
+            render: row => {
               const status = normalizedStatus(
                 row.invoice_status || row.status
               );
 
-              const balance = Number(
-                row.balance_due ??
-                row.balance ??
-                0
-              );
+              const balance = invoiceBalance(row);
 
               if (
                 ["paid", "cancelled", "fully_paid"].includes(status)
@@ -1941,9 +1850,7 @@ export function BillingModule() {
                         type="button"
                         className="primary-button small-button"
                         disabled={Boolean(actionLoading)}
-                        onClick={() =>
-                          startMpesaForInvoice(row)
-                        }
+                        onClick={() => startMpesaForInvoice(row)}
                       >
                         {actionLoading === `create-mpesa:${row.id}`
                           ? "Preparing..."
@@ -1954,9 +1861,7 @@ export function BillingModule() {
                         type="button"
                         className="secondary-button small-button"
                         disabled={Boolean(actionLoading)}
-                        onClick={() =>
-                          recordCashForInvoice(row)
-                        }
+                        onClick={() => recordCashForInvoice(row)}
                       >
                         {actionLoading === `create-cash:${row.id}`
                           ? "Recording..."
@@ -1969,9 +1874,7 @@ export function BillingModule() {
                     type="button"
                     className="secondary-button small-button"
                     disabled={Boolean(actionLoading)}
-                    onClick={() =>
-                      cancelInvoice(row)
-                    }
+                    onClick={() => cancelInvoice(row)}
                   >
                     Cancel invoice
                   </button>
@@ -1991,19 +1894,17 @@ export function BillingModule() {
     {
       key: "created_at",
       label: "Date",
-      render: (row) =>
-        dateLabel(row.created_at)
+      render: row => dateLabel(row.created_at)
     },
     {
       key: "patient",
       label: "Patient",
-      render: (row) => {
-        const linkedPatient =
-          patientsResource.data.find(
-            (patient) =>
-              String(patient.profile_id) ===
-              String(row.patient_profile_id)
-          );
+      render: row => {
+        const linkedPatient = patientsResource.data.find(
+          patient =>
+            String(patient.profile_id) ===
+            String(row.patient_profile_id)
+        );
 
         return (
           row.patient_name ||
@@ -2020,13 +1921,11 @@ export function BillingModule() {
     {
       key: "invoice_id",
       label: "Invoice",
-      render: (row) => {
-        const linkedInvoice =
-          invoicesResource.data.find(
-            (invoice) =>
-              String(invoice.id) ===
-              String(row.invoice_id)
-          );
+      render: row => {
+        const linkedInvoice = invoicesResource.data.find(
+          invoice =>
+            String(invoice.id) === String(row.invoice_id)
+        );
 
         return (
           row.invoice_number ||
@@ -2040,28 +1939,24 @@ export function BillingModule() {
     {
       key: "amount",
       label: "Amount",
-      render: (row) =>
-        currencyLabel(row.amount)
+      render: row => currencyLabel(row.amount)
     },
     {
       key: "payment_method",
       label: "Method",
-      render: (row) =>
-        statusLabel(row.payment_method)
+      render: row => statusLabel(row.payment_method)
     },
     {
       key: "payment_status",
       label: "Payment status",
-      render: (row) => (
-        <StatusPill
-          value={row.payment_status || "pending"}
-        />
+      render: row => (
+        <StatusPill value={row.payment_status || "pending"} />
       )
     },
     {
       key: "provider_reference",
       label: "Reference",
-      render: (row) =>
+      render: row =>
         row.provider_reference ||
         row.mpesa_receipt_number ||
         row.transaction_reference ||
@@ -2073,7 +1968,7 @@ export function BillingModule() {
           {
             key: "actions",
             label: "Actions",
-            render: (row) => {
+            render: row => {
               const status = normalizedStatus(
                 row.payment_status
               );
@@ -2082,18 +1977,13 @@ export function BillingModule() {
                 row.payment_method
               );
 
-              if (
-                method === "cash" &&
-                status === "pending"
-              ) {
+              if (method === "cash" && status === "pending") {
                 return (
                   <button
                     type="button"
                     className="primary-button small-button"
                     disabled={Boolean(actionLoading)}
-                    onClick={() =>
-                      confirmCashPayment(row)
-                    }
+                    onClick={() => confirmCashPayment(row)}
                   >
                     {actionLoading === `cash:${row.id}`
                       ? "Confirming..."
@@ -2111,9 +2001,7 @@ export function BillingModule() {
                     type="button"
                     className="primary-button small-button"
                     disabled={Boolean(actionLoading)}
-                    onClick={() =>
-                      openMpesaPrompt(row)
-                    }
+                    onClick={() => openMpesaPrompt(row)}
                   >
                     Send M-Pesa prompt
                   </button>
@@ -2137,7 +2025,7 @@ export function BillingModule() {
         title="Billing"
         description={
           isPatient
-            ? "View your invoices, payments and outstanding balances."
+            ? "View your invoices, make payments and track outstanding balances."
             : "Create invoices, follow up outstanding balances, prompt M-Pesa payments and confirm cash received."
         }
         action="Refresh"
@@ -2163,7 +2051,7 @@ export function BillingModule() {
           title="Create invoice"
           action={invoiceFormOpen ? "Close" : "New invoice"}
           onAction={() => {
-            setInvoiceFormOpen((open) => !open);
+            setInvoiceFormOpen(open => !open);
             setActionError("");
             setActionMessage("");
           }}
@@ -2184,7 +2072,7 @@ export function BillingModule() {
                     Select patient
                   </option>
 
-                  {patientsResource.data.map((patient) => (
+                  {patientsResource.data.map(patient => (
                     <option
                       key={patient.id}
                       value={patient.id}
@@ -2225,24 +2113,12 @@ export function BillingModule() {
                     value={invoiceForm.service_type}
                     onChange={updateInvoiceForm}
                   >
-                    <option value="appointment">
-                      Appointment
-                    </option>
-                    <option value="consultation">
-                      Consultation
-                    </option>
-                    <option value="laboratory">
-                      Laboratory
-                    </option>
-                    <option value="prescription">
-                      Prescription
-                    </option>
-                    <option value="pharmacy">
-                      Pharmacy
-                    </option>
-                    <option value="other">
-                      Other
-                    </option>
+                    <option value="appointment">Appointment</option>
+                    <option value="consultation">Consultation</option>
+                    <option value="laboratory">Laboratory</option>
+                    <option value="prescription">Prescription</option>
+                    <option value="pharmacy">Pharmacy</option>
+                    <option value="other">Other</option>
                   </select>
                 </Field>
 
@@ -2306,9 +2182,7 @@ export function BillingModule() {
 
               <FormActions
                 submitting={invoiceSaving}
-                onCancel={() =>
-                  setInvoiceFormOpen(false)
-                }
+                onCancel={() => setInvoiceFormOpen(false)}
                 label="Create and issue invoice"
               />
             </form>
@@ -2321,28 +2195,16 @@ export function BillingModule() {
       <div className="module-tabs">
         <button
           type="button"
-          className={
-            activeTab === "invoices"
-              ? "module-tab active"
-              : "module-tab"
-          }
-          onClick={() =>
-            setActiveTab("invoices")
-          }
+          className={activeTab === "invoices" ? "module-tab active" : "module-tab"}
+          onClick={() => setActiveTab("invoices")}
         >
           Invoices
         </button>
 
         <button
           type="button"
-          className={
-            activeTab === "outstanding"
-              ? "module-tab active"
-              : "module-tab"
-          }
-          onClick={() =>
-            setActiveTab("outstanding")
-          }
+          className={activeTab === "outstanding" ? "module-tab active" : "module-tab"}
+          onClick={() => setActiveTab("outstanding")}
         >
           Outstanding balances
         </button>
@@ -2350,24 +2212,19 @@ export function BillingModule() {
         {isAdmin && (
           <button
             type="button"
-            className={
-              activeTab === "payments"
-                ? "module-tab active"
-                : "module-tab"
-            }
-            onClick={() =>
-              setActiveTab("payments")
-            }
+            className={activeTab === "payments" ? "module-tab active" : "module-tab"}
+            onClick={() => setActiveTab("payments")}
           >
             Payment records
           </button>
         )}
       </div>
 
-      {/* M-PESA PROMPT FORM */}
+      {/* M-PESA PROMPT FORM
+          AVAILABLE TO PATIENTS AND ADMINS */}
 
-      {paymentPrompt && isAdmin && (
-        <Panel title="Send M-Pesa payment prompt">
+      {paymentPrompt && (isAdmin || isPatient) && (
+        <Panel title="Pay invoice with M-Pesa">
           <form
             className="module-form"
             onSubmit={promptMpesa}
@@ -2379,11 +2236,11 @@ export function BillingModule() {
               </strong>
             </p>
 
-            <Field label="Patient M-Pesa phone number">
+            <Field label="M-Pesa phone number">
               <input
                 type="tel"
                 value={phoneNumber}
-                onChange={(event) =>
+                onChange={event =>
                   setPhoneNumber(event.target.value)
                 }
                 placeholder="07XXXXXXXX or 2547XXXXXXXX"
@@ -2392,17 +2249,20 @@ export function BillingModule() {
             </Field>
 
             <p className="module-help">
-              The payment will remain pending until the verified M-Pesa callback confirms success.
+              An M-Pesa STK prompt will be sent to this number.
+              Check your phone and enter your M-Pesa PIN.
+              Your invoice will remain outstanding until the
+              payment is verified successfully.
             </p>
 
             <FormActions
               submitting={
-                actionLoading ===
-                `mpesa:${paymentPrompt.id}`
+                actionLoading === `mpesa:${paymentPrompt.id}`
               }
               onCancel={() => {
                 setPaymentPrompt(null);
                 setPhoneNumber("");
+                setActionError("");
               }}
               label="Send STK prompt"
             />
@@ -2417,7 +2277,7 @@ export function BillingModule() {
           activeTab === "invoices"
             ? "Invoice records"
             : activeTab === "outstanding"
-              ? "Patients with outstanding balances"
+              ? "Outstanding balances"
               : "All payment records"
         }
         action="Refresh"
@@ -2436,8 +2296,14 @@ export function BillingModule() {
             />
           ) : activeTab === "outstanding" ? (
             <Table
-              data={outstandingResource.data}
-              emptyMessage="No patients currently have outstanding balances."
+              data={
+                isPatient
+                  ? outstandingResource.data.filter(
+                      invoice => invoiceBalance(invoice) > 0
+                    )
+                  : outstandingResource.data
+              }
+              emptyMessage="No outstanding balances found."
               columns={invoiceColumns}
             />
           ) : (
