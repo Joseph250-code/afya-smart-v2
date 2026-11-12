@@ -225,6 +225,36 @@ function useRemoteList(endpoint, preferredKeys = []) {
    SHARED UI COMPONENTS
 ========================================================= */
 
+function Panel({
+  title,
+  action,
+  onAction,
+  children
+}) {
+  return (
+    <section className="module-panel">
+      <div className="module-panel-header">
+        <h2>{title}</h2>
+
+        {action && (
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={onAction}
+          >
+            {action}
+          </button>
+        )}
+      </div>
+
+      <div className="module-panel-content">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+
 function Header({
   title,
   description,
