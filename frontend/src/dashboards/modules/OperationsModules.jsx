@@ -1,3 +1,4 @@
+
 import {
   useCallback,
   useEffect,
@@ -17,8 +18,10 @@ const ENDPOINTS = {
   medicalRecords: "/api/medical-records",
 
   pharmacyMedicines: "/api/pharmacy/medicines",
+  pharmacyCreateMedicine: "/api/pharmacy/medicines",
   pharmacySuppliers: "/api/pharmacy/suppliers",
   pharmacyStock: "/api/pharmacy/stock",
+  pharmacyReceiveStock: "/api/pharmacy/stock/receive",
   pharmacyBatches: "/api/pharmacy/stock/batches",
   pharmacyMovements: "/api/pharmacy/stock/movements",
   pharmacyLowStock: "/api/pharmacy/alerts/low-stock",
@@ -59,8 +62,9 @@ function statusLabel(value) {
 
 function getError(error, fallback) {
   return (
-    error?.message ||
+    error?.response?.data?.error ||
     error?.response?.data?.message ||
+    error?.message ||
     fallback
   );
 }
@@ -83,7 +87,8 @@ function getRows(response, preferredKeys = []) {
     "medicines",
     "stock",
     "batches",
-    "movements"
+    "movements",
+    "suppliers"
   ];
 
   for (const key of keys) {
@@ -898,6 +903,25 @@ export function PrescriptionsModule() {
 ========================================================= */
 
 export function PharmacyModule() {
+  const { role } = useAuth();
+
+  const normalizedRole = normalizedStatus(
+    typeof role === "object"
+      ? role?.code || role?.name
+      : role
+  );
+
+  const canManagePharmacy = [
+    "pharmacist",
+    "pharmacy",
+    "pharmacy_staff",
+    "pharmacy_manager",
+    "hospital_admin",
+    "hospital_administrator",
+    "admin",
+    "administrator"
+  ].includes(normalizedRole);
+
   const resources = {
     medicines: useRemoteList(ENDPOINTS.pharmacyMedicines, ["medicines"]),
     suppliers: useRemoteList(ENDPOINTS.pharmacySuppliers, ["suppliers"]),
@@ -910,6 +934,39 @@ export function PharmacyModule() {
   };
 
   const [activeTab, setActiveTab] = useState("stock");
+
+  const [medicineFormOpen, setMedicineFormOpen] = useState(false);
+  const [stockFormOpen, setStockFormOpen] = useState(false);
+
+  const [savingMedicine, setSavingMedicine] = useState(false);
+  const [receivingStock, setReceivingStock] = useState(false);
+
+  const [formError, setFormError] = useState("");
+  const [formMessage, setFormMessage] = useState("");
+
+  const [medicineForm, setMedicineForm] = useState({
+    medicine_code: "",
+    medicine_name: "",
+    generic_name: "",
+    brand_name: "",
+    strength: "",
+    dosage_form: "",
+    route: "oral",
+    unit_of_measure: "unit",
+    reorder_level: "0",
+    description: ""
+  });
+
+  const [stockForm, setStockForm] = useState({
+    medicine_id: "",
+    supplier_id: "",
+    batch_number: "",
+    quantity: "1",
+    unit_cost: "",
+    selling_price: "",
+    expiry_date: "",
+    notes: ""
+  });
 
   const tabs = [
     ["stock", "Stock"],
@@ -924,20 +981,335 @@ export function PharmacyModule() {
 
   const current = resources[activeTab];
 
+  const updateMedicineForm = event => {
+    const { name, value } = event.target;
+
+    setMedicineForm(previous => ({
+      ...previous,
+      [name]: value
+    }));
+  };
+
+  const updateStockForm = event => {
+    const { name, value } = event.target;
+
+    setStockForm(previous => ({
+      ...previous,
+      [name]: value
+    }));
+  };
+
+  const resetMedicineForm = () => {
+    setMedicineForm({
+      medicine_code: "",
+      medicine_name: "",
+      generic_name: "",
+      brand_name: "",
+      strength: "",
+      dosage_form: "",
+      route: "oral",
+      unit_of_measure: "unit",
+      reorder_level: "0",
+      description: ""
+    });
+  };
+
+  const resetStockForm = () => {
+    setStockForm({
+      medicine_id: "",
+      supplier_id: "",
+      batch_number: "",
+      quantity: "1",
+      unit_cost: "",
+      selling_price: "",
+      expiry_date: "",
+      notes: ""
+    });
+  };
+
+  /*
+   * Refresh related inventory resources after a successful
+   * medicine creation or stock receipt.
+   */
+  const refreshInventory = async () => {
+    await Promise.all([
+      resources.medicines.load(),
+      resources.stock.load(),
+      resources.batches.load(),
+      resources.movements.load(),
+      resources.lowStock.load(),
+      resources.expiring.load(),
+      resources.expired.load()
+    ]);
+  };
+
+  /* -------------------------------------------------------
+     CREATE MEDICINE
+     
+     POST /api/pharmacy/medicines
+
+     Required:
+       medicine_code
+       medicine_name
+
+     Optional:
+       generic_name
+       brand_name
+       strength
+       dosage_form
+       route
+       unit_of_measure
+       reorder_level
+       description
+  ------------------------------------------------------- */
+
+  const createMedicine = async event => {
+    event.preventDefault();
+
+    setFormError("");
+    setFormMessage("");
+
+    if (!canManagePharmacy) {
+      setFormError(
+        "Your account is not authorised to manage pharmacy inventory."
+      );
+      return;
+    }
+
+    if (
+      !medicineForm.medicine_code.trim() ||
+      !medicineForm.medicine_name.trim()
+    ) {
+      setFormError(
+        "Medicine code and medicine name are required."
+      );
+      return;
+    }
+
+    const reorderLevel = Number(
+      medicineForm.reorder_level
+    );
+
+    if (
+      !Number.isFinite(reorderLevel) ||
+      reorderLevel < 0
+    ) {
+      setFormError(
+        "Enter a valid reorder level."
+      );
+      return;
+    }
+
+    setSavingMedicine(true);
+
+    try {
+      const payload = {
+        medicine_code: medicineForm.medicine_code.trim(),
+        medicine_name: medicineForm.medicine_name.trim(),
+        generic_name: medicineForm.generic_name.trim() || null,
+        brand_name: medicineForm.brand_name.trim() || null,
+        strength: medicineForm.strength.trim() || null,
+        dosage_form: medicineForm.dosage_form.trim() || null,
+        route: medicineForm.route,
+        unit_of_measure: medicineForm.unit_of_measure,
+        reorder_level: reorderLevel,
+        description: medicineForm.description.trim() || null
+      };
+
+      await apiRequest(
+        ENDPOINTS.pharmacyCreateMedicine,
+        {
+          method: "POST",
+          body: payload
+        }
+      );
+
+      resetMedicineForm();
+      setMedicineFormOpen(false);
+      setFormMessage(
+        "Medicine created successfully. You can now receive stock for it."
+      );
+
+      await refreshInventory();
+
+      setActiveTab("medicines");
+    } catch (error) {
+      setFormError(
+        getError(
+          error,
+          "Unable to create medicine. Check the medicine code and try again."
+        )
+      );
+    } finally {
+      setSavingMedicine(false);
+    }
+  };
+
+  /* -------------------------------------------------------
+     RECEIVE NEW STOCK
+
+     POST /api/pharmacy/stock/receive
+
+     Required:
+       medicine_id
+       quantity
+       unit_cost
+       selling_price
+       batch_number
+
+     Optional:
+       expiry_date
+       supplier_id
+       notes
+
+     The backend resolves the authenticated staff
+     membership and records the stock receipt.
+  ------------------------------------------------------- */
+
+  const receiveStock = async event => {
+    event.preventDefault();
+
+    setFormError("");
+    setFormMessage("");
+
+    if (!canManagePharmacy) {
+      setFormError(
+        "Your account is not authorised to receive pharmacy stock."
+      );
+      return;
+    }
+
+    if (!stockForm.medicine_id) {
+      setFormError("Select a medicine.");
+      return;
+    }
+
+    if (!stockForm.batch_number.trim()) {
+      setFormError("Enter the batch number.");
+      return;
+    }
+
+    const quantity = Number(stockForm.quantity);
+    const unitCost = Number(stockForm.unit_cost);
+    const sellingPrice = Number(stockForm.selling_price);
+
+    if (
+      !Number.isFinite(quantity) ||
+      quantity <= 0
+    ) {
+      setFormError("Quantity must be greater than zero.");
+      return;
+    }
+
+    if (
+      !Number.isFinite(unitCost) ||
+      unitCost < 0
+    ) {
+      setFormError("Enter a valid purchase cost.");
+      return;
+    }
+
+    if (
+      !Number.isFinite(sellingPrice) ||
+      sellingPrice < 0
+    ) {
+      setFormError("Enter a valid selling price.");
+      return;
+    }
+
+    if (
+      stockForm.expiry_date &&
+      stockForm.expiry_date < localDate()
+    ) {
+      setFormError(
+        "The expiry date cannot be in the past."
+      );
+      return;
+    }
+
+    setReceivingStock(true);
+
+    try {
+      const payload = {
+        medicine_id: stockForm.medicine_id,
+        quantity,
+        unit_cost: unitCost,
+        selling_price: sellingPrice,
+        batch_number: stockForm.batch_number.trim(),
+        expiry_date: stockForm.expiry_date || null,
+        supplier_id: stockForm.supplier_id || null,
+        notes: stockForm.notes.trim() || null
+      };
+
+      await apiRequest(
+        ENDPOINTS.pharmacyReceiveStock,
+        {
+          method: "POST",
+          body: payload
+        }
+      );
+
+      resetStockForm();
+      setStockFormOpen(false);
+
+      setFormMessage(
+        "Stock received successfully. Inventory and batch records have been refreshed."
+      );
+
+      await refreshInventory();
+
+      setActiveTab("stock");
+    } catch (error) {
+      setFormError(
+        getError(
+          error,
+          "Unable to receive stock. No successful stock receipt was confirmed."
+        )
+      );
+    } finally {
+      setReceivingStock(false);
+    }
+  };
+
+  /* -------------------------------------------------------
+     TABLE COLUMNS
+  ------------------------------------------------------- */
+
   const columns = useMemo(() => {
     if (activeTab === "medicines") {
       return [
+        {
+          key: "medicine_code",
+          label: "Code"
+        },
         {
           key: "medicine_name",
           label: "Medicine",
           render: row => row.medicine_name || row.name || "—"
         },
-        { key: "strength", label: "Strength" },
-        { key: "dosage_form", label: "Form" },
+        {
+          key: "generic_name",
+          label: "Generic name"
+        },
+        {
+          key: "strength",
+          label: "Strength"
+        },
+        {
+          key: "dosage_form",
+          label: "Form"
+        },
         {
           key: "status",
           label: "Status",
-          render: row => <StatusPill value={row.status || "active"} />
+          render: row => (
+            <StatusPill
+              value={
+                row.status ||
+                (row.is_active === false ? "inactive" : "active")
+              }
+            />
+          )
         }
       ];
     }
@@ -962,7 +1334,14 @@ export function PharmacyModule() {
     if (activeTab === "batches") {
       return [
         { key: "batch_number", label: "Batch" },
-        { key: "medicine_name", label: "Medicine" },
+        {
+          key: "medicine_name",
+          label: "Medicine",
+          render: row =>
+            row.medicine_name ||
+            row.medicine?.medicine_name ||
+            "—"
+        },
         { key: "quantity_remaining", label: "Remaining" },
         {
           key: "expiry_date",
@@ -984,7 +1363,14 @@ export function PharmacyModule() {
           label: "Date",
           render: row => dateLabel(row.created_at)
         },
-        { key: "medicine_name", label: "Medicine" },
+        {
+          key: "medicine_name",
+          label: "Medicine",
+          render: row =>
+            row.medicine_name ||
+            row.medicine?.medicine_name ||
+            "—"
+        },
         {
           key: "movement_type",
           label: "Movement",
@@ -1022,8 +1408,23 @@ export function PharmacyModule() {
     }
 
     return [
-      { key: "medicine_name", label: "Medicine" },
-      { key: "quantity_available", label: "Available" },
+      {
+        key: "medicine_name",
+        label: "Medicine",
+        render: row =>
+          row.medicine_name ||
+          row.medicine?.medicine_name ||
+          "—"
+      },
+      {
+        key: "quantity_available",
+        label: "Available",
+        render: row =>
+          row.quantity_available ??
+          row.total_quantity ??
+          row.quantity ??
+          "—"
+      },
       { key: "reorder_level", label: "Reorder level" },
       {
         key: "status",
@@ -1033,12 +1434,394 @@ export function PharmacyModule() {
     ];
   }, [activeTab]);
 
+  const medicineOptions = resources.medicines.data.filter(
+    medicine =>
+      medicine.is_active !== false &&
+      normalizedStatus(medicine.status) !== "inactive"
+  );
+
+  const supplierOptions = resources.suppliers.data.filter(
+    supplier =>
+      supplier.is_active !== false &&
+      normalizedStatus(supplier.status) !== "inactive"
+  );
+
+  /* -------------------------------------------------------
+     PHARMACY PAGE
+  ------------------------------------------------------- */
+
   return (
     <section className="module-page">
       <Header
         title="Pharmacy"
-        description="Manage medicine inventory, stock batches, suppliers and stock movements."
+        description="Manage medicine inventory, receive new stock, track batches, suppliers and stock movements."
+        action="Refresh"
+        onAction={refreshInventory}
       />
+
+      {formError && (
+        <p className="form-error">
+          {formError}
+        </p>
+      )}
+
+      {formMessage && (
+        <p className="module-help">
+          {formMessage}
+        </p>
+      )}
+
+      {/* -----------------------------------------------
+          INVENTORY MANAGEMENT ACTIONS
+      ----------------------------------------------- */}
+
+      {canManagePharmacy && (
+        <div className="module-actions">
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => {
+              setMedicineFormOpen(open => !open);
+              setStockFormOpen(false);
+              setFormError("");
+              setFormMessage("");
+            }}
+          >
+            {medicineFormOpen ? "Close medicine form" : "Add new medicine"}
+          </button>
+
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => {
+              setStockFormOpen(open => !open);
+              setMedicineFormOpen(false);
+              setFormError("");
+              setFormMessage("");
+            }}
+          >
+            {stockFormOpen ? "Close stock form" : "Receive new stock"}
+          </button>
+        </div>
+      )}
+
+      {/* -----------------------------------------------
+          CREATE MEDICINE FORM
+      ----------------------------------------------- */}
+
+      {canManagePharmacy && medicineFormOpen && (
+        <Panel
+          title="Register new medicine"
+        >
+          <form
+            className="module-form"
+            onSubmit={createMedicine}
+          >
+            <p className="module-help">
+              Register the medicine in this hospital's pharmacy
+              before receiving its stock.
+            </p>
+
+            <div className="module-form-grid">
+              <Field label="Medicine code">
+                <input
+                  name="medicine_code"
+                  value={medicineForm.medicine_code}
+                  onChange={updateMedicineForm}
+                  placeholder="e.g. MED-PAR-001"
+                  required
+                />
+              </Field>
+
+              <Field label="Medicine name">
+                <input
+                  name="medicine_name"
+                  value={medicineForm.medicine_name}
+                  onChange={updateMedicineForm}
+                  placeholder="e.g. Paracetamol"
+                  required
+                />
+              </Field>
+
+              <Field label="Generic name">
+                <input
+                  name="generic_name"
+                  value={medicineForm.generic_name}
+                  onChange={updateMedicineForm}
+                  placeholder="Generic name"
+                />
+              </Field>
+
+              <Field label="Brand name">
+                <input
+                  name="brand_name"
+                  value={medicineForm.brand_name}
+                  onChange={updateMedicineForm}
+                  placeholder="Brand name"
+                />
+              </Field>
+
+              <Field label="Strength">
+                <input
+                  name="strength"
+                  value={medicineForm.strength}
+                  onChange={updateMedicineForm}
+                  placeholder="e.g. 500mg"
+                />
+              </Field>
+
+              <Field label="Dosage form">
+                <select
+                  name="dosage_form"
+                  value={medicineForm.dosage_form}
+                  onChange={updateMedicineForm}
+                >
+                  <option value="">Select form</option>
+                  <option value="tablet">Tablet</option>
+                  <option value="capsule">Capsule</option>
+                  <option value="syrup">Syrup</option>
+                  <option value="suspension">Suspension</option>
+                  <option value="injection">Injection</option>
+                  <option value="cream">Cream</option>
+                  <option value="ointment">Ointment</option>
+                  <option value="drops">Drops</option>
+                  <option value="inhaler">Inhaler</option>
+                  <option value="other">Other</option>
+                </select>
+              </Field>
+
+              <Field label="Route">
+                <select
+                  name="route"
+                  value={medicineForm.route}
+                  onChange={updateMedicineForm}
+                >
+                  <option value="oral">Oral</option>
+                  <option value="topical">Topical</option>
+                  <option value="injection">Injection</option>
+                  <option value="inhalation">Inhalation</option>
+                  <option value="ophthalmic">Ophthalmic</option>
+                  <option value="otic">Otic</option>
+                  <option value="other">Other</option>
+                </select>
+              </Field>
+
+              <Field label="Unit of measure">
+                <select
+                  name="unit_of_measure"
+                  value={medicineForm.unit_of_measure}
+                  onChange={updateMedicineForm}
+                >
+                  <option value="unit">Unit</option>
+                  <option value="tablet">Tablet</option>
+                  <option value="capsule">Capsule</option>
+                  <option value="bottle">Bottle</option>
+                  <option value="vial">Vial</option>
+                  <option value="ampoule">Ampoule</option>
+                  <option value="tube">Tube</option>
+                  <option value="pack">Pack</option>
+                  <option value="piece">Piece</option>
+                </select>
+              </Field>
+
+              <Field label="Reorder level">
+                <input
+                  type="number"
+                  name="reorder_level"
+                  min="0"
+                  step="1"
+                  value={medicineForm.reorder_level}
+                  onChange={updateMedicineForm}
+                  required
+                />
+              </Field>
+            </div>
+
+            <Field label="Description">
+              <textarea
+                name="description"
+                value={medicineForm.description}
+                onChange={updateMedicineForm}
+                rows={3}
+                placeholder="Additional medicine information"
+              />
+            </Field>
+
+            <FormActions
+              submitting={savingMedicine}
+              onCancel={() => {
+                setMedicineFormOpen(false);
+                setFormError("");
+              }}
+              label="Create medicine"
+            />
+          </form>
+        </Panel>
+      )}
+
+      {/* -----------------------------------------------
+          RECEIVE STOCK FORM
+      ----------------------------------------------- */}
+
+      {canManagePharmacy && stockFormOpen && (
+        <Panel
+          title="Receive new pharmacy stock"
+        >
+          <form
+            className="module-form"
+            onSubmit={receiveStock}
+          >
+            <p className="module-help">
+              Record a stock receipt. Each receipt creates a
+              traceable batch and stock movement.
+            </p>
+
+            {resources.medicines.loading ? (
+              <p>Loading medicines...</p>
+            ) : medicineOptions.length === 0 ? (
+              <p className="module-help">
+                No active medicines are registered. Add a medicine
+                before receiving stock.
+              </p>
+            ) : null}
+
+            <div className="module-form-grid">
+              <Field label="Medicine">
+                <select
+                  name="medicine_id"
+                  value={stockForm.medicine_id}
+                  onChange={updateStockForm}
+                  required
+                >
+                  <option value="">
+                    Select medicine
+                  </option>
+
+                  {medicineOptions.map(medicine => (
+                    <option
+                      key={medicine.id}
+                      value={medicine.id}
+                    >
+                      {medicine.medicine_name || medicine.name}
+                      {medicine.strength
+                        ? ` · ${medicine.strength}`
+                        : ""}
+                      {medicine.medicine_code
+                        ? ` (${medicine.medicine_code})`
+                        : ""}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              <Field label="Supplier">
+                <select
+                  name="supplier_id"
+                  value={stockForm.supplier_id}
+                  onChange={updateStockForm}
+                >
+                  <option value="">
+                    No supplier selected
+                  </option>
+
+                  {supplierOptions.map(supplier => (
+                    <option
+                      key={supplier.id}
+                      value={supplier.id}
+                    >
+                      {supplier.supplier_name ||
+                        supplier.name ||
+                        supplier.company_name ||
+                        supplier.id}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              <Field label="Batch number">
+                <input
+                  name="batch_number"
+                  value={stockForm.batch_number}
+                  onChange={updateStockForm}
+                  placeholder="e.g. BATCH-PAR-2026-001"
+                  required
+                />
+              </Field>
+
+              <Field label="Quantity received">
+                <input
+                  type="number"
+                  name="quantity"
+                  min="1"
+                  step="1"
+                  value={stockForm.quantity}
+                  onChange={updateStockForm}
+                  required
+                />
+              </Field>
+
+              <Field label="Unit purchase cost (KES)">
+                <input
+                  type="number"
+                  name="unit_cost"
+                  min="0"
+                  step="0.01"
+                  value={stockForm.unit_cost}
+                  onChange={updateStockForm}
+                  placeholder="0.00"
+                  required
+                />
+              </Field>
+
+              <Field label="Unit selling price (KES)">
+                <input
+                  type="number"
+                  name="selling_price"
+                  min="0"
+                  step="0.01"
+                  value={stockForm.selling_price}
+                  onChange={updateStockForm}
+                  placeholder="0.00"
+                  required
+                />
+              </Field>
+
+              <Field label="Expiry date">
+                <input
+                  type="date"
+                  name="expiry_date"
+                  min={localDate()}
+                  value={stockForm.expiry_date}
+                  onChange={updateStockForm}
+                />
+              </Field>
+            </div>
+
+            <Field label="Stock receipt notes">
+              <textarea
+                name="notes"
+                value={stockForm.notes}
+                onChange={updateStockForm}
+                rows={3}
+                placeholder="Optional delivery or receipt notes"
+              />
+            </Field>
+
+            <FormActions
+              submitting={receivingStock}
+              onCancel={() => {
+                setStockFormOpen(false);
+                setFormError("");
+              }}
+              label="Receive stock"
+            />
+          </form>
+        </Panel>
+      )}
+
+      {/* -----------------------------------------------
+          PHARMACY TABS
+      ----------------------------------------------- */}
 
       <div className="module-tabs">
         {tabs.map(([key, label]) => (
@@ -1046,12 +1829,20 @@ export function PharmacyModule() {
             key={key}
             type="button"
             className={activeTab === key ? "module-tab active" : "module-tab"}
-            onClick={() => setActiveTab(key)}
+            onClick={() => {
+              setActiveTab(key);
+              setFormError("");
+              setFormMessage("");
+            }}
           >
             {label}
           </button>
         ))}
       </div>
+
+      {/* -----------------------------------------------
+          INVENTORY TABLE
+      ----------------------------------------------- */}
 
       <Panel
         title={tabs.find(([key]) => key === activeTab)?.[1]}
@@ -1424,12 +2215,6 @@ export function BillingModule() {
 
   /* -------------------------------------------------------
      CREATE OR REUSE PAYMENT RECORD
-
-     Patients use the patient-owned payment endpoint.
-     Administrators continue using the staff endpoint.
-
-     A failed payment is not treated as a successful
-     payment and does not reduce the invoice balance.
   ------------------------------------------------------- */
 
   const createPaymentForInvoice = async (invoice, method) => {
@@ -1445,10 +2230,6 @@ export function BillingModule() {
       return null;
     }
 
-    /*
-     * Reuse only a pending payment. A failed payment gets
-     * a new payment attempt instead of reusing a failed one.
-     */
     const existing = paymentsResource.data.find(payment =>
       String(payment.invoice_id) === String(invoice.id) &&
       normalizedStatus(payment.payment_method) === method &&
@@ -1496,8 +2277,6 @@ export function BillingModule() {
 
   /* -------------------------------------------------------
      OPEN M-PESA PROMPT
-
-     Both patients and admins can open the prompt.
   ------------------------------------------------------- */
 
   const openMpesaPrompt = payment => {
@@ -1516,12 +2295,6 @@ export function BillingModule() {
 
   /* -------------------------------------------------------
      SEND M-PESA STK PUSH
-
-     Patients use their patient-owned STK endpoint.
-     Administrators continue using the staff STK endpoint.
-
-     The backend must verify the Daraja callback before
-     settling the payment or changing invoice balances.
   ------------------------------------------------------- */
 
   const promptMpesa = async event => {
@@ -1586,8 +2359,6 @@ export function BillingModule() {
 
   /* -------------------------------------------------------
      START M-PESA PAYMENT FROM INVOICE
-
-     This is available to patients and admins.
   ------------------------------------------------------- */
 
   const startMpesaForInvoice = async invoice => {
@@ -1687,7 +2458,6 @@ export function BillingModule() {
 
   /* -------------------------------------------------------
      RECORD CASH PAYMENT DIRECTLY FROM AN INVOICE
-     ADMIN ONLY
   ------------------------------------------------------- */
 
   const recordCashForInvoice = async invoice => {
@@ -1780,12 +2550,6 @@ export function BillingModule() {
       render: row => dateLabel(row.due_at || row.due_date)
     },
 
-    /*
-     * PATIENT ACTIONS
-     *
-     * Patients can only initiate M-Pesa for invoices
-     * returned by their own invoices endpoint.
-     */
     ...(isPatient
       ? [
           {
@@ -1826,9 +2590,6 @@ export function BillingModule() {
         ]
       : []),
 
-    /*
-     * ADMIN ACTIONS
-     */
     ...(isAdmin
       ? [
           {
@@ -2225,8 +2986,7 @@ export function BillingModule() {
         )}
       </div>
 
-      {/* M-PESA PROMPT FORM
-          AVAILABLE TO PATIENTS AND ADMINS */}
+      {/* M-PESA PROMPT FORM */}
 
       {paymentPrompt && (isAdmin || isPatient) && (
         <Panel title="Pay invoice with M-Pesa">
