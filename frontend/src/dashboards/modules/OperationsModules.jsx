@@ -1897,21 +1897,19 @@ export function LaboratoryModule() {
 
   const isPatient = normalizedRole === "patient";
 
-  const canViewLaboratory =
-    isAdmin ||
-    isDoctor ||
-    isLabTechnician ||
-    isPatient;
+const canViewLaboratory =
+  isAdmin ||
+  isDoctor ||
+  isLabTechnician ||
+  isPatient;
 
-  const canRequestTest =
-    isAdmin ||
-    isDoctor ||
-    isLabTechnician;
+const canRequestTest =
+  isAdmin ||
+  isDoctor;
 
-  const canRecordResults =
-    isAdmin ||
-    isLabTechnician;
-
+const canRecordResults =
+  isAdmin ||
+  isLabTechnician;
   /* -------------------------------------------------------
      LABORATORY DATA
   ------------------------------------------------------- */
