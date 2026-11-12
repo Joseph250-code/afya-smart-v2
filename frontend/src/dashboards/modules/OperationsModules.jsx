@@ -1869,7 +1869,60 @@ export function PharmacyModule() {
    LABORATORY MODULE
 ========================================================= */
 
+n="Review laboratory requests and recorded test results."
+
+/* =========================================================
+   LABORATORY MODULE
+========================================================= */
+
 export function LaboratoryModule() {
+  const { role } = useAuth();
+
+  const normalizedRole = normalizedStatus(
+    typeof role === "object"
+      ? role?.code || role?.name
+      : role
+  );
+
+  const isAdmin = [
+    "hospital_admin",
+    "hospital_administrator",
+    "admin",
+    "administrator"
+  ].includes(normalizedRole);
+
+  const isDoctor = [
+    "doctor",
+    "medical_doctor"
+  ].includes(normalizedRole);
+
+  const isLabTechnician = [
+    "lab_technician",
+    "laboratory_technician",
+    "lab_tech",
+    "laboratory_staff"
+  ].includes(normalizedRole);
+
+  const isPatient = normalizedRole === "patient";
+
+  const canViewLaboratory =
+    isAdmin ||
+    isDoctor ||
+    isLabTechnician ||
+    isPatient;
+
+  const canRequestTest =
+    isAdmin ||
+    isDoctor;
+
+  const canRecordResults =
+    isAdmin ||
+    isLabTechnician;
+
+  /* -------------------------------------------------------
+     LABORATORY DATA
+  ------------------------------------------------------- */
+
   const requestsResource = useRemoteList(
     ENDPOINTS.laboratoryRequests,
     ["requests", "laboratory_requests"]
@@ -1880,37 +1933,761 @@ export function LaboratoryModule() {
     ["results", "laboratory_results"]
   );
 
+  const patientsResource = useRemoteList(
+    ENDPOINTS.patients,
+    ["patients", "registrations"]
+  );
+
   const [activeTab, setActiveTab] = useState("requests");
+
+  const [requestFormOpen, setRequestFormOpen] = useState(false);
+  const [resultFormOpen, setResultFormOpen] = useState(false);
+
+  const [savingRequest, setSavingRequest] = useState(false);
+  const [savingResult, setSavingResult] = useState(false);
+
+  const [selectedRequest, setSelectedRequest] = useState(null);
+
+  const [formError, setFormError] = useState("");
+  const [formMessage, setFormMessage] = useState("");
+
+  const [requestForm, setRequestForm] = useState({
+    patient_id: "",
+    appointment_id: "",
+    test_name: "",
+    priority: "normal",
+    clinical_notes: ""
+  });
+
+  const [resultForm, setResultForm] = useState({
+    result_value: "",
+    interpretation: "",
+    notes: ""
+  });
 
   const current =
     activeTab === "requests"
       ? requestsResource
       : resultsResource;
 
+  /* -------------------------------------------------------
+     REFRESH
+  ------------------------------------------------------- */
+
+  const refreshLaboratory = async () => {
+    await Promise.all([
+      requestsResource.load(),
+      resultsResource.load(),
+      patientsResource.load()
+    ]);
+  };
+
+  /* -------------------------------------------------------
+     FORM HANDLERS
+  ------------------------------------------------------- */
+
+  const updateRequestForm = event => {
+    const { name, value } = event.target;
+
+    setRequestForm(previous => ({
+      ...previous,
+      [name]: value
+    }));
+  };
+
+  const updateResultForm = event => {
+    const { name, value } = event.target;
+
+    setResultForm(previous => ({
+      ...previous,
+      [name]: value
+    }));
+  };
+
+  const resetRequestForm = () => {
+    setRequestForm({
+      patient_id: "",
+      appointment_id: "",
+      test_name: "",
+      priority: "normal",
+      clinical_notes: ""
+    });
+  };
+
+  const resetResultForm = () => {
+    setResultForm({
+      result_value: "",
+      interpretation: "",
+      notes: ""
+    });
+  };
+
+  /* -------------------------------------------------------
+     REQUEST A LABORATORY TEST
+
+     POST /api/laboratory/requests
+
+     Payload:
+       patient_id
+       appointment_id
+       test_name
+       priority
+       clinical_notes
+
+     Doctors and hospital administrators can request tests.
+  ------------------------------------------------------- */
+
+  const submitTestRequest = async event => {
+    event.preventDefault();
+
+    setFormError("");
+    setFormMessage("");
+
+    if (!canRequestTest) {
+      setFormError(
+        "Your account is not authorised to request laboratory tests."
+      );
+      return;
+    }
+
+    if (!requestForm.patient_id) {
+      setFormError("Select a patient.");
+      return;
+    }
+
+    if (!requestForm.test_name.trim()) {
+      setFormError("Enter the laboratory test name.");
+      return;
+    }
+
+    setSavingRequest(true);
+
+    try {
+      const payload = {
+        patient_id: requestForm.patient_id,
+        appointment_id: requestForm.appointment_id.trim() || null,
+        test_name: requestForm.test_name.trim(),
+        priority: requestForm.priority || "normal",
+        clinical_notes: requestForm.clinical_notes.trim() || null
+      };
+
+      await apiRequest(
+        ENDPOINTS.laboratoryRequests,
+        {
+          method: "POST",
+          body: payload
+        }
+      );
+
+      resetRequestForm();
+      setRequestFormOpen(false);
+
+      setFormMessage(
+        "Laboratory test requested successfully."
+      );
+
+      await Promise.all([
+        requestsResource.load(),
+        resultsResource.load()
+      ]);
+
+      setActiveTab("requests");
+    } catch (error) {
+      setFormError(
+        getError(
+          error,
+          "Unable to request the laboratory test."
+        )
+      );
+    } finally {
+      setSavingRequest(false);
+    }
+  };
+
+  /* -------------------------------------------------------
+     RECORD LABORATORY RESULTS
+
+     POST /api/laboratory/requests/{request_id}/results
+
+     Payload:
+       result_value
+       interpretation
+       notes
+
+     Laboratory technicians and authorised administrators
+     can record results against an existing request.
+  ------------------------------------------------------- */
+
+  const openResultForm = request => {
+    if (!canRecordResults || !request?.id) {
+      setFormError(
+        "You are not authorised to record laboratory results."
+      );
+      return;
+    }
+
+    setFormError("");
+    setFormMessage("");
+
+    setSelectedRequest(request);
+
+    setResultForm({
+      result_value: "",
+      interpretation: "",
+      notes: ""
+    });
+
+    setResultFormOpen(true);
+    setRequestFormOpen(false);
+  };
+
+  const submitResult = async event => {
+    event.preventDefault();
+
+    setFormError("");
+    setFormMessage("");
+
+    if (!canRecordResults) {
+      setFormError(
+        "Your account is not authorised to record laboratory results."
+      );
+      return;
+    }
+
+    if (!selectedRequest?.id) {
+      setFormError(
+        "Select a valid laboratory request before recording its result."
+      );
+      return;
+    }
+
+    if (!resultForm.result_value.trim()) {
+      setFormError("Enter the laboratory result.");
+      return;
+    }
+
+    setSavingResult(true);
+
+    try {
+      const payload = {
+        result_value: resultForm.result_value.trim(),
+        interpretation: resultForm.interpretation.trim() || null,
+        notes: resultForm.notes.trim() || null
+      };
+
+      const endpoint =
+        `${ENDPOINTS.laboratoryRequests}/` +
+        `${encodeURIComponent(selectedRequest.id)}/results`;
+
+      await apiRequest(endpoint, {
+        method: "POST",
+        body: payload
+      });
+
+      const completedTest = selectedRequest.test_name || "Laboratory test";
+
+      resetResultForm();
+      setSelectedRequest(null);
+      setResultFormOpen(false);
+
+      setFormMessage(
+        `Result recorded successfully for ${completedTest}.`
+      );
+
+      await Promise.all([
+        requestsResource.load(),
+        resultsResource.load()
+      ]);
+
+      setActiveTab("results");
+    } catch (error) {
+      setFormError(
+        getError(
+          error,
+          "Unable to record the laboratory result."
+        )
+      );
+    } finally {
+      setSavingResult(false);
+    }
+  };
+
+  /* -------------------------------------------------------
+     REQUEST STATUS HELPERS
+  ------------------------------------------------------- */
+
+  const canRecordRequestResult = request => {
+    const status = normalizedStatus(
+      request?.status ||
+      request?.request_status
+    );
+
+    return (
+      Boolean(request?.id) &&
+      ![
+        "completed",
+        "cancelled",
+        "rejected",
+        "finalized"
+      ].includes(status)
+    );
+  };
+
+  const requestColumns = [
+    {
+      key: "request_number",
+      label: "Request",
+      render: row =>
+        row.request_number ||
+        row.request_code ||
+        row.id ||
+        "—"
+    },
+    {
+      key: "patient",
+      label: "Patient",
+      render: patientLabel
+    },
+    {
+      key: "test_name",
+      label: "Test",
+      render: row => row.test_name || "—"
+    },
+    {
+      key: "priority",
+      label: "Priority",
+      render: row => (
+        <StatusPill value={row.priority || "normal"} />
+      )
+    },
+    {
+      key: "created_at",
+      label: "Requested",
+      render: row => dateLabel(row.created_at)
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: row => (
+        <StatusPill
+          value={
+            row.status ||
+            row.request_status ||
+            "pending"
+          }
+        />
+      )
+    },
+
+    ...(canRecordResults
+      ? [
+          {
+            key: "result_action",
+            label: "Action",
+            render: row => {
+              if (!canRecordRequestResult(row)) {
+                return (
+                  <span className="module-help">
+                    Already processed
+                  </span>
+                );
+              }
+
+              return (
+                <button
+                  type="button"
+                  className="primary-button small-button"
+                  onClick={() => openResultForm(row)}
+                >
+                  Record result
+                </button>
+              );
+            }
+          }
+        ]
+      : [])
+  ];
+
+  /* -------------------------------------------------------
+     RESULTS TABLE
+  ------------------------------------------------------- */
+
+  const resultColumns = [
+    {
+      key: "result_number",
+      label: "Result",
+      render: row =>
+        row.result_number ||
+        row.result_code ||
+        row.id ||
+        "—"
+    },
+    {
+      key: "patient",
+      label: "Patient",
+      render: patientLabel
+    },
+    {
+      key: "test_name",
+      label: "Test",
+      render: row =>
+        row.test_name ||
+        row.request?.test_name ||
+        "—"
+    },
+    {
+      key: "result_value",
+      label: "Result",
+      render: row =>
+        row.result_value ??
+        row.result ??
+        "Not recorded"
+    },
+    {
+      key: "interpretation",
+      label: "Interpretation",
+      render: row =>
+        row.interpretation || "—"
+    },
+    {
+      key: "result_status",
+      label: "Result status",
+      render: row => (
+        <StatusPill
+          value={
+            row.result_status ||
+            row.status ||
+            "pending"
+          }
+        />
+      )
+    },
+    {
+      key: "created_at",
+      label: "Date",
+      render: row => dateLabel(
+        row.created_at ||
+        row.recorded_at
+      )
+    }
+  ];
+
+  /* -------------------------------------------------------
+     ROLE ACCESS
+  ------------------------------------------------------- */
+
+  if (!canViewLaboratory) {
+    return (
+      <section className="module-page">
+        <Header
+          title="Laboratory"
+          description="Laboratory requests and results."
+        />
+
+        <div className="module-state">
+          <p className="form-error">
+            Your account does not have permission to access laboratory records.
+            Contact your hospital administrator if you believe this is incorrect.
+          </p>
+        </div>
+      </section>
+    );
+  }
+
+  /* -------------------------------------------------------
+     LABORATORY PAGE
+  ------------------------------------------------------- */
+
   return (
     <section className="module-page">
       <Header
         title="Laboratory"
-        description="Review laboratory requests and recorded test results."
+        description={
+          isAdmin
+            ? "Request laboratory tests for patients and review laboratory requests and results."
+            : isDoctor
+              ? "Review patient laboratory requests and results and request additional tests."
+              : isLabTechnician
+                ? "Process laboratory requests, record test results and review completed laboratory work."
+                : "View your laboratory requests and results."
+        }
+        action="Refresh"
+        onAction={refreshLaboratory}
       />
+
+      {formError && (
+        <p className="form-error">
+          {formError}
+        </p>
+      )}
+
+      {formMessage && (
+        <p className="module-help">
+          {formMessage}
+        </p>
+      )}
+
+      {/* -----------------------------------------------
+          REQUEST TEST ACTION
+      ----------------------------------------------- */}
+
+      {canRequestTest && (
+        <Panel
+          title="Request laboratory test"
+          action={
+            requestFormOpen
+              ? "Close"
+              : "New test request"
+          }
+          onAction={() => {
+            setRequestFormOpen(open => !open);
+            setResultFormOpen(false);
+            setSelectedRequest(null);
+            setFormError("");
+            setFormMessage("");
+          }}
+        >
+          {requestFormOpen && (
+            <form
+              className="module-form"
+              onSubmit={submitTestRequest}
+            >
+              <p className="module-help">
+                Create a laboratory request for a registered patient.
+                The request will appear in the laboratory technician's
+                requests list.
+              </p>
+
+              <div className="module-form-grid">
+                <Field label="Patient">
+                  <select
+                    name="patient_id"
+                    value={requestForm.patient_id}
+                    onChange={updateRequestForm}
+                    required
+                  >
+                    <option value="">
+                      Select patient
+                    </option>
+
+                    {patientsResource.data.map(patient => (
+                      <option
+                        key={patient.id}
+                        value={patient.id}
+                      >
+                        {patient.profile?.full_name ||
+                          patient.full_name ||
+                          patient.patient_name ||
+                          "Patient"}{" "}
+                        {patient.patient_number
+                          ? `(${patient.patient_number})`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+
+                <Field label="Laboratory test">
+                  <input
+                    name="test_name"
+                    value={requestForm.test_name}
+                    onChange={updateRequestForm}
+                    placeholder="e.g. Full Blood Count"
+                    required
+                  />
+                </Field>
+
+                <Field label="Priority">
+                  <select
+                    name="priority"
+                    value={requestForm.priority}
+                    onChange={updateRequestForm}
+                  >
+                    <option value="normal">
+                      Normal
+                    </option>
+                    <option value="urgent">
+                      Urgent
+                    </option>
+                    <option value="emergency">
+                      Emergency
+                    </option>
+                  </select>
+                </Field>
+
+                <Field label="Appointment ID (optional)">
+                  <input
+                    name="appointment_id"
+                    value={requestForm.appointment_id}
+                    onChange={updateRequestForm}
+                    placeholder="Linked appointment ID"
+                  />
+                </Field>
+              </div>
+
+              <Field label="Clinical notes">
+                <textarea
+                  name="clinical_notes"
+                  value={requestForm.clinical_notes}
+                  onChange={updateRequestForm}
+                  rows={3}
+                  placeholder="Clinical reason or additional instructions"
+                />
+              </Field>
+
+              {patientsResource.loading && (
+                <p className="module-help">
+                  Loading patients...
+                </p>
+              )}
+
+              {patientsResource.error && (
+                <p className="form-error">
+                  Unable to load patients: {patientsResource.error}
+                </p>
+              )}
+
+              {!patientsResource.loading &&
+                patientsResource.data.length === 0 && (
+                  <p className="module-help">
+                    No patients were returned by the patient endpoint.
+                    Refresh the page or check the patient's hospital registration.
+                  </p>
+                )}
+
+              <FormActions
+                submitting={savingRequest}
+                onCancel={() => {
+                  setRequestFormOpen(false);
+                  setFormError("");
+                }}
+                label="Submit test request"
+              />
+            </form>
+          )}
+        </Panel>
+      )}
+
+      {/* -----------------------------------------------
+          RECORD RESULT FORM
+      ----------------------------------------------- */}
+
+      {canRecordResults && resultFormOpen && (
+        <Panel
+          title="Record laboratory result"
+        >
+          <form
+            className="module-form"
+            onSubmit={submitResult}
+          >
+            <div className="module-help">
+              <strong>Selected request:</strong>{" "}
+              {selectedRequest?.request_number ||
+                selectedRequest?.id ||
+                "—"}
+              <br />
+
+              <strong>Patient:</strong>{" "}
+              {selectedRequest
+                ? patientLabel(selectedRequest)
+                : "—"}
+              <br />
+
+              <strong>Test:</strong>{" "}
+              {selectedRequest?.test_name || "—"}
+            </div>
+
+            <Field label="Result value">
+              <textarea
+                name="result_value"
+                value={resultForm.result_value}
+                onChange={updateResultForm}
+                rows={4}
+                placeholder="Enter the laboratory findings or measured result"
+                required
+              />
+            </Field>
+
+            <Field label="Interpretation">
+              <textarea
+                name="interpretation"
+                value={resultForm.interpretation}
+                onChange={updateResultForm}
+                rows={3}
+                placeholder="Clinical interpretation, if applicable"
+              />
+            </Field>
+
+            <Field label="Additional notes">
+              <textarea
+                name="notes"
+                value={resultForm.notes}
+                onChange={updateResultForm}
+                rows={3}
+                placeholder="Additional laboratory notes"
+              />
+            </Field>
+
+            <p className="module-help">
+              The result will be linked to the selected laboratory
+              request. The backend remains responsible for validating
+              permissions and saving the result.
+            </p>
+
+            <FormActions
+              submitting={savingResult}
+              onCancel={() => {
+                setResultFormOpen(false);
+                setSelectedRequest(null);
+                setFormError("");
+              }}
+              label="Save laboratory result"
+            />
+          </form>
+        </Panel>
+      )}
+
+      {/* -----------------------------------------------
+          LABORATORY TABS
+      ----------------------------------------------- */}
 
       <div className="module-tabs">
         <button
           type="button"
-          className={activeTab === "requests" ? "module-tab active" : "module-tab"}
-          onClick={() => setActiveTab("requests")}
+          className={
+            activeTab === "requests"
+              ? "module-tab active"
+              : "module-tab"
+          }
+          onClick={() => {
+            setActiveTab("requests");
+            setFormError("");
+            setFormMessage("");
+          }}
         >
           Test requests
         </button>
 
         <button
           type="button"
-          className={activeTab === "results" ? "module-tab active" : "module-tab"}
-          onClick={() => setActiveTab("results")}
+          className={
+            activeTab === "results"
+              ? "module-tab active"
+              : "module-tab"
+          }
+          onClick={() => {
+            setActiveTab("results");
+            setFormError("");
+            setFormMessage("");
+          }}
         >
           Results
         </button>
       </div>
+
+      {/* -----------------------------------------------
+          REQUESTS / RESULTS TABLE
+      ----------------------------------------------- */}
 
       <Panel
         title={
@@ -1928,49 +2705,15 @@ export function LaboratoryModule() {
         >
           <Table
             data={current.data}
-            emptyMessage="No laboratory records found."
+            emptyMessage={
+              activeTab === "requests"
+                ? "No laboratory requests found."
+                : "No laboratory results found."
+            }
             columns={
               activeTab === "requests"
-                ? [
-                    { key: "request_number", label: "Request" },
-                    {
-                      key: "patient",
-                      label: "Patient",
-                      render: patientLabel
-                    },
-                    { key: "test_name", label: "Test" },
-                    {
-                      key: "created_at",
-                      label: "Requested",
-                      render: row => dateLabel(row.created_at)
-                    },
-                    {
-                      key: "status",
-                      label: "Status",
-                      render: row => <StatusPill value={row.status} />
-                    }
-                  ]
-                : [
-                    { key: "result_number", label: "Result" },
-                    {
-                      key: "patient",
-                      label: "Patient",
-                      render: patientLabel
-                    },
-                    { key: "test_name", label: "Test" },
-                    {
-                      key: "result_status",
-                      label: "Result status",
-                      render: row => (
-                        <StatusPill value={row.result_status || row.status} />
-                      )
-                    },
-                    {
-                      key: "created_at",
-                      label: "Date",
-                      render: row => dateLabel(row.created_at)
-                    }
-                  ]
+                ? requestColumns
+                : resultColumns
             }
           />
         </StateMessage>
@@ -1978,6 +2721,7 @@ export function LaboratoryModule() {
     </section>
   );
 }
+
 
 /* =========================================================
    BILLING MODULE
