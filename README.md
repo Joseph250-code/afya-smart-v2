@@ -123,3 +123,4 @@ npm run dev
 
 The Vite development server will provide a local frontend address in the terminal.
 
+Copyright © 2026 Joseph Mbugua Wamaitha and Kyle Musa Sawaya. All rights reserved.
