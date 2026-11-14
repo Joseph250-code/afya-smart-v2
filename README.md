@@ -10,7 +10,6 @@ The platform is developed using **React, Vite, Flask and Supabase**, with suppor
 |---|---|
 | **Frontend Application** | https://afya-smart-cg0r.onrender.com |
 | **Backend API** | https://afya-smart-v2.onrender.com |
-| **Supabase Project** | https://djteafukaweknstpmvqq.supabase.co |
 | **GitHub Repository** | https://github.com/Joseph250-code/afya-smart-v2 |
 
 Open the [Afya Smart V2 application](https://afya-smart-cg0r.onrender.com) to access the live platform.
