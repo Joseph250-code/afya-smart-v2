@@ -123,35 +123,3 @@ npm run dev
 
 The Vite development server will provide a local frontend address in the terminal.
 
-## Security and Deployment
-
-- Never commit `.env` files or expose secret credentials.
-- Never expose the Supabase service-role key in frontend code.
-- Configure Supabase Row Level Security (RLS) policies for protected database operations.
-- Validate database schema assumptions against the target Supabase project.
-- Test role-based permissions before production deployment.
-- Configure production frontend and backend environment variables securely.
-
-For deployment instructions, see [DEPLOYMENT.md](DEPLOYMENT.md).
-
-## Testing and Limitations
-
-The included tests check basic application registration and authentication-token propagation.
-
-Before production use, complete database validation, RLS verification, role-based acceptance testing and end-to-end workflow testing.
-
-**Payment notice:** M-Pesa sandbox transactions are simulated transactions and do not represent real payments.
-
-## Project Information
-
-**Project:** Afya Smart V2  
-**Category:** Digital Healthcare Management Platform  
-**Architecture:** Multi-hospital platform  
-**Development Stack:** React, Vite, Flask and Supabase  
-**Deployment:** Render and Supabase
-
----
-
-*Afya Smart V2 aims to make healthcare administration and patient services more accessible, connected and efficient.*
-
-
