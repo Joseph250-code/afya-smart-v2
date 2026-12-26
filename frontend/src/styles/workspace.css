@@ -1,0 +1,193 @@
+.dashboard-shell {
+  --dashboard-primary: #1769e0;
+  --dashboard-primary-dark: #1254b5;
+  --dashboard-primary-soft: #e7f0ff;
+  --dashboard-text: #172b42;
+  --dashboard-muted: #60748a;
+  --dashboard-border: #dfe7f0;
+  --dashboard-background: #f4f7fb;
+  --dashboard-surface: #ffffff;
+  font-family: "DM Sans", Arial, sans-serif;
+}
+
+.dashboard-shell .dashboard-sidebar {
+  border-right: 1px solid var(--dashboard-border);
+}
+
+.dashboard-shell .dashboard-brand strong,
+.dashboard-shell .dashboard-page-heading h1,
+.dashboard-shell .module-panel h2 {
+  font-family: "Manrope", Arial, sans-serif;
+}
+
+.dashboard-shell .brand-mark,
+.dashboard-shell .dashboard-brand-mark {
+  background: var(--dashboard-primary);
+  color: #ffffff;
+  border-radius: 13px;
+}
+
+.dashboard-shell .sidebar-hospital {
+  margin: 24px 0 20px;
+  padding: 16px;
+  border: 1px solid var(--dashboard-border);
+  border-radius: 14px;
+  background: #f4f8ff;
+}
+
+.dashboard-shell .sidebar-hospital strong {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.dashboard-shell .sidebar-hospital span {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+.dashboard-shell .dashboard-nav {
+  gap: 5px;
+}
+
+.dashboard-shell .dashboard-nav-link {
+  min-height: 44px;
+  padding: 10px 13px;
+  border-radius: 11px;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--dashboard-muted);
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.dashboard-shell .dashboard-nav-link:hover {
+  background: #f0f5ff;
+  color: var(--dashboard-primary);
+}
+
+.dashboard-shell .dashboard-nav-link.active {
+  background: var(--dashboard-primary-soft);
+  color: var(--dashboard-primary-dark);
+  font-weight: 700;
+}
+
+.dashboard-shell .sidebar-user strong {
+  font-size: 14px;
+}
+
+.dashboard-shell .sidebar-user span,
+.dashboard-shell .sidebar-logout {
+  font-size: 13px;
+}
+
+.dashboard-shell .dashboard-topbar {
+  min-height: 78px;
+  border-bottom: 1px solid var(--dashboard-border);
+}
+
+.dashboard-shell .topbar-heading span {
+  color: var(--dashboard-muted);
+  font-size: 13px;
+}
+
+.dashboard-shell .topbar-heading strong {
+  color: var(--dashboard-text);
+  font-size: 16px;
+}
+
+.dashboard-shell .dashboard-content {
+  padding-top: 28px;
+}
+
+.dashboard-shell .dashboard-page-heading {
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.dashboard-shell .dashboard-page-heading h1 {
+  font-size: clamp(26px, 3vw, 36px);
+  line-height: 1.2;
+  letter-spacing: -0.04em;
+}
+
+.dashboard-shell .dashboard-page-heading p {
+  color: var(--dashboard-muted);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.dashboard-shell .module-panel {
+  padding: clamp(18px, 2vw, 28px);
+  border: 1px solid var(--dashboard-border);
+  border-radius: 16px;
+  background: var(--dashboard-surface);
+  box-shadow: 0 3px 12px rgba(23, 43, 66, 0.035);
+}
+
+.dashboard-shell .module-panel h2 {
+  font-size: 20px;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+}
+
+.dashboard-shell .module-panel p {
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.dashboard-shell .module-page input,
+.dashboard-shell .module-page select,
+.dashboard-shell .module-page textarea {
+  font-size: 15px;
+  border-radius: 10px;
+}
+
+.dashboard-shell .module-page table th {
+  font-weight: 700;
+}
+
+.dashboard-shell .module-page table td,
+.dashboard-shell .module-page table th {
+  line-height: 1.5;
+}
+
+.dashboard-shell .dashboard-refresh-button,
+.dashboard-shell .mobile-menu-button,
+.dashboard-shell .topbar-icon-button {
+  border-radius: 11px;
+}
+
+.dashboard-shell button:focus-visible,
+.dashboard-shell a:focus-visible,
+.dashboard-shell input:focus-visible,
+.dashboard-shell select:focus-visible,
+.dashboard-shell textarea:focus-visible {
+  outline: 3px solid #64a4ff;
+  outline-offset: 3px;
+}
+
+@media (max-width: 760px) {
+  .dashboard-shell .dashboard-page-heading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .dashboard-shell .dashboard-content {
+    padding-top: 20px;
+  }
+
+  .dashboard-shell .dashboard-topbar {
+    min-height: 68px;
+  }
+
+  .dashboard-shell .module-panel {
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-shell *,
+  .dashboard-shell *::before,
+  .dashboard-shell *::after {
+    transition: none !important;
+  }
+}
