@@ -7,6 +7,7 @@ import "./styles/global.css";
 import "./styles.css";
 import "./styles/workspace.css";
 import "./styles/premium.css";
+import "./styles/editorial.css";
 
 const rootElement = document.getElementById("root");
 

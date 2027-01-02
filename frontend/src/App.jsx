@@ -10,10 +10,10 @@ import {
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 
-import MarketingHome from "./components/MarketingHome";
+import MarketingHome from "./components/PortfolioHome";
 import DashboardPage from "./dashboards/DashboardPage";
 
-import Login from "./pages/Login";
+import Login from "./pages/SignIn";
 import PatientRegistration from "./pages/PatientRegistration";
 import StaffRegistration from "./pages/StaffRegistration";
 import RegistrationChoice from "./pages/RegistrationChoice";
@@ -117,6 +117,8 @@ function AppRoutes() {
       <Route path="/" element={<MarketingHome />} />
 
       <Route path="/login" element={<Login />} />
+      <Route path="/signin" element={<Login />} />
+      <Route path="/sign-in" element={<Login />} />
       <Route path="/register" element={<RegistrationChoice />} />
 
       <Route
