@@ -1,3 +1,4 @@
+from .ai_routes import ai_bp
 
 from .admin_routes import admin_bp
 from .appointment_routes import appointment_bp
@@ -19,6 +20,7 @@ from .staff_routes import staff_bp
 
 __all__ = [
     "admin_bp",
+    "ai_bp",
     "appointment_bp",
     "auth_bp",
     "billing_bp",
