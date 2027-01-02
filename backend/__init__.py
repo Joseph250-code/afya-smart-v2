@@ -4,6 +4,8 @@ from flask_cors import CORS
 from .config import Config
 from .extensions import init_extensions
 
+from .routes.subscription_routes import subscription_bp
+
 from .routes import (
     admin_bp,
     ai_bp,
@@ -119,6 +121,7 @@ def create_app():
         (admin_bp, "/api/admin"),
         (laboratory_bp, "/api/laboratory"),
         (staff_bp, "/api/staff"),
+        (subscription_bp, "/api/subscriptions"),
     )
 
     registered_blueprints = set()
