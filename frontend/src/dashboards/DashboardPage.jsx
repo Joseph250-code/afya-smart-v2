@@ -5,7 +5,9 @@ import {
   Navigate,
   Route,
   Routes,
-  useNavigate
+  useNavigate,
+  useLocation,
+  Link
 } from "react-router-dom";
 
 import {
@@ -32,7 +34,8 @@ import {
   User,
   AlertCircle,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  ArrowRight
 } from "lucide-react";
 
 import { useAuth } from "../context/AuthContext";
@@ -61,6 +64,7 @@ import {
 import PlatformAdminModule from "./modules/PlatformAdminModule";
 import HospitalRegistration from "./HospitalRegistration";
 import MentalWellnessPage from "../pages/MentalWellnessPage";
+import WorkspaceMetrics from "./WorkspaceMetrics";
 
 /* =========================================================
    SHARED HELPERS
@@ -69,8 +73,9 @@ import MentalWellnessPage from "../pages/MentalWellnessPage";
 const panelStyle = {
   background: "#ffffff",
   border: "1px solid #e5eaf0",
-  borderRadius: "14px",
-  padding: "20px"
+  borderRadius: "20px",
+  boxShadow: "var(--medical-shadow)",
+  padding: "24px"
 };
 
 const buttonStyle = {
@@ -288,30 +293,27 @@ function DashboardOverview({ role, user, membership }) {
         </div>
       </div>
 
-      <div className="module-panel">
-        <h2>Your workspace</h2>
-
-        {role === "patient" && !membership && (
-          <p>
-            You have created your Afya Smart account.
-            Register with a hospital to access your
-            hospital-specific healthcare services.
-          </p>
-        )}
-
-        <p>
-          Access your assigned Afya Smart modules using
-          the navigation menu.
-        </p>
-
-        <p>
-          <strong>Workspace:</strong> {hospitalName}
-        </p>
-
-        <p>
-          <strong>Role:</strong>{" "}
-          {roleNames[role] || "Member"}
-        </p>
+      <div className="premium-hero">
+        <div>
+          <span className="premium-kicker">{roleNames[role] || "Member"} workspace</span>
+          <h2>Care, connected.</h2>
+          <p>{hospitalName} · Your assigned healthcare tools, in one place.</p>
+        </div>
+        <div className="premium-hero-icon"><Activity size={34} aria-hidden="true" /></div>
+      </div>
+      {role === "patient" && !membership && (
+        <div className="module-panel"><h2>Connect to your hospital</h2><p>Register with a hospital to access your hospital-specific healthcare services.</p><Link className="primary-button" to="/dashboard/hospital-registration">Hospital registration</Link></div>
+      )}
+      <WorkspaceMetrics key={`${role}:${membership?.hospital_id || membership?.hospital?.id || membership?.hospital?.hospital_id || ""}`} role={role} hospitalId={membership?.hospital_id || membership?.hospital?.id || membership?.hospital?.hospital_id} />
+      <div className="premium-section-heading"><div><h2>Your workspace</h2><p>Open the tools available to your account.</p></div></div>
+      <div className="premium-grid">
+        {[...(navigationByRole[role] || []).filter(item => item.path), {label: "Afya Mind", path: "mind", icon: BrainCircuit}].map(item => {
+          const Icon = item.icon;
+          return <Link key={item.path} className="premium-tile" to={`/dashboard/${item.path}`}>
+            <div className="premium-tile-top"><span className="premium-icon"><Icon size={22} aria-hidden="true" /></span><ArrowRight size={18} aria-hidden="true" /></div>
+            <strong>{item.label}</strong><small>Open workspace</small>
+          </Link>;
+        })}
       </div>
     </section>
   );
@@ -1074,6 +1076,7 @@ export default function DashboardPage() {
     useState(false);
 
   const navigate = useNavigate();
+  const location = useLocation();
 
   const baseNavigation =
     navigationByRole[role] || [
@@ -1229,7 +1232,7 @@ export default function DashboardPage() {
             </button>
 
             <div>
-              <span>Afya Smart workspace</span>
+              <span>Afya Smart / {navigation.find(item => location.pathname === `/dashboard/${item.path}`)?.label || "Workspace"}</span>
               <strong>{hospitalName}</strong>
             </div>
           </div>
@@ -1246,6 +1249,7 @@ export default function DashboardPage() {
         </header>
 
         <div className="dashboard-content">
+          <div className="premium-route" key={location.pathname}>
           <Routes>
             <Route
               index
@@ -1349,6 +1353,7 @@ export default function DashboardPage() {
               }
             />
           </Routes>
+          </div>
         </div>
       </main>
     </div>
