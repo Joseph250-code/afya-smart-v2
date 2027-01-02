@@ -63,7 +63,8 @@ import {
 
 import PlatformAdminModule from "./modules/PlatformAdminModule";
 import HospitalRegistration from "./HospitalRegistration";
-import MentalWellnessPage from "../pages/MentalWellnessPage";
+import SubscriptionWorkspace from "../pages/SubscriptionWorkspace";
+import MentalWellnessPage from "../pages/MindWorkspace";
 import WorkspaceMetrics from "./WorkspaceMetrics";
 
 /* =========================================================
@@ -244,12 +245,14 @@ const navigationByRole = {
     { label: "Pharmacy", path: "pharmacy", icon: Pill },
     { label: "Laboratory", path: "laboratory", icon: Activity },
     { label: "Billing", path: "billing", icon: CreditCard },
-    { label: "Administration", path: "administration", icon: Shield }
+    { label: "Administration", path: "administration", icon: Shield },
+    { label: "Subscriptions", path: "subscriptions", icon: CreditCard }
   ],
 
   platform_admin: [
     { label: "Overview", path: "", icon: LayoutDashboard },
-    { label: "Hospitals", path: "hospitals", icon: Activity }
+    { label: "Hospitals", path: "hospitals", icon: Activity },
+    { label: "Subscriptions", path: "subscriptions", icon: CreditCard }
   ]
 };
 
@@ -1335,6 +1338,7 @@ export default function DashboardPage() {
               }
             />
 
+            <Route path="subscriptions" element={role === "hospital_admin" || role === "platform_admin" ? <SubscriptionWorkspace key={`${role}:${membership?.hospital_id || membership?.hospital?.id || ""}`} platform={role === "platform_admin"} hospitalId={membership?.hospital_id || membership?.hospital?.id || membership?.hospital?.hospital_id} /> : <Navigate to="/unauthorized" replace />} />
             <Route
               path="hospitals"
               element={
