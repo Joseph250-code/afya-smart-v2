@@ -1,1 +1,73 @@
-
+/* Afya Smart medical identity. Loaded after legacy styles; no business logic. */
+:root { --medical-blue:#185ac7; --medical-navy:#102b52; --medical-ease:cubic-bezier(.22,1,.36,1); --medical-shadow:0 12px 36px rgba(26,65,120,.08); }
+:root:not([data-theme="dark"]) { --primary:#185ac7; --primary-dark:#12469e; --primary-light:#e9f2ff; --secondary:#1766ae; --accent:#69c9d5; --text-primary:#142e50; --text-secondary:#526780; --surface-soft:#f3f7fd; --border:#dce6f3; }
+.dashboard-shell { --dashboard-primary:#185ac7; --dashboard-primary-dark:#12469e; --dashboard-primary-soft:#e9f2ff; --dashboard-text:#142e50; --dashboard-muted:#526780; --dashboard-border:#dce6f3; --dashboard-background:#f3f7fd; background:radial-gradient(ellipse at 95% 0%,#dcecff 0,transparent 42%),#f3f7fd; }
+.dashboard-shell .dashboard-sidebar { background:linear-gradient(165deg,#102b52,#143e72 75%,#12547b); border:0; box-shadow:8px 0 30px #102b5212; padding:26px 17px; }
+.dashboard-shell .dashboard-sidebar strong,.dashboard-shell .dashboard-sidebar .sidebar-logout {color:#fff;}
+.dashboard-shell .dashboard-sidebar span,.dashboard-shell .dashboard-sidebar .dashboard-nav-link {color:#c8d9ef;}
+.dashboard-shell .sidebar-hospital {background:#ffffff0d;border-color:#ffffff26;}
+.dashboard-shell .sidebar-bottom {border-color:#ffffff26;}
+.dashboard-shell .dashboard-nav-link {position:relative; transition:background .22s,color .22s,transform .22s var(--medical-ease);}
+.dashboard-shell .dashboard-nav-link:hover {background:#ffffff14;color:white;transform:translateX(2px);}
+.dashboard-shell .dashboard-nav-link.active {background:linear-gradient(100deg,#2565c8,#2876cf);color:white;box-shadow:0 5px 16px #071c4140;}
+.dashboard-shell .dashboard-nav-link.active span {color:white;}
+.dashboard-shell .dashboard-nav-link.active::before {content:"";position:absolute;left:0;width:3px;height:55%;background:#91e5f0;border-radius:4px;}
+.dashboard-shell .brand-mark,.dashboard-shell .dashboard-brand-mark,.topbar-avatar,.user-avatar {background:linear-gradient(135deg,#2979e5,#12a1bb);color:white;box-shadow:0 5px 15px #1766ae30;}
+.dashboard-shell .mobile-menu-close,.dashboard-shell .sidebar-close {color:white;}
+.dashboard-shell .dashboard-topbar {position:sticky;top:0;z-index:20;background:#ffffffd9;backdrop-filter:blur(18px);box-shadow:0 4px 18px #102b5208;}
+.dashboard-shell .dashboard-content {padding:clamp(18px,3vw,42px);min-width:0;max-width:1600px;margin-inline:auto;width:100%;}
+.dashboard-shell .dashboard-page-heading h1,.platform-page-header h1 {font-family:var(--font-heading);letter-spacing:-.045em;font-weight:800;overflow-wrap:anywhere;}
+.dashboard-shell .module-panel,.dashboard-data-panel,.platform-workspace,.platform-admin-card,.mind-chat-card,.mind-chat-notice {border:1px solid #dce6f3;border-radius:20px;background:#fff;box-shadow:var(--medical-shadow);}
+.dashboard-shell .module-panel {margin-bottom:4px;}
+.dashboard-shell .module-panel h2,.dashboard-section h2 {letter-spacing:-.035em;}
+.premium-hero,.dashboard-welcome {position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:clamp(24px,4vw,46px);border-radius:24px;background:radial-gradient(circle at 95% 0%,#39a8d6 0,transparent 45%),linear-gradient(120deg,#102b52,#185ac7);color:#fff;box-shadow:0 16px 36px #185ac72b;}
+.premium-hero::after,.dashboard-welcome::after {content:"";position:absolute;width:280px;height:280px;border:1px solid #ffffff26;border-radius:50%;right:-60px;bottom:-170px;box-shadow:0 0 0 28px #ffffff0b,0 0 0 56px #ffffff08;pointer-events:none;}
+.premium-hero h2,.dashboard-welcome h2 {color:white;font-family:var(--font-heading);font-size:clamp(23px,3vw,36px);letter-spacing:-.04em;margin:8px 0;}
+.premium-hero p,.dashboard-welcome p {color:#e2efff;margin:0;max-width:65ch;}
+.premium-kicker,.dashboard-eyebrow {font-size:.72rem;font-weight:800;letter-spacing:.13em;text-transform:uppercase;color:#bce9ff;}
+.premium-hero-icon,.dashboard-welcome-icon {display:grid;place-items:center;flex-shrink:0;width:76px;height:76px;border-radius:22px;background:#ffffff20;border:1px solid #ffffff40;color:white;}
+.premium-grid,.dashboard-metrics,.dashboard-action-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px;}
+.premium-tile,.dashboard-metric-card,.dashboard-action-card,.module-stat-card,.platform-stat-card {position:relative;display:flex;flex-direction:column;gap:12px;min-width:0;padding:22px;border:1px solid #dce6f3;border-radius:19px;background:linear-gradient(145deg,#fff 65%,#edf5ff);color:#142e50;text-decoration:none;box-shadow:var(--medical-shadow);transition:transform .25s var(--medical-ease),box-shadow .25s,border-color .25s;}
+.premium-tile:hover,.dashboard-action-card:hover,.dashboard-metric-card:hover,.platform-stat-card:hover {transform:translateY(-3px);border-color:#a9c8f5;box-shadow:0 16px 35px #185ac719;}
+.premium-tile-top,.dashboard-metric-top {display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.premium-icon,.dashboard-metric-icon,.dashboard-action-icon {display:grid;place-items:center;width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,#e8f1ff,#d9f3fa);color:#185ac7;flex-shrink:0;}
+.premium-tile strong,.dashboard-metric-card strong {font-size:1.15rem;font-family:var(--font-heading);overflow-wrap:anywhere;}
+.premium-tile small,.dashboard-metric-caption {color:#526780;}
+.premium-section-heading {margin:26px 0 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.premium-section-heading h2 {margin:0;font-size:1.25rem;letter-spacing:-.025em;}
+.premium-section-heading p {margin:3px 0 0;color:#526780;font-size:.9rem;}
+.dashboard-section {margin-top:24px;}.dashboard-data-panel {padding:22px;margin:12px 0;}.dashboard-action-card {flex-direction:row;align-items:center;}.dashboard-action-card > div:nth-child(2) {display:grid;flex:1;}.dashboard-action-card span {color:#526780;font-size:.85rem;}
+.dashboard-shell .module-page input:not([type=checkbox]):not([type=radio]),.dashboard-shell .module-page select,.dashboard-shell .module-page textarea,.form-field input:not([type=checkbox]):not([type=radio]),.form-field select,.form-field textarea,.platform-form input,.platform-form select {max-width:100%;border-color:#ccdbee;border-radius:12px;background:#fbfdff;color:#142e50;transition:border-color .2s,box-shadow .2s;}
+.dashboard-shell .module-page input:focus,.dashboard-shell .module-page select:focus,.dashboard-shell .module-page textarea:focus,.form-field input:focus {border-color:#397fe1;box-shadow:0 0 0 4px #397fe11a;}
+.primary-button,.platform-button-primary,.button-primary,.btn-primary,.as-btn-primary {background:linear-gradient(125deg,#185ac7,#2379d4);color:#fff;border-color:transparent;border-radius:12px;box-shadow:0 5px 12px #185ac722;transition:transform .2s,box-shadow .2s;}
+.primary-button:hover:not(:disabled),.platform-button-primary:hover:not(:disabled),.button-primary:hover:not(:disabled) {transform:translateY(-1px);box-shadow:0 8px 20px #185ac735;}
+.secondary-button,.platform-button-secondary,.button-secondary {border-radius:12px;border-color:#cbdbee;}
+.module-table-wrap,.module-table-wrapper,.platform-table-wrap {max-width:100%;overflow-x:auto;border:1px solid #e0e9f5;border-radius:14px;}
+.dashboard-shell table {border-collapse:separate;border-spacing:0;}
+.dashboard-shell table th {background:#edf4fe;color:#24466d;font-size:.75rem;letter-spacing:.035em;}
+.dashboard-shell table td {border-bottom:1px solid #e8eef6;}
+.dashboard-shell table tbody tr:hover td {background:#f5f9ff;}
+.module-tabs,.platform-tabs {gap:6px;flex-wrap:wrap;}
+.module-tab,.platform-tabs button {border-radius:10px;transition:background .2s,color .2s;}
+.module-nested-form,.invoice-total {border-radius:15px;background:#f1f6ff;}
+.platform-modal-backdrop {backdrop-filter:blur(6px);}
+.platform-form-modal,.platform-overview-modal {border-radius:22px;box-shadow:0 24px 80px #102b5240;max-width:calc(100vw - 24px);animation:medical-enter .25s var(--medical-ease);}
+.marketing-page,.account-choice-page {background:radial-gradient(ellipse at 90% 10%,#dcecff,transparent 45%),#f7faff;}
+.public-navbar,.as-header {background:#ffffffd9;backdrop-filter:blur(18px);border-bottom:1px solid #dce6f3;}
+.hero-section,.as-hero {background:radial-gradient(ellipse at 90% 40%,#d9ecff,transparent 60%);}
+.health-card,.feature-card,.account-choice-card,.as-preview,.as-feature-card,.as-access-card,.as-plan {border-radius:22px;box-shadow:var(--medical-shadow);border-color:#dce6f3;}
+.auth-brand-panel {background:radial-gradient(circle at 85% 15%,#2a91c9,transparent 42%),linear-gradient(145deg,#102b52,#185ac7);}
+.auth-form-panel {background:radial-gradient(ellipse at 100% 0%,#e3efff,transparent 50%),#f7faff;}
+.auth-form-container {padding:clamp(18px,3vw,36px);border:1px solid #dce6f3;border-radius:24px;background:#ffffffed;box-shadow:var(--medical-shadow);}
+.loading-screen {background:#f3f7fd;}.loading-spinner,.platform-spinner {border-top-color:#185ac7;}
+@keyframes medical-enter {from{opacity:.65;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+.premium-route {animation:medical-enter .3s var(--medical-ease);min-width:0;}
+:where(button,a,input,select,textarea):focus-visible {outline:3px solid #5295ef;outline-offset:3px;}
+@media(max-width:760px){.premium-hero-icon,.dashboard-welcome-icon{width:52px;height:52px;border-radius:15px}.premium-hero,.dashboard-welcome{padding:22px;align-items:flex-start}.dashboard-shell .dashboard-content{padding:16px}.dashboard-shell .module-form-grid,.dashboard-shell .module-stats-grid,.platform-stats-grid{grid-template-columns:1fr}.dashboard-shell .dashboard-topbar{padding-inline:14px}.auth-form-container{padding:18px}.premium-grid{gap:12px}.premium-tile{padding:17px}.dashboard-shell .module-panel{min-width:0}.public-nav-links{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+.premium-tile .premium-number {font-size:clamp(28px,3vw,40px);line-height:1.1;letter-spacing:-.045em;font-variant-numeric:tabular-nums;}
+.mind-heading-icon,.mind-avatar {background:linear-gradient(135deg,#185ac7,#1398b7);color:white;}
+.mind-heading {border-radius:22px;}.mind-message-bubble {border-radius:16px;}.mind-composer {border-radius:16px;}
+.mind-side-card,.mind-help-card {border-radius:20px;box-shadow:var(--medical-shadow);}
+:root[data-theme="dark"] .auth-form-panel,:root[data-theme="dark"] .marketing-page,:root[data-theme="dark"] .account-choice-page {background:var(--surface-soft);}
+:root[data-theme="dark"] .auth-form-container,:root[data-theme="dark"] .form-field input:not([type=checkbox]):not([type=radio]),:root[data-theme="dark"] .form-field select,:root[data-theme="dark"] .form-field textarea {background:var(--surface);color:var(--text-primary);border-color:var(--border);}
