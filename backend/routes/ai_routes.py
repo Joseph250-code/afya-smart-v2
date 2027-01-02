@@ -98,7 +98,9 @@ def _error(message, status=400):
 
 @ai_bp.after_request
 def prevent_sensitive_response_caching(response):
-    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+    response.headers["Cache-Control"] = (
+        "no-store, no-cache, must-revalidate, private"
+    )
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
     return response
@@ -107,8 +109,13 @@ def prevent_sensitive_response_caching(response):
 @ai_bp.get("/status")
 @authentication_required
 def assistant_status():
-    gateway_url = os.getenv("AFYA_MIND_GATEWAY_URL", "").strip()
-    gateway_secret = os.getenv("AFYA_MIND_GATEWAY_SECRET", "").strip()
+    gateway_url = os.getenv(
+        "AFYA_MIND_GATEWAY_URL", ""
+    ).strip()
+
+    gateway_secret = os.getenv(
+        "AFYA_MIND_GATEWAY_SECRET", ""
+    ).strip()
 
     configured = bool(gateway_url and gateway_secret)
 
@@ -128,12 +135,18 @@ def send_assistant_message():
     payload = request.get_json(silent=True)
 
     if not isinstance(payload, dict):
-        return _error("Request body must be a JSON object.", 400)
+        return _error(
+            "Request body must be a JSON object.",
+            400,
+        )
 
     message = payload.get("message")
 
     if not isinstance(message, str) or not message.strip():
-        return _error("Write a message before sending.", 400)
+        return _error(
+            "Write a message before sending.",
+            400,
+        )
 
     message = message.strip()
 
@@ -153,7 +166,10 @@ def send_assistant_message():
     history = payload.get("history", [])
 
     if not isinstance(history, list):
-        return _error("Conversation history must be a list.", 400)
+        return _error(
+            "Conversation history must be a list.",
+            400,
+        )
 
     if len(history) > 10:
         return _error(
@@ -232,8 +248,16 @@ def send_assistant_message():
 
         result = response.json()
 
-        # Support the OpenAI-compatible response returned by
-        # the Cloudflare gateway.
+        if not isinstance(result, dict):
+            current_app.logger.error(
+                "Afya Mind gateway returned a non-object JSON response."
+            )
+            return _error(
+                "Afya Mind could not prepare a response. Please try again.",
+                502,
+            )
+
+        # Read the OpenAI-compatible Cloudflare response.
         choices = result.get("choices", [])
 
         reply = None
@@ -247,13 +271,15 @@ def send_assistant_message():
                 if isinstance(assistant_message, dict):
                     reply = assistant_message.get("content")
 
-        # Backwards compatibility if the gateway returns {"reply": "..."}.
+        # Backwards compatibility.
         if not reply:
             reply = result.get("reply")
 
         if not isinstance(reply, str) or not reply.strip():
             current_app.logger.error(
-                "Afya Mind gateway returned an invalid response structure."
+                "Afya Mind gateway returned an invalid response structure. "
+                "Response keys: %s",
+                list(result.keys()),
             )
             return _error(
                 "Afya Mind could not prepare a response. Please try again.",
@@ -275,18 +301,29 @@ def send_assistant_message():
         )
 
     except requests.HTTPError as error:
+        failed_response = error.response
+
         status_code = (
-            error.response.status_code
-            if error.response is not None
+            failed_response.status_code
+            if failed_response is not None
             else None
         )
 
-        current_app.logger.warning(
-            "Afya Mind gateway returned HTTP status: %s",
-            status_code,
+        # Diagnostic logging: expose the upstream error body,
+        # but never log request headers or gateway credentials.
+        upstream_body = (
+            failed_response.text[:1500]
+            if failed_response is not None
+            else "No response body available."
         )
 
-        if status_code == 401 or status_code == 403:
+        current_app.logger.error(
+            "Afya Mind gateway error | HTTP %s | Response: %s",
+            status_code,
+            upstream_body,
+        )
+
+        if status_code in (401, 403):
             return _error(
                 "Afya Mind could not authenticate with its AI service. Please contact support.",
                 502,
@@ -304,7 +341,7 @@ def send_assistant_message():
         )
 
     except requests.RequestException as error:
-        current_app.logger.warning(
+        current_app.logger.error(
             "Afya Mind gateway connection failed: %s",
             type(error).__name__,
         )
