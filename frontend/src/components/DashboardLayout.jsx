@@ -153,7 +153,7 @@ export default function DashboardLayout({ children, title }) {
         />
       )}
 
-      <aside className={`dashboard-sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
+      <aside className={`dashboard-sidebar ${sidebarOpen ? "open" : ""}`}>
         <div className="dashboard-brand">
           <div className="dashboard-brand-mark">
             <Activity size={23} />

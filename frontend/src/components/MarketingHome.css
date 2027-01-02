@@ -10,7 +10,7 @@
   min-height: 100vh;
   background: var(--as-white);
   color: var(--as-ink);
-  font-family: "DM Sans", Arial, sans-serif;
+  font-family: "Geist", Arial, sans-serif;
   line-height: 1.6;
   overflow-x: clip;
 }
@@ -31,7 +31,7 @@
 .as-site h2,
 .as-site h3,
 .as-brand {
-  font-family: "Manrope", Arial, sans-serif;
+  font-family: "Geist", Arial, sans-serif;
 }
 
 .as-site a {
