@@ -2448,3 +2448,55 @@ tbody tr:hover {
 .auth-secondary-links a{color:var(--primary);font-weight:700}
 @media(max-width:850px){.account-choice-grid{grid-template-columns:1fr}.account-choice-card{min-height:230px}.account-choice-content{padding:58px 0}.platform-admin-note{align-items:flex-start;flex-wrap:wrap}.platform-admin-note>a{margin-left:58px}}
 @media(max-width:560px){.account-choice-header{padding:16px 20px}.account-choice-header p{font-size:.8rem}.account-choice-content{width:calc(100% - 32px)}.account-choice-card{padding:22px}.platform-admin-note{padding:16px}.platform-admin-note>a{margin-left:0}}
+
+/* Afya Smart visual language: clean clinical blue, white and calm motion. */
+:root {
+  --primary: #1769e0;
+  --primary-dark: #104fb0;
+  --primary-light: #eaf2ff;
+  --secondary: #0f3f78;
+  --accent: #9bc4fb;
+  --text-primary: #10243e;
+  --text-secondary: #60758f;
+  --text-muted: #8797aa;
+  --surface: #ffffff;
+  --surface-soft: #f4f7fc;
+  --surface-muted: #edf3fa;
+  --border: #e2eaf4;
+  --border-strong: #cbd9e9;
+  --shadow-sm: 0 4px 14px rgba(23, 58, 102, .045);
+  --shadow-md: 0 14px 36px rgba(23, 58, 102, .085);
+  --shadow-lg: 0 26px 72px rgba(23, 58, 102, .13);
+}
+:root[data-theme="dark"] {
+  --primary: #75aaff;
+  --primary-dark: #a3c5ff;
+  --primary-light: #1a3151;
+  --secondary: #9bc4fb;
+  --accent: #416da8;
+  --text-primary: #edf4ff;
+  --text-secondary: #b3c3d8;
+  --text-muted: #8da1bb;
+  --surface: #14243a;
+  --surface-soft: #0e1b2d;
+  --surface-muted: #1b304b;
+  --border: #2a405d;
+  --border-strong: #3b5575;
+}
+body { background: var(--surface-soft); }
+.btn { border-radius: 12px; font-weight: 750; letter-spacing: -.01em; }
+.btn-primary { background: linear-gradient(135deg, #287cf0, #1458c5); box-shadow: 0 8px 20px rgba(23,105,224,.2); }
+.btn-primary:hover { background: linear-gradient(135deg, #1e6fe0, #104fb0); }
+.navbar { background: rgba(255,255,255,.92); backdrop-filter: blur(18px); }
+.hero { background: linear-gradient(125deg, #fff 0%, #f6f9ff 58%, #edf4ff 100%); }
+.hero::before { background: radial-gradient(circle, rgba(48,126,235,.14), transparent 68%); }
+.hero-content h1 { letter-spacing: -.07em; }
+.hero-content h1 span { color: #1769e0; }
+.hero-card { border-radius: 17px; box-shadow: 0 18px 45px rgba(24,70,130,.12); }
+.service-card, .stat-card, .as-feature-card { border-radius: 18px; box-shadow: 0 5px 20px rgba(28,64,110,.035); }
+.service-card:hover { border-color: rgba(23,105,224,.3); box-shadow: 0 16px 38px rgba(23,105,224,.09); }
+.cta-panel { background: linear-gradient(120deg, #123e78, #1769e0 70%, #4d91f0); }
+::selection { background: #1769e0; color: #fff; }
+@media (prefers-reduced-motion: no-preference) {
+  .service-card, .stat-card, .as-feature-card { transition: transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease; }
+}
