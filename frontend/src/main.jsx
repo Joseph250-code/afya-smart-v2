@@ -6,6 +6,7 @@ import App from "./App.jsx";
 import "./styles/global.css";
 import "./styles.css";
 import "./styles/workspace.css";
+import "./styles/premium.css";
 
 const rootElement = document.getElementById("root");
 
