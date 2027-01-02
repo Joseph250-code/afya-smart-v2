@@ -10,6 +10,7 @@ import {
 
 import {
   Activity,
+  BrainCircuit,
   Building2,
   CalendarDays,
   ClipboardCheck,
@@ -59,6 +60,7 @@ import {
 
 import PlatformAdminModule from "./modules/PlatformAdminModule";
 import HospitalRegistration from "./HospitalRegistration";
+import MentalWellnessPage from "../pages/MentalWellnessPage";
 
 /* =========================================================
    SHARED HELPERS
@@ -1073,7 +1075,7 @@ export default function DashboardPage() {
 
   const navigate = useNavigate();
 
-  const navigation =
+  const baseNavigation =
     navigationByRole[role] || [
       {
         label: "Overview",
@@ -1081,6 +1083,12 @@ export default function DashboardPage() {
         icon: LayoutDashboard
       }
     ];
+
+  const navigation = [
+    ...baseNavigation.slice(0, 1),
+    { label: "Afya Mind", path: "mind", icon: BrainCircuit },
+    ...baseNavigation.slice(1)
+  ];
 
   const hospitalName =
     membership?.hospital?.name ||
@@ -1259,6 +1267,11 @@ export default function DashboardPage() {
                   <Navigate to="/dashboard" replace />
                 )
               }
+            />
+
+            <Route
+              path="mind"
+              element={<MentalWellnessPage user={user} />}
             />
 
             <Route
