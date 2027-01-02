@@ -6,6 +6,7 @@ from .extensions import init_extensions
 
 from .routes import (
     admin_bp,
+    ai_bp,
     appointment_bp,
     auth_bp,
     billing_bp,
@@ -98,6 +99,7 @@ def create_app():
     # --------------------------------------------------
 
     blueprints = (
+        (ai_bp, "/api/ai"),
         (auth_bp, "/api/auth"),
         (patient_bp, "/api/patients"),
         (patient_registration_bp, "/api/patient-registration"),
