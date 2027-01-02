@@ -7,7 +7,7 @@
   --dashboard-border: #dfe7f0;
   --dashboard-background: #f4f7fb;
   --dashboard-surface: #ffffff;
-  font-family: "DM Sans", Arial, sans-serif;
+  font-family: "Geist", Arial, sans-serif;
 }
 
 .dashboard-shell .dashboard-sidebar {
@@ -17,7 +17,7 @@
 .dashboard-shell .dashboard-brand strong,
 .dashboard-shell .dashboard-page-heading h1,
 .dashboard-shell .module-panel h2 {
-  font-family: "Manrope", Arial, sans-serif;
+  font-family: "Geist", Arial, sans-serif;
 }
 
 .dashboard-shell .brand-mark,

@@ -1,8 +1,7 @@
 
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap');
 
 :root {
-  font-family: 'DM Sans', sans-serif;
+  font-family: 'Geist', sans-serif;
   color: #172b3a;
   background: #f5f8fa;
   font-synthesis: none;
@@ -11,8 +10,8 @@
   -moz-osx-font-smoothing: grayscale;
   font-optical-sizing: auto;
   font-weight: 400;
-  --font-heading: 'Manrope', sans-serif;
-  --font-body: 'DM Sans', sans-serif;
+  --font-heading: 'Geist', sans-serif;
+  --font-body: 'Geist', sans-serif;
   --primary: #087f8c;
   --primary-dark: #05636e;
   --primary-light: #e5f5f5;
