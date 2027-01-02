@@ -235,7 +235,7 @@ export default function MentalWellnessPage({ user }) {
           {serviceAvailable === false && (
             <div className="mind-config-warning" role="status">
               <AlertCircle size={16} />
-              <span>The AI service is not configured or is currently unavailable. The chat will work once the backend AI key is configured.</span>
+              <span>The AI service is not connected or is temporarily unavailable. Please try again later.</span>
             </div>
           )}
         </aside>
