@@ -26,7 +26,7 @@
 
 .mind-heading h1 {
   margin: 8px 0 5px;
-  font-family: var(--font-heading, Manrope, sans-serif);
+  font-family: var(--font-heading, Geist, sans-serif);
   font-size: clamp(25px, 3vw, 34px);
   line-height: 1.2;
   color: #172b3a;

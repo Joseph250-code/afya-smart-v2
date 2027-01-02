@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Mail, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
-import AuthLayout from "../components/AuthLayout";
+import AuthLayout from "../components/MedicalAuthLayout";
 import FormField from "../components/FormField";
 
 export default function ForgotPassword() {

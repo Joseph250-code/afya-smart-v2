@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { MailCheck } from "lucide-react";
-import AuthLayout from "../components/AuthLayout";
+import AuthLayout from "../components/MedicalAuthLayout";
 import FormField from "../components/FormField";
 
 export default function PasswordRecovery({

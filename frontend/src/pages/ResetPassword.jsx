@@ -10,7 +10,7 @@ import {
 
 import { useAuth } from "../context/AuthContext.jsx";
 import { supabase } from "../services/supabase";
-import AuthLayout from "../components/AuthLayout";
+import AuthLayout from "../components/MedicalAuthLayout";
 import FormField from "../components/FormField";
 
 function getRecoveryError() {
